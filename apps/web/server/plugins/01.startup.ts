@@ -7,15 +7,30 @@ import { sourcesForPack } from '../utils/stig-sources'
 import { createBundledSource } from '../jobs/catalog-check'
 import { readPackMeta } from '../utils/pack'
 import { enabledSources } from '../utils/stig-sources'
+import { flagDueReviews } from '../repos/checklists'
+import { applyAccessFile } from '../utils/access-file'
+import { configProblems } from '../utils/config'
 
 /**
- * Start-up work: migrate, load the bundled STIG release into an empty catalog, start the job queue
+ * Start-up work: check the configuration, migrate, apply the access file, load the bundled STIG release into an empty catalog, start the job queue
  * and schedule the nightly catalog check. Skipped when there is no database (for example during a build).
  */
 export default defineNitroPlugin(async (nitro) => {
   if (import.meta.prerender || !process.env.DATABASE_URL || process.env.ASTRA_SKIP_STARTUP === '1') return
   const db = getDb()
   await runMigrations(db)
+
+  // Access defined as configuration (spec 5A.6). A bad file stops the start rather than running with the wrong access.
+  let hasFileAdminGroup = false
+  const accessFile = process.env.ASTRA_ACCESS_FILE?.trim()
+  if (accessFile) {
+    const r = await applyAccessFile(db, accessFile)
+    hasFileAdminGroup = r.hasAdminGroup
+    console.info(`[access] applied ${accessFile}: ${r.teamsCreated} team(s) created, ${r.mappingsAdded} mapping(s) added, ${r.mappingsRemoved} removed`)
+  }
+  const problems = configProblems(process.env, hasFileAdminGroup)
+  if (problems.length) throw new Error(`ASTRA cannot start:\n- ${problems.join('\n- ')}`)
+  if (process.env.ASTRA_AUTH_MODE === 'dev') console.warn('[auth] ASTRA_AUTH_MODE=dev: anyone who can reach this site can sign in by typing a name. Do not use this on a shared host.')
 
   if ((await listVersions(db, 'asd')).length === 0 && enabledSources().includes('bundled')) {
     const r = await runCatalogCheck(db, 'asd', [createBundledSource(readPackMeta('asd').catalogDir)])
@@ -26,6 +41,10 @@ export default defineNitroPlugin(async (nitro) => {
   await scheduleJob(boss, 'catalog-check', '0 2 * * *', async () => {
     const r = await runCatalogCheck(db, 'asd', sourcesForPack('asd'))
     console.info(`[catalog] nightly check: ${r.result}`)
+  })
+  await scheduleJob(boss, 'review-due', '15 2 * * *', async () => {
+    const n = await flagDueReviews(db, new Date())
+    if (n) console.info(`[reviews] ${n} answer(s) are past their review date and were flagged`)
   })
   nitro.hooks.hook('close', stopBoss)
 })
