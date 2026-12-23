@@ -20,6 +20,8 @@ export interface ParsedChecklist {
   release: number | null
   target: TargetInfo
   items: ItemState[]
+  /** The rule ID the file gives for each group ID, when it gives one. A different revision means the rule text may differ. */
+  ruleIds: Record<string, string>
 }
 export interface ImportPreview {
   changes: { groupId: string; from: ItemState; to: ItemState }[]

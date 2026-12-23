@@ -1,8 +1,8 @@
-import { and, asc, count, desc, eq, inArray, lt, sql } from 'drizzle-orm'
-import { diffBenchmarks, planUpgrade, reviewDueAt, validateDecision, type Decision, type ItemState, type Role, type Severity, type Status } from '@astra/core'
+import { and, asc, count, desc, eq, gte, inArray, lt, sql } from 'drizzle-orm'
+import { DUE_SOON_DAYS, diffBenchmarks, planUpgrade, reviewDueAt, summarize, validateDecision, type Decision, type ItemState, type Role, type Severity, type Status } from '@astra/core'
 import type { Db } from '../db/client'
 import {
-  benchmarkVersions, checklistItems, checklists, evidence, itemEvents, repositories, rules, settings, teams, users,
+  benchmarkVersions, benchmarks, checklistItems, checklists, evidence, itemEvents, repositories, rules, settings, teams, users,
 } from '../db/schema'
 import { getRules } from './catalog'
 import { ConflictError, DecisionInvalidError, ForbiddenError, NotFoundError } from '../utils/errors'
@@ -16,6 +16,9 @@ export interface ItemFilter {
   q?: string
   needsRereview?: boolean
   needsDecision?: boolean
+  /** Timed re-review: past its date, or within the due-soon window. */
+  review?: 'overdue' | 'due_soon'
+  now?: Date
 }
 export interface ItemRow {
   id: string
@@ -123,6 +126,13 @@ export async function listItems(db: Db, checklistId: string, filter: ItemFilter)
   if (filter.severity?.length) where.push(inArray(effectiveSeverity, filter.severity))
   if (filter.needsRereview !== undefined) where.push(eq(checklistItems.needsRereview, filter.needsRereview))
   if (filter.needsDecision !== undefined) where.push(eq(checklistItems.needsDecision, filter.needsDecision))
+  if (filter.review) {
+    const now = filter.now ?? new Date()
+    const soon = new Date(now.getTime() + DUE_SOON_DAYS * 86_400_000)
+    where.push(eq(checklistItems.status, 'not_a_finding'))
+    if (filter.review === 'overdue') where.push(lt(checklistItems.reviewDueAt, now))
+    else where.push(gte(checklistItems.reviewDueAt, now), lt(checklistItems.reviewDueAt, soon))
+  }
   const q = filter.q?.trim()
   if (q) {
     const like = `%${q.replace(/[\\%_]/g, (m) => `\\${m}`)}%`
@@ -330,6 +340,43 @@ export async function getChecklist(db: Db, checklistId: string) {
     .innerJoin(repositories, eq(repositories.id, checklists.repositoryId))
     .where(eq(checklists.id, checklistId))
   return row ?? null
+}
+
+/** What the overview shows: the counts, the reviews coming due, one strip cell per rule and a newer release when there is one. */
+export async function checklistSummary(db: Db, checklistId: string, now = new Date()) {
+  const [c] = await db
+    .select({
+      id: checklists.id, state: checklists.state, repositoryId: checklists.repositoryId, target: checklists.target, createdAt: checklists.createdAt,
+      upgradedFromId: checklists.upgradedFromId, benchmarkVersionId: checklists.benchmarkVersionId, benchmarkId: benchmarkVersions.benchmarkId,
+      version: benchmarkVersions.version, release: benchmarkVersions.release, benchmarkTitle: benchmarks.title,
+    })
+    .from(checklists)
+    .innerJoin(benchmarkVersions, eq(benchmarkVersions.id, checklists.benchmarkVersionId))
+    .innerJoin(benchmarks, eq(benchmarks.id, benchmarkVersions.benchmarkId))
+    .where(eq(checklists.id, checklistId))
+  if (!c) throw new NotFoundError('That checklist was not found.')
+  const items = await listItems(db, checklistId, {})
+  const soon = now.getTime() + DUE_SOON_DAYS * 86_400_000
+  const timed = items.filter((i) => i.status === 'not_a_finding' && i.reviewDueAt)
+  const [newer] = await db
+    .select({ versionId: benchmarkVersions.id, version: benchmarkVersions.version, release: benchmarkVersions.release })
+    .from(benchmarkVersions)
+    .where(and(eq(benchmarkVersions.benchmarkId, c.benchmarkId), sql`(${benchmarkVersions.version}, ${benchmarkVersions.release}) > (${c.version}, ${c.release})`))
+    .orderBy(desc(benchmarkVersions.version), desc(benchmarkVersions.release))
+    .limit(1)
+  const { benchmarkId: _b, ...checklist } = c
+  return {
+    checklist,
+    counts: summarize(items),
+    total: items.length,
+    reviews: {
+      overdue: timed.filter((i) => i.reviewDueAt!.getTime() < now.getTime()).length,
+      dueSoon: timed.filter((i) => i.reviewDueAt!.getTime() >= now.getTime() && i.reviewDueAt!.getTime() < soon).length,
+      flagged: items.filter((i) => i.needsRereview).length,
+    },
+    strip: items.map((i) => ({ id: i.id, groupId: i.groupId, status: i.status, severity: i.severity, title: i.title, needsRereview: i.needsRereview })),
+    upgrade: c.state === 'active' ? (newer ?? null) : null,
+  }
 }
 
 export async function listChecklists(db: Db, repositoryId: string) {

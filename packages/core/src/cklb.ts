@@ -109,12 +109,16 @@ export function parseCklb(text: string): ParsedChecklist[] {
   const target: TargetInfo = { hostName: str(td.host_name), fqdn: str(td.fqdn), role: str(td.role) || 'None', comments: lf(td.comments) }
   return root.stigs.map((s) => {
     const stig = obj(s)
+    const ruleIds: Record<string, string> = {}
     const items: ItemState[] = (Array.isArray(stig.rules) ? stig.rules : []).map((r) => {
       const rule = obj(r)
       const sev = obj(obj(rule.overrides).severity)
       const severityOverride = severityFromFile(sev.severity)
+      const groupId = str(rule.group_id) || str(rule.group_id_src)
+      const ruleId = str(rule.rule_id_src) || str(rule.rule_id)
+      if (groupId && ruleId) ruleIds[groupId] = ruleId
       return {
-        groupId: str(rule.group_id) || str(rule.group_id_src),
+        groupId,
         status: statusFromFile(rule.status),
         findingDetails: lf(rule.finding_details),
         comments: lf(rule.comments),
@@ -130,6 +134,7 @@ export function parseCklb(text: string): ParsedChecklist[] {
       release: parseReleaseInfo(stig.release_info),
       target,
       items,
+      ruleIds,
     }
   })
 }

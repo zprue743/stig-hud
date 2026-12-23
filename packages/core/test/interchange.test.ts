@@ -91,3 +91,9 @@ test('a file that is neither a CKLB nor a CKL is rejected', () => {
   expect(() => parseChecklistFile('<html><body/></html>')).toThrow(ChecklistFormatError)
   expect(() => parseChecklistFile('')).toThrow(ChecklistFormatError)
 })
+
+test.each(formats)('%s: parsing keeps each rule ID so an import can tell a changed rule revision', (_f, exp) => {
+  const parsed = parseChecklistFile(exp(doc))
+  expect(parsed.ruleIds['V-222400']).toBe('SV-222400r960759_rule')
+  expect(Object.keys(parsed.ruleIds)).toHaveLength(doc.rules.length)
+})

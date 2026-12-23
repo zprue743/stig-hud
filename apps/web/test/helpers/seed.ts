@@ -33,3 +33,18 @@ export async function seedBasics(db: Db) {
   const versionId = await seedMiniBenchmark(db)
   return { teamId, userId, repositoryId, versionId }
 }
+
+/** The fixture as its next release: V-222576 has new check text and a new rule revision, V-222653 is gone, V-299999 is new. */
+export function nextReleaseXccdf(): string {
+  const group = miniXccdf.match(/<Group id="V-222653">[\s\S]*?<\/Group>/)![0]
+  return miniXccdf
+    .replace(/Release: (\d+)/, (_m, r: string) => `Release: ${Number(r) + 1}`)
+    .replace('Placeholder check two.', 'Placeholder check two, reworded with a new step.')
+    .replace('SV-222576r961068_rule', 'SV-222576r999999_rule')
+    .replace(group, group.replaceAll('222653', '299999').replace('APSC-DV-003215', 'APSC-DV-009999').replace(/<ident system="http:\/\/cyber.mil\/legacy">[^<]*<\/ident>/g, ''))
+}
+export async function seedNextRelease(db: Db, slug = 'asd'): Promise<string> {
+  const xml = nextReleaseXccdf()
+  const r = await importBenchmark(db, { slug, parsed: parseXccdf(xml), xccdf: xml, source: 'upload' })
+  return r.versionId
+}

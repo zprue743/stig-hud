@@ -68,12 +68,16 @@ export function parseCkl(xml: string): ParsedChecklist[] {
   return stigs.map((s) => {
     const stig = node(s)
     const info = new Map(list(node(stig.STIG_INFO).SI_DATA).map((d) => [text(node(d).SID_NAME).trim(), text(node(d).SID_DATA)]))
+    const ruleIds: Record<string, string> = {}
     const items: ItemState[] = list(stig.VULN).map((v) => {
       const vuln = node(v)
       const attrs = new Map(list(vuln.STIG_DATA).map((d) => [text(node(d).VULN_ATTRIBUTE).trim(), text(node(d).ATTRIBUTE_DATA)]))
       const severityOverride = severityFromFile(text(vuln.SEVERITY_OVERRIDE))
+      const groupId = (attrs.get('Vuln_Num') ?? '').trim()
+      const ruleId = (attrs.get('Rule_ID') ?? '').trim()
+      if (groupId && ruleId) ruleIds[groupId] = ruleId
       return {
-        groupId: (attrs.get('Vuln_Num') ?? '').trim(),
+        groupId,
         status: statusFromFile(text(vuln.STATUS)),
         findingDetails: text(vuln.FINDING_DETAILS),
         comments: text(vuln.COMMENTS),
@@ -89,6 +93,7 @@ export function parseCkl(xml: string): ParsedChecklist[] {
       release: parseReleaseInfo(info.get('releaseinfo')),
       target,
       items,
+      ruleIds,
     }
   })
 }

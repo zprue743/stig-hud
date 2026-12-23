@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm'
-import { can, type Access, type Action } from '@astra/core'
+import { ChecklistFormatError, can, type Access, type Action } from '@astra/core'
 import { createError, defineEventHandler, getMethod, getRequestHeader, type EventHandlerRequest, type H3Event } from 'h3'
 import { ZodError } from 'zod'
 import { getDb, type Db } from '../db/client'
@@ -34,8 +34,9 @@ export function toHttpError(e: unknown): unknown {
   if (e instanceof UnauthorizedError) return createError({ statusCode: 401, statusMessage: e.message })
   if (e instanceof ForbiddenError) return createError({ statusCode: 403, statusMessage: e.message })
   if (e instanceof NotFoundError) return createError({ statusCode: 404, statusMessage: e.message })
-  if (e instanceof ConflictError) return createError({ statusCode: 409, statusMessage: e.message })
+  if (e instanceof ConflictError) return createError({ statusCode: 409, statusMessage: e.message, data: e.data })
   if (e instanceof DecisionInvalidError) return createError({ statusCode: 422, statusMessage: e.message, data: { errors: e.errors } })
+  if (e instanceof ChecklistFormatError) return createError({ statusCode: 400, statusMessage: e.message })
   if (e instanceof ZodError) return createError({ statusCode: 400, statusMessage: 'The request is not valid.', data: { issues: e.issues.map((i) => ({ path: i.path.join('.'), message: i.message })) } })
   return e
 }
