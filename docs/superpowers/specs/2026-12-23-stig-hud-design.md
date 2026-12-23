@@ -20,6 +20,8 @@ It does three jobs:
 
 - A developer or security engineer on a team that must deliver an ASD STIG checklist for an application (the primary user, and the person in every mockup).
 - An ISSO or assessor who reads the result. They mostly consume the exported checklist, and may get a read-only login.
+- A leader who is responsible for several applications and is not technical. They get the Reporting view only (section 5A).
+- Several teams sharing one hosted installation, each seeing only its own applications, with an admin who controls who sees what (section 5A).
 
 ### Principles
 
@@ -51,7 +53,7 @@ The first release is delivered in two stages (section 16). Fix drafting, the MCP
 
 ### In the first release
 
-- One workspace (one team), any number of repositories, GitHub only.
+- One installation serving many teams (section 5A): each team sees only its own repositories, leaders get a reporting-only view, and an admin area controls access. Any number of repositories, GitHub only.
 - ASD STIG scanning. V6R5 is current as of this spec: 286 rules, 34 CAT I, 230 CAT II, 22 CAT III.
 - Import of any XCCDF STIG as a manual checklist.
 - Providers: OpenAI, Anthropic, Google, Amazon Bedrock, and any OpenAI-compatible endpoint. Development and testing use OpenAI only.
@@ -66,7 +68,8 @@ The first release is delivered in two stages (section 16). Fix drafting, the MCP
 - Dynamic testing or exploitation of a running system.
 - SCAP or OVAL automated checks. ASD has no automated benchmark content.
 - GitLab, Bitbucket or local folders.
-- Multi-tenant hosting, billing, SSO beyond GitHub sign-in and the OIDC mode of section 13A.
+- Hosting separate organizations on one installation with hard isolation between them, and billing. Teams inside one organization are in scope (section 5A); they share one database, one STIG library and one set of admins.
+- Local usernames and passwords, and SAML. Sign-in is GitHub or OIDC (section 5A.7).
 - eMASS upload. The exported CKL or CKLB is uploaded by hand.
 - AI scanning for STIGs other than ASD. The design leaves room (section 6.3).
 
@@ -82,6 +85,7 @@ Each has a default that the plan assumes. Changing one changes the plan as noted
 | D4 | Checklist in the repository | On by default, in `.stig/`, updated only by pull request. | Off. The app database is then the only record. |
 | D5 | UI library | GhostVue 0.7 (`@ghostvue/nuxt`, `@ghostvue/vue`, `@ghostvue/themes`) on Nuxt 4, with a custom theme. It already has the data table, tree, tabs, dialog, drawer, form, code block, stepper, toast, command palette and chat message parts this app needs. | Plain Vue or another kit. No reason to. |
 | D6 | Classification banner | A marking strip on every page with presets for each classification level, their standard colors, and custom text and color (section 4). On by default as Unclassified. | None. |
+| D8 | Teams and access | One installation serves many teams. Five roles (report reader, viewer, reviewer, team lead, admin), an admin area, access driven by identity-provider groups (section 5A). Built into stage 1, because adding team scoping to a finished data model is far more expensive than starting with it. OIDC sign-in moves into stage 1 for the same reason. | A single team with three roles, as first drafted. Simpler, and not usable as a shared internal site. |
 | D7 | Kubernetes and UDS | An optional UDS Package and Helm chart in the same repository (section 13A), built as the last milestone. Docker Compose remains the main product. The app gains OIDC sign-in, which UDS requires. | Leave it out. Drop milestone 7; Bedrock support stays. |
 
 ## 4. Screens
@@ -100,7 +104,7 @@ The mockups are static pictures of the intended layout with sample data. Rule ID
 | 8 | AI providers | ![AI providers](../../mockups/08-providers.png) | Provider keys, which model does which job, a custom endpoint form with a capability test, limits and exclusions. |
 | 9 | Reporting | ![Reporting](../../mockups/09-reporting.png) | A plain-language status report for leaders: where things stand, progress through the year, what moved and why, and how solid the answers are. Section 8B. |
 
-**Marking banner.** An admin sets the banner in workspace settings. The form is drawn in `docs/mockups/10-banner-settings.png`. They pick a preset or define a custom marking, and can add a caveat after the level (for example `CUI//SP-CTI` or `SECRET//NOFORN`). The presets use the standard marking colors:
+**Marking banner.** An admin sets the banner in installation settings. The form is drawn in `docs/mockups/10-banner-settings.png`. They pick a preset or define a custom marking, and can add a caveat after the level (for example `CUI//SP-CTI` or `SECRET//NOFORN`). The presets use the standard marking colors:
 
 | Preset | Background | Text |
 |---|---|---|
@@ -114,7 +118,7 @@ The mockups are static pictures of the intended layout with sample data. Rule ID
 
 Custom markings take free text up to 80 characters and any background color; the text color is chosen automatically so contrast is at least 4.5:1. The banner can be shown at the top only or at the top and bottom, and can be turned off. The same marking is printed at the top and bottom of every PDF and is written into exported checklists' classification field. Changing it is an audit-log event. The setting can also be fixed by the deployment with `ASTRA_BANNER_TEXT` and `ASTRA_BANNER_COLOR`, in which case the settings form shows it read-only. The banner is a label only: it does not make a deployment approved for data at that level, and the settings form says so.
 
-Screens without a mockup, all simple forms: sign-in, repository picker (lists the GitHub App's installations), system profile editor (a structured form plus free text), workspace settings (members and roles, marking banner, session timeout, GitHub App setup), and the audit log.
+Screens without a mockup, all simple forms: sign-in, repository picker (lists the GitHub App's installations), system profile editor (a structured form plus free text), team settings, first-run setup, and the admin area of section 5A.5 (teams, people, group mappings, repositories, who can see what, view as, usage, installation settings, audit log).
 
 ### The rule strip
 
@@ -122,7 +126,7 @@ Each cell in the overview's strip is one rule and is interactive. Hovering or ke
 
 ### Navigation
 
-A left rail with the repository switcher at the top, then Overview, Checklist, Scans, Fixes, Reporting, STIG library and AI providers. The rail shows the active benchmark version and branch. At phone width the rail stacks above the content.
+A left rail with the repository switcher at the top (only the person's teams' repositories, grouped by team), then Overview, Checklist, Scans, Fixes, Reporting and STIG library, with Admin at the bottom for admins. AI providers moves into the admin area. A report reader sees only Reporting. The rail shows the active benchmark version and branch. At phone width the rail stacks above the content.
 
 ### Visual language
 
@@ -168,14 +172,18 @@ Postgres, through Drizzle. Every table has `id` (UUID v7), `created_at` and `upd
 
 | Table | Key columns |
 | --- | --- |
-| `users` | `github_id`, `login`, `name`, `role` (`owner`, `reviewer`, `viewer`) |
+| `users` | `subject` (the GitHub ID or the OIDC subject), `login`, `name`, `email`, `is_admin`, `active`, `last_seen_at` |
+| `teams` | `name`, `slug`, `archived_at`, `settings` (JSON: review interval, POA&M due days, scan defaults), `monthly_token_limit`, `managed_by_file` |
+| `access_grants` | `user_id`, `team_id` (null for all teams), `role` (`report_reader`, `viewer`, `reviewer`, `lead`), `source` (`manual`, `invite`, `group`), `granted_by` |
+| `group_mappings` | `group_path`, `team_id` (null for all teams), `role` (the four team roles, or `admin` with a null team), `managed_by_file` |
+| `invitations` | `login`, `team_id`, `role`, `invited_by`, `accepted_at` (GitHub sign-in mode only) |
 | `settings` | single row: marking text and color, session idle minutes (default 15), GitHub App credentials (encrypted), exclusion globs, default token budget, worker count, manual Not a finding review interval in days (default 90, null for off) |
 | `provider_configs` | `kind` (`openai`, `anthropic`, `google`, `openai_compatible`), `name`, `base_url`, `key_ciphertext`, `key_last4`, `capabilities` (JSON), `last_tested_at` |
 | `model_roles` | `role` (`profile`, `assess`, `verify`, `fix`), `provider_config_id`, `model_id` |
 | `benchmarks` | `slug`, `title` |
 | `benchmark_versions` | `benchmark_id`, `version`, `release`, `release_date`, `source` (`disa`, `bundled`, `upload`), `sha256`, `rule_count`, `xccdf` (the original file) |
 | `rules` | `benchmark_version_id`, `group_id`, `rule_id`, `stig_id`, `severity` (`high`, `medium`, `low`), `title`, `discussion`, `check_text`, `fix_text`, `ccis` (text array), `legacy_ids` (text array), `content_hash` |
-| `repositories` | `installation_id`, `owner`, `name`, `default_branch`, `scan_on_push`, `scan_on_pr`, `weekly_scan`, `record_in_repo` |
+| `repositories` | `team_id`, `installation_id`, `owner`, `name`, `default_branch`, `scan_on_push`, `scan_on_pr`, `weekly_scan`, `record_in_repo` |
 | `system_profiles` | `repository_id`, `facts` (JSON, see 7.2), `notes` (markdown), `edited_by` |
 | `checklists` | `repository_id`, `benchmark_version_id`, `state` (`active`, `archived`), `target` (JSON: the host and asset fields STIG Viewer expects), `upgraded_from_id` |
 | `checklist_items` | `checklist_id`, `group_id`, `status`, `finding_details`, `comments`, `severity_override`, `override_justification`, `needs_decision`, `decision_reason`, `needs_rereview`, `rereview_reason` (`stig_changed`, `review_due`), `reviewed_by`, `reviewed_at`, `reviewed_commit`, `reviewed_version_id`, `decided_manually`, `review_interval_days`, `review_due_at` |
@@ -186,19 +194,111 @@ Postgres, through Drizzle. Every table has `id` (UUID v7), `created_at` and `upd
 | `evidence` | `checklist_item_id` or `proposal_id`, `kind` (`code`, `document`, `link`, `note`), `path`, `start_line`, `end_line`, `commit_sha`, `quote`, `verified`, `url`, `file_name`, `file_bytes` |
 | `fixes` | `repository_id`, `group_ids` (text array), `title`, `summary`, `base_sha`, `branch`, `changes` (JSON: path, before, after), `state` (`drafting`, `drafted`, `verified`, `verify_failed`, `pr_open`, `merged`, `discarded`), `verify_scan_id`, `pr_number` |
 | `status_snapshots` | `checklist_id`, `day`, `counts` (JSON: status by severity), `evidence_counts` (JSON: code, document, none), `overdue_reviews`, `open_ages` (JSON: age bands, with CAT I counts), `scope_note` |
-| `report_snapshots` | `token`, `repository_id` (null for all), `period`, `data` (JSON, frozen), `created_by` |
+| `report_snapshots` | `token`, `team_id`, `repository_id` (null for all of the team's), `period`, `data` (JSON, frozen), `created_by` |
 | `catalog_checks` | `source`, `at`, `result` (`no_change`, `new_version`, `error`), `detail` |
-| `audit_log` | `actor`, `action`, `subject`, `at`, `detail`: sign-ins, setting changes, key changes, exports |
+| `audit_log` | `actor`, `team_id` (null for installation-wide), `action`, `subject`, `at`, `detail`: sign-ins, grant and mapping changes, repository moves, setting changes, key changes, exports |
 
 ### 5.4 Rules for status changes
 
-- Only a signed-in `owner` or `reviewer` changes an item's status.
+- Only a signed-in reviewer or team lead of the repository's team, or an admin, changes an item's status (section 5A).
 - Setting `open` requires finding details. Setting `not_applicable` requires a comment saying why. Setting `not_a_finding` requires at least one piece of evidence or a comment.
 - A severity override requires a justification, as STIG Viewer does.
 - Accepting a proposal copies its status, draft finding details and verified citations onto the item and records `reviewed_commit`.
 - **CAT I safeguard.** A wrong Not a finding hides a real problem, so it is treated as the worst error. For a CAT I rule (by the benchmark or by override, and an override downward does not lift the safeguard) the scan offers Not a finding as a proposal only when all three hold: confidence is high, at least one verified citation points at code, and a second pass by the `verify` model ran and agreed. That verify pass runs for these results even in `standard` depth. Otherwise no proposal is made; the item is flagged for a person to decide, with the model's notes and the unmet conditions shown. Such proposals are never bulk-accepted and need an explicit confirmation when accepted one at a time. A person can still set Not a finding by hand under the normal rules.
 - Bulk accept only covers proposals with `high` confidence and all citations verified. Bulk accept of `not_applicable` on CAT I rules asks for confirmation and lists them.
 - Every change writes an `item_events` row. Nothing is deleted.
+
+## 5A. Teams and access
+
+One ASTRA installation serves many teams on a hosted internal site. Each team sees only the applications it is responsible for, leaders get a plain view without technical detail, and an admin controls who sees what.
+
+### 5A.1 Vocabulary
+
+- **Installation**: one running ASTRA with one database. It has one STIG library, one marking banner and one set of admins.
+- **Team**: a group of people responsible for some repositories. A repository belongs to exactly one team. A person can be in several teams with a different role in each.
+- **Grant**: one line of access: a person or an identity-provider group, a team (or "all teams"), and a role.
+
+### 5A.2 Roles
+
+Four roles are granted per team. Admin is separate and applies to the whole installation.
+
+| Role | Meant for | Can do in that team |
+| --- | --- | --- |
+| Report reader | Leaders and other non-technical readers | See Reporting for the team's repositories, download the report PDF and the POA&M, see items tagged "needs a decision". Nothing else. |
+| Viewer | Assessors, ISSOs | Read everything in the team: checklists, evidence, citations, scans, fixes, history. Export. Change nothing. |
+| Reviewer | Developers and security engineers | Everything a viewer can, plus change statuses, accept proposals, run scans, draft fixes and open pull requests, import checklists. |
+| Team lead | Whoever runs the team's compliance work | Everything a reviewer can, plus add and remove the team's members, change the team's settings, and connect or remove the team's repositories (5A.4). |
+| Admin | Whoever operates the installation | Everything in every team, plus the admin area (5A.5). |
+
+A grant for "all teams" gives its role in every team, present and future. It is how an ISSM gets report reader everywhere, or an assessor gets viewer everywhere, without being added team by team. When several grants apply to one person and team, the highest role wins.
+
+### 5A.3 What each person sees
+
+- **The repository switcher lists only repositories of the person's teams**, grouped by team. Everything else in the app follows from the selected repository, so nothing from another team is reachable from the interface.
+- **A report reader lands on Reporting and the left rail shows only Reporting.** The page is the plain-language report of section 8B. "Show as table" lists requirement titles and their plain-language state; it has no code, citations, scan transcripts or model notes. A person who is a report reader in one team and a reviewer in another gets each view for the matching repositories.
+- **Reporting across repositories** covers the person's teams, never the whole installation. Someone with access to more than one team gets a row per team that opens into its repositories.
+- **Installation-wide things are visible to every signed-in person but changed only by an admin**: the STIG library and its releases, and the marking banner. AI providers and their keys are visible to admins only; other roles see just the model names offered when starting a scan.
+- **Per-team settings**, changed by the team lead or an admin: the manual Not a finding review interval, default POA&M due days, scan defaults (exclusions, depth, budget), and the team's monthly token limit (an admin sets the ceiling; a lead can lower it).
+
+### 5A.4 Enforcement
+
+The interface hiding something is never the control. The server decides, in one place.
+
+- `packages/core/src/access.ts` holds a single pure function, `can(access, action, resource)`, and the table of which role may take which action. Every API route, export, live event, MCP call and job that acts for a person goes through it.
+- Every server route declares its action. A test walks the route table and fails the build when a route declares none, so a new route cannot ship unguarded.
+- Queries for team-owned data always take the caller's team list as a parameter. A request for a repository, checklist, scan, fix, export or report snapshot in a team the caller cannot see answers 404, the same as a record that does not exist, so identifiers cannot be probed.
+- Access is read from the database on each request, not kept in the session cookie. Removing a grant takes effect on that person's next request and closes their live stream.
+- The live update stream (section 13B) delivers an event only to sessions that can see the team it belongs to.
+- Share links to a report snapshot (section 8B) open only for people who can see that snapshot's team. MCP API tokens (section 12.2) act as their owner and never exceed that person's access at the time of each call.
+- The last admin cannot be removed or demoted.
+- **Connecting a repository to a team** needs proof of a right to it. With GitHub sign-in, a team lead may connect a repository they can themselves access on GitHub, checked with their own GitHub identity. With OIDC sign-in ASTRA cannot know that, so only an admin connects or moves repositories. Moving a repository to another team is always an admin action and is written to the audit log.
+- Scan jobs are queued per team with a per-team concurrency limit (default 2), so one team's large scan does not hold up the others. Token spend is counted per team against its monthly limit.
+
+### 5A.5 The admin area
+
+A separate "Admin" entry at the bottom of the left rail, shown only to admins.
+
+| Page | What it does |
+| --- | --- |
+| Teams | Create, rename and archive teams. Each team's page lists its people, its group mappings and its repositories. An archived team's data is kept and hidden. |
+| People | Everyone who has signed in or been invited, with their grants. Add or remove a grant, make or unmake an admin, deactivate a person (ends their sessions and tokens at once). |
+| Group mappings | Rules of the form "members of identity group X get role R in team T" (or in all teams). With OIDC sign-in this is the normal way to manage access: people are added to a group in the identity provider and ASTRA follows at their next sign-in. |
+| Repositories | Every connected repository and its team. Connect, move or disconnect. |
+| Who can see what | Pick a person to see every team and repository they can reach and which grant or group gives it to them. Pick a repository to see everyone who can reach it and why. Downloadable as CSV, for periodic account reviews. |
+| View as | Shows the app as a chosen role in a chosen team would see it, read-only, so an admin can check a leader's view before sending the link. It changes what is drawn, not who is acting; nothing can be changed while it is on. |
+| Usage | Tokens and scans per team for the month against each limit. |
+| Installation settings | Marking banner, session timeouts, sign-in mode (shown, set by environment), STIG sources, AI providers. |
+| Audit log | Sign-ins, grant and mapping changes, repository moves, setting and key changes, exports. Filter by team or person. |
+
+Team leads get the same team page for their own team (people and repositories), not the rest of the admin area.
+
+### 5A.6 Setting access up without clicking
+
+Hosted deployments want access defined as configuration. `ASTRA_ACCESS_FILE` points at a YAML file listing teams, group mappings and admin groups. It is applied at every start, creating and updating what it lists; entries that came from the file are shown as locked in the admin area with a note saying where they are managed. Removing an entry from the file removes that mapping at the next start. The UDS package and the Helm chart render this file from their values; Docker Compose mounts it. Without the file, everything is managed in the admin area.
+
+```yaml
+admins:
+  groups: ["/ASTRA/Admins"]
+teams:
+  - name: Payments
+    groups:
+      - { group: "/ASTRA/Payments/Leads", role: lead }
+      - { group: "/ASTRA/Payments/Developers", role: reviewer }
+allTeams:
+  - { group: "/ASTRA/Leadership", role: report_reader }
+  - { group: "/ASTRA/Assessors", role: viewer }
+```
+
+### 5A.7 The two sign-in modes
+
+- **OIDC** (`ASTRA_AUTH_MODE=oidc`), recommended for a hosted internal site and required on UDS. It works with any standard OIDC provider, not only Keycloak. Groups arrive in the token's `groups` claim and are matched against group mappings at each sign-in. A person in no mapped group is refused.
+- **GitHub** (`ASTRA_AUTH_MODE=github`, the default for a single-team or trial setup). There are no identity groups, so grants are made per person in the admin area or by an invitation a team lead sends to a GitHub login. The first person to sign in becomes the admin.
+
+ASTRA has no local usernames and passwords in either mode. That keeps password rules, lockout and resets, all of which the ASD STIG itself regulates, with the identity provider.
+
+### 5A.8 Assumptions to confirm
+
+These are choices made while writing this section, not yet confirmed: a repository belongs to exactly one team; report readers may download the POA&M; admins can also do checklist work in every team (the alternative is an admin who manages access only); per-team scan concurrency of 2; AI providers are set once for the installation, not per team.
 
 ## 6. STIG content
 
@@ -305,13 +405,13 @@ The overview gets a "Turned red since the last scan" list, the checklist gets a 
 
 ### 8.2 Timed re-review of manual Not a finding answers
 
-A Not a finding answer that a person set by hand, without accepting a scan proposal backed by verified citations, expires. Workspace settings hold the interval: 30, 60, 90 or a custom number of days (1 to 730), default 90, or off. The interval can be overridden per item when saving the decision.
+A Not a finding answer that a person set by hand, without accepting a scan proposal backed by verified citations, expires. Team settings hold the interval: 30, 60, 90 or a custom number of days (1 to 730), default 90, or off. The interval can be overridden per item when saving the decision.
 
 - Saving a manual Not a finding sets `review_due_at` to now plus the interval. The rule page shows "Review due 23 Mar 2027".
 - A nightly job flags items past their date as needing re-review with the reason "review due". The status stays Not a finding, because the app never changes a status by itself, but the item shows a "Review overdue" marker in the checklist, counts in a "Reviews due" figure on the overview, and is marked overdue in exports' comments.
 - Items due within 14 days appear as "due soon".
 - Re-confirming the answer (with a comment or new evidence) restarts the clock. A scan that proposes Not a finding with verified citations for the item, once accepted, clears the timer, since the answer is then backed by code evidence at a known commit.
-- Changing the interval in settings recalculates due dates for items that use the workspace default, from the date each was last reviewed.
+- Changing the interval in settings recalculates due dates for items that use the team default, from the date each was last reviewed.
 
 This applies to Not a finding only. Not applicable answers do not expire in this design.
 
@@ -342,9 +442,9 @@ A Reporting tab in the left rail, between Fixes and STIG library, written for le
 7. **How solid the answers are**: settled answers backed by code evidence, by a document or statement, or entered by hand with nothing attached.
 8. **Needs a decision from leadership**: open or unassessed items whose blocker is outside the team (a missing policy, a vendor agreement), taken from items the user tags "needs a decision" on the rule page with a one-line reason.
 
-**Controls.** Period: this quarter, this year, or a custom range. Scope: one repository, or all repositories, which adds a table with one row per repository (percent settled, needing work, most serious open, trend arrow in words). Every chart has hover details and a table view.
+**Controls.** Period: this quarter, this year, or a custom range. Scope: one repository, one team, or everything the person can see. A wider scope adds a table with one row per repository, grouped by team when there is more than one (percent settled, needing work, most serious open, trend arrow in words). Every chart has hover details and a table view.
 
-**Sharing.** "Download PDF" produces a one-page landscape report in the light theme with the marking banner and the as-of date. "Copy share link" creates a read-only link to a frozen snapshot of the report that needs sign-in as any role, including viewer. A monthly email is out of scope for the first release.
+**Sharing.** "Download PDF" produces a one-page landscape report in the light theme with the marking banner and the as-of date. "Copy share link" creates a read-only link to a frozen snapshot of the report that needs sign-in and opens only for people who can see that team, report readers included. A monthly email is out of scope for the first release.
 
 **Where the history comes from.** A nightly job writes one `status_snapshots` row per checklist per day with counts by status and severity, evidence class counts, and overdue reviews. Days before the first snapshot are rebuilt from `item_events`, so an imported or long-running checklist has history from its first recorded change. A checklist upgrade links its snapshots to the previous checklist's, so the series continues across STIG releases.
 
@@ -371,7 +471,7 @@ This gives the checklist the same version history as the code, and lets an asses
 - Imported Not a finding answers count as set by hand, so the timed re-review of section 8.2 applies from the import date.
 - A round trip (export, then import into an empty checklist, then export) must produce identical files.
 - **CSV** export for reporting.
-- **POA&M export.** Open findings usually have to be carried into a Plan of Action and Milestones for the ISSM or eMASS. "Download POA&M" on the Reporting and checklist screens produces a workbook (and CSV) with one row per Open item, CAT I first: a description (rule title and finding details), the security check (STIG ID, rule ID, group ID), the CCIs, raw severity, source (`ASD STIG V6R5 (ASTRA)`), status, scheduled completion date, milestones, mitigations, resources required, point of contact and comments. A "Plan" panel on each Open item holds the fields a scan cannot know: scheduled completion, milestones, mitigations, resources and point of contact. When no date has been entered, the export uses the date the item first became Open plus a default per category (30, 90 and 180 days for CAT I, II and III, changeable in settings) and says in the comments that the date is a default. The marking banner text is written at the top and bottom. The column names and order are to be matched to the owner's current eMASS template before the layout is called final; the fields above are from general knowledge of that template, not from a copy of it. Scheduled completion dates also feed the upcoming-work panel in Reporting.
+- **POA&M export.** Open findings usually have to be carried into a Plan of Action and Milestones for the ISSM or eMASS. "Download POA&M" on the Reporting and checklist screens produces a workbook (and CSV) with one row per Open item, CAT I first: a description (rule title and finding details), the security check (STIG ID, rule ID, group ID), the CCIs, raw severity, source (`ASD STIG V6R5 (ASTRA)`), status, scheduled completion date, milestones, mitigations, resources required, point of contact and comments. A "Plan" panel on each Open item holds the fields a scan cannot know: scheduled completion, milestones, mitigations, resources and point of contact. When no date has been entered, the export uses the date the item first became Open plus a default per category (30, 90 and 180 days for CAT I, II and III, changeable in settings) and says in the comments that the date is a default. The marking banner text is written at the top and bottom. The column names and order are to be matched to the owner's current eMASS template before the layout is called final; the fields above are from general knowledge of that template, not from a copy of it. Scheduled completion dates also feed the upcoming-work panel in Reporting. The POA&M is generated on demand and is always current: nobody maintains it by hand beyond the Plan fields. It can be downloaded for one repository or for a whole team (one sheet per repository plus a combined sheet), and only ever contains repositories the person can see.
 
 ## 11. AI providers
 
@@ -451,15 +551,40 @@ packs/asd           overlay.yaml, catalog/ (bundled XCCDF), skills/
 - **GitHub**: one GitHub App for sign-in (OAuth user tokens), repository access (installation tokens), webhooks and pull requests, through Octokit.
 - **Sessions**: `nuxt-auth-utils` sealed cookies, `HttpOnly`, `Secure`, `SameSite=Lax`, idle timeout 15 minutes by default.
 - **Validation**: Zod 4 at every API boundary and for every model output.
-- **Deployment**: a `Dockerfile` and a `docker-compose.yml` with the app and Postgres. Required environment: `DATABASE_URL`, `ASTRA_SECRET`, `NUXT_PUBLIC_BASE_URL`.
+- **Deployment**: a `Dockerfile` and a `docker-compose.yml` with the app and Postgres. Required environment: `DATABASE_URL`, `ASTRA_SECRET`, `NUXT_PUBLIC_BASE_URL`. See "Two ways to deploy" below.
+
+### Two ways to deploy, the same effort
+
+Both ways give the full product: every feature works in both, and neither is a cut-down edition.
+
+| | Docker Compose | UDS bundle |
+| --- | --- | --- |
+| What you get | The app and Postgres on one host | The app and Postgres on a UDS Core cluster, behind its gateway, SSO and network policy |
+| Steps | Copy `.env.example` to `.env` and set three values, then `docker compose up -d` | Write a short config file (domain, groups, optionally Bedrock), then `uds deploy` the bundle |
+| Database | Included, with a named volume | Included through the Postgres operator package, or point at an external database |
+| Sign-in | GitHub by default, or any OIDC provider | The cluster's Keycloak, wired by the package |
+| STIG content | Bundled in the image; updates from DISA when reachable, by upload otherwise | The same |
+| Teams and access | Admin area, or a mounted access file | Admin area, or the `access` value |
+| AI | Paste a key in the admin area | The same, or Amazon Bedrock with no key (13A.4) |
+| Upgrade | `docker compose pull && docker compose up -d` | `uds deploy` the new bundle |
+
+Things that make both equally easy:
+
+- **Nothing to fetch at start.** The image carries the STIG catalog, the skills, fonts and all assets, so both ways work with no outbound network.
+- **Migrations run on start**, guarded by a database lock so replicas do not race. There is no separate install or upgrade command.
+- **First-run setup in the browser.** The first admin is walked through what is still missing: connect GitHub (the App manifest flow creates the App in two clicks), choose an AI provider, create the first team. Each step can be skipped and found later in the admin area. Anything already supplied by environment or the access file is shown as done.
+- **One list of settings.** Every setting is an `ASTRA_*` environment variable documented in one table in `docs/configuration.md`. The Compose `.env`, the Helm values and the UDS package values are three spellings of that same list, and a test fails when one of them lacks a setting the others have.
+- **Health and backup are the same.** `/api/health` reports the database, migrations and job queue. A backup is the Postgres database and nothing else; `docs/deploy.md` gives the dump and restore commands for both ways.
+- **More than one replica is allowed, not required.** The app keeps no state outside Postgres except scratch copies of repositories, so the chart can run several replicas for a busy installation while Compose runs one.
+
 
 ### Security of the app itself
 
-ASTRA holds source code citations and provider keys, and its users are people who audit this exact list. It should pass its own scan. Concretely: all access requires sign-in; three roles; an allowlist of GitHub logins; CSRF protection on state-changing routes; parameterized queries only; encrypted secrets; an audit log of sign-ins, setting changes, key changes and exports; no secret in logs or error responses; webhook signatures verified; idle and absolute session timeouts; and the marking banner. Milestone 6 ends by scanning ASTRA with itself.
+ASTRA holds source code citations and provider keys, and its users are people who audit this exact list. It should pass its own scan. Concretely: all access requires sign-in; team-scoped roles enforced in one place on the server (section 5A.4); no local passwords; CSRF protection on state-changing routes; parameterized queries only; encrypted secrets; an audit log of sign-ins, setting changes, key changes and exports; no secret in logs or error responses; webhook signatures verified; idle and absolute session timeouts; and the marking banner. Milestone 6 ends by scanning ASTRA with itself.
 
 ## 13A. Kubernetes and UDS deployment (optional)
 
-Docker Compose stays the main way to run ASTRA. This section adds a second, optional way: a UDS Package for clusters running UDS Core (Defense Unicorns' Unified Defense Stack), built on a Helm chart that also works on plain Kubernetes. Nothing in the main product depends on it.
+Docker Compose is the default way to run ASTRA. This section adds a second way that is meant to be just as easy and just as complete (see "Two ways to deploy" in section 13): a UDS Package for clusters running UDS Core (Defense Unicorns' Unified Defense Stack), built on a Helm chart that also works on plain Kubernetes. Nothing in the main product depends on it.
 
 All UDS work follows the UDS agent skills (`uds-package-authoring`, `uds-package-cr`, `uds-bundles`, `uds-package-release`, `uds-troubleshooting`). UDS versions, flavors and bundle formats change every few weeks, so the plan tells the implementer to load those skills and read the live template instead of pinning details here. The skills were checked against UDS Core 1.19.0 and UDS CLI 0.43.0.
 
@@ -475,19 +600,20 @@ uds/common/zarf.yaml       The two charts and their value mappings
 uds/chart/                 Config chart: the UDS `Package` resource and the secret that adapts the database credentials
 uds/values/                common-values.yaml (hardening), upstream-values.yaml (image only)
 uds/zarf-values.yaml       What a deployer may set, with zarf-values.schema.json
-uds/bundle/bundle.uds.hcl  Dev and test bundle (Next mode): postgres-operator plus this package
+uds/bundle/                The ready-to-deploy bundle: postgres-operator plus this package, with a commented example config.
+                           The same bundle is used for development and tests.
 uds/tasks.yaml, uds/tests/ `uds run` entry points and the journey test
 uds/docs/                  configuration.md and justifications.md, shipped inside the package
 ```
 
-One flavor, `upstream`. Postgres is a separate package (the public `postgres-operator` in the dev bundle) or an external database such as RDS, chosen with a `postgres.internal` value. The package never ships its own database or backup job.
+One flavor, `upstream`. Postgres is a separate package (the public `postgres-operator` in the dev bundle) or an external database such as RDS, chosen with a `postgres.internal` value. The package itself never ships a database or backup job; the bundle is what brings the database, so a deployer who wants everything in one artifact deploys the bundle and one who already has Postgres deploys the package alone. The bundle format follows the `uds-bundles` skill at build time.
 
 ### 13A.2 What the app itself must do
 
 These are requirements on the main product, because a UDS cluster rejects or breaks an app that ignores them. Each is also good practice for the Compose deployment.
 
 - **Container**: runs as numeric user `1000:1000`, listens on port 3000, writes only to `/tmp` and the snapshot directory (both volumes), and works with a read-only root filesystem. No downloads at startup: fonts, the bundled STIG catalog and skills are in the image. The image is built for `amd64` and `arm64`.
-- **Sign-in through the platform**: UDS requires end-user access to go through its Keycloak. ASTRA gains a second sign-in mode, `ASTRA_AUTH_MODE=oidc` (default `github`). In OIDC mode the app is a standard OIDC client; roles come from the token's `groups` claim through `ASTRA_OIDC_OWNER_GROUP`, `ASTRA_OIDC_REVIEWER_GROUP` and `ASTRA_OIDC_VIEWER_GROUP`; a user in none of them is refused. The GitHub App is still what reads repositories and opens pull requests; only who signs in changes.
+- **Sign-in through the platform**: UDS requires end-user access to go through its Keycloak. ASTRA gains a second sign-in mode, `ASTRA_AUTH_MODE=oidc` (default `github`). In OIDC mode the app is a standard OIDC client; access comes from the token's `groups` claim through the group mappings of section 5A (admins from `ASTRA_OIDC_ADMIN_GROUP` or the access file); a user in no mapped group is refused. OIDC mode is part of the main product and works outside UDS too. The GitHub App is still what reads repositories and opens pull requests; only who signs in changes.
 - **Private certificate authorities**: every outbound TLS call honors `NODE_EXTRA_CA_CERTS`, so the UDS trust bundle can be mounted.
 - **GitHub Enterprise Server**: `ASTRA_GITHUB_URL` (default `https://github.com`) sets the web and API host, since disconnected environments rarely reach github.com.
 - **No route to DISA**: the `disa` STIG source can be turned off with `ASTRA_STIG_SOURCES=bundled,upload`. The library screen then says updates arrive by upload or by upgrading the package.
@@ -497,7 +623,7 @@ These are requirements on the main product, because a UDS cluster rejects or bre
 
 - Ambient mesh mode.
 - `expose`: one entry, the app Service on the tenant gateway, host `astra`.
-- `sso`: native OIDC, client name `ASTRA Login`, client ID `uds-astra`, redirect URI `https://astra.<domain>/auth/oidc`, the generated secret named `astra-sso` and mounted by reference. Group names are package values.
+- `sso`: native OIDC, client name `ASTRA Login`, client ID `uds-astra`, redirect URI `https://astra.<domain>/auth/oidc`, the generated secret named `astra-sso` and mounted by reference. Package values follow the usual UDS names: `sso.requiredGroups` limits who may sign in at all (rendered as `groups.anyOf`), `sso.adminGroups` names ASTRA's admins, and an `access` value carries teams and group mappings and is rendered into the access file of section 5A.6. That the `groups` claim reaches the token with the default client scopes is confirmed during the build.
 - `allow`, least privilege, every external rule scoped to the app's service account:
   - Postgres in its namespace (and the matching ingress rule on the database side through the bundle), or the external database host.
   - The Keycloak issuer through the tenant gateway, because native OIDC is not opened by the operator.
@@ -523,7 +649,7 @@ What the package does with them:
 
 - Annotates the service account with `eks.amazonaws.com/role-arn`, so the pod gets short-lived credentials from the cluster. No access key is stored anywhere.
 - Adds egress rules for exactly `bedrock-runtime[-fips].<region>.amazonaws.com`, `bedrock[-fips].<region>.amazonaws.com` (model listing) and `sts.<region>.amazonaws.com`, or the single `endpoint` host when set.
-- Sets `ASTRA_BEDROCK_REGION` (and the endpoint), which makes the app register an "Amazon Bedrock" provider on first start using the default credential chain. An owner then only picks models for the four roles.
+- Sets `ASTRA_BEDROCK_REGION` (and the endpoint), which makes the app register an "Amazon Bedrock" provider on first start using the default credential chain. An admin then only picks models for the four roles.
 
 `docs/configuration.md` carries the IAM policy the role needs (`bedrock:InvokeModel`, `bedrock:InvokeModelWithResponseStream`, `bedrock:ListFoundationModels`, `bedrock:ListInferenceProfiles`) and the trust policy for the service account. Clusters that are not on EKS can supply an access key through a Secret instead. Other providers still work on UDS: each needs its host added through `additionalNetworkAllow`, and an in-cluster OpenAI-compatible model server needs only a namespace rule.
 
@@ -532,7 +658,7 @@ Endpoint host names and EKS Pod Identity support are to be confirmed against cur
 ### 13A.5 Build, test and release
 
 - `uds run default` from `uds/` builds the package, starts a local k3d cluster with UDS Core, deploys the dev bundle and runs the tests. `uds run dev` is the fast loop.
-- The journey test signs in through Keycloak as a user in the owner group, opens the STIG library, creates a checklist from the bundled ASD release and sets one status. That touches the gateway, SSO, the database and the image contents. A second test checks that a user in no group is refused.
+- The journey test signs in through Keycloak as a user in the admin group, opens the STIG library, creates a checklist from the bundled ASD release and sets one status. That touches the gateway, SSO, the database and the image contents. A second test checks that a user in no group is refused. A third signs in as members of two different teams and checks that neither can see the other's repository, and that a report reader sees only Reporting.
 - An upgrade test (once a first release exists) creates a checklist on the previous release and checks it is intact after deploying the new build.
 - The work is finished only when the UDS Package requirements checklist has been gone through and each item is reported as pass, fail, documented exception or not checked.
 - Versions follow the app's own version. Publishing (signing, pushing to an OCI registry) is done by hand with the documented commands at first. No GitHub Actions workflow is added for it until the owner asks, in keeping with section 14.
@@ -575,7 +701,7 @@ Nobody should have to refresh a page to see something that changed. The browser 
 | `catalog.changed` | A new STIG release is found or imported | The update notice and the library |
 | `settings.changed` | The marking banner, providers or roles change | The banner and affected screens |
 
-Events carry only identifiers and a version number, never content; the browser then fetches what it is allowed to see. Publishing goes through Postgres `LISTEN/NOTIFY`, so it works unchanged with more than one app replica. The stream sends a heartbeat every 25 seconds, reconnects on its own, and after a reconnect the page refetches whatever it shows, so a dropped connection never leaves stale data. When two people edit the same item, the second save is refused with the newer value shown, not silently overwritten. There is no polling anywhere in the app.
+Events carry only identifiers and a version number, never content; the browser then fetches what it is allowed to see. Each event is tagged with its team and delivered only to sessions that can see that team (section 5A.4). Publishing goes through Postgres `LISTEN/NOTIFY`, so it works unchanged with more than one app replica. The stream sends a heartbeat every 25 seconds, reconnects on its own, and after a reconnect the page refetches whatever it shows, so a dropped connection never leaves stale data. When two people edit the same item, the second save is refused with the newer value shown, not silently overwritten. There is no polling anywhere in the app.
 
 **Why server-sent events and not WebSockets.** Every live update here flows one way, from the server to the browser, and the browser's own changes already go through ordinary requests. Server-sent events do that job with plain HTTP: they pass through proxies, gateways and the UDS service mesh without special configuration, reconnect and resume on their own, and use the session cookie like any other request. A WebSocket adds a second protocol to secure and operate and gives nothing back until the browser needs to send a steady stream to the server. The client and server code sit behind `useLive` and `publish`, so the transport can be changed in one place. A WebSocket is the right choice, and will be added, if a two-way feature arrives: showing who else is viewing or editing an item, or typing indicators in comments.
 
@@ -617,13 +743,17 @@ Each ends with something usable. They ship in two stages. **Stage 1**, the first
 | 4 | Scanning | The full scan, live view and proposal review. |
 | 5 | Fixes and upgrades | Fix pull requests, the repository record, webhook-triggered scans, checklist upgrades. |
 | 6 | Agents and release | The MCP server, the installable skills, catalog sync action, deployment docs, self-scan. |
-| 7 | Kubernetes and UDS (optional) | OIDC sign-in, a Helm chart, and a UDS Package that deploys on UDS Core with Amazon Bedrock wired in. |
+| 7 | Kubernetes and UDS (optional) | A Helm chart, and a UDS Package and ready-to-deploy bundle for UDS Core with Amazon Bedrock wired in. |
+
+Teams, roles, the admin area and OIDC sign-in (section 5A) are part of milestone 2 and stage 1.
 
 ## 17. Open questions
 
 1. D1 to D7 in section 3.
 2. Which target fields (host name, IP, system name, classification) should checklists default to for exports? STIG Viewer has many; the plan includes host name, FQDN, role and a free-text target comment.
 3. Should viewers (assessors) be able to comment on items? Not planned for the first release.
+6. The assumptions listed in section 5A.8 about teams and roles.
+7. Which identity provider will the hosted internal site use outside UDS, and does it put groups in the token?
 4. Is `@astra` the npm scope to use for the MCP server?
 5. For the UDS package: which registry will it be published to, does the target environment require a hardened base image, and may source excerpts be sent to Amazon Bedrock at the intended classification level?
 
