@@ -8,7 +8,7 @@ Companion files: the [implementation plan](../plans/2026-12-23-stig-hud.md) and 
 
 ## 1. What this is
 
-ASTRA is a web app that reviews a GitHub repository against the DISA Application Security and Development (ASD) STIG, keeps the STIG checklist for that repository up to date, and helps the team fix what it finds.
+ASTRA is a web app that reviews a repository on GitHub or GitLab, hosted or self-hosted, against the DISA Application Security and Development (ASD) STIG, keeps the STIG checklist for that repository up to date, and helps the team fix what it finds.
 
 It does three jobs:
 
@@ -53,7 +53,7 @@ The first release is delivered in two stages (section 16). Fix drafting, the MCP
 
 ### In the first release
 
-- One installation serving many teams (section 5A): each team sees only its own repositories, leaders get a reporting-only view, and an admin area controls access. Any number of repositories, GitHub only.
+- One installation serving many teams (section 5A): each team sees only its own repositories, leaders get a reporting-only view, and an admin area controls access. Any number of repositories on GitHub.com, GitHub Enterprise Server, GitLab.com and self-managed GitLab (section 11A).
 - ASD STIG scanning. V6R5 is current as of this spec: 286 rules, 34 CAT I, 230 CAT II, 22 CAT III.
 - Import of any XCCDF STIG as a manual checklist.
 - Providers: OpenAI, Anthropic, Google, Amazon Bedrock, and any OpenAI-compatible endpoint. Development and testing use OpenAI only.
@@ -67,7 +67,7 @@ The first release is delivered in two stages (section 16). Fix drafting, the MCP
 - Running the target repository's code or tests. The repository's own CI does that on the pull request.
 - Dynamic testing or exploitation of a running system.
 - SCAP or OVAL automated checks. ASD has no automated benchmark content.
-- GitLab, Bitbucket or local folders.
+- Bitbucket, Azure DevOps, Gitea or local folders. The code host interface (section 11A) is where they would be added.
 - Hosting separate organizations on one installation with hard isolation between them, and billing. Teams inside one organization are in scope (section 5A); they share one database, one STIG library and one set of admins.
 - Local usernames and passwords, and SAML. Sign-in is GitHub or OIDC (section 5A.7).
 - eMASS upload. The exported CKL or CKLB is uploaded by hand.
@@ -85,6 +85,7 @@ Each has a default that the plan assumes. Changing one changes the plan as noted
 | D4 | Checklist in the repository | On by default, in `.stig/`, updated only by pull request. | Off. The app database is then the only record. |
 | D5 | UI library | GhostVue 0.7 (`@ghostvue/nuxt`, `@ghostvue/vue`, `@ghostvue/themes`) on Nuxt 4, with a custom theme. It already has the data table, tree, tabs, dialog, drawer, form, code block, stepper, toast, command palette and chat message parts this app needs. | Plain Vue or another kit. No reason to. |
 | D6 | Classification banner | A marking strip on every page with presets for each classification level, their standard colors, and custom text and color (section 4). On by default as Unclassified. | None. |
+| D9 | Code hosts | GitHub and GitLab, hosted and self-hosted, behind one interface, with several connections per installation (section 11A). Reading code from both is in stage 1; merge requests and webhooks on GitLab arrive in stage 2 with their GitHub counterparts. | GitHub only, as first drafted. Drops one task and the interface. |
 | D8 | Teams and access | One installation serves many teams. Five roles (report reader, viewer, reviewer, team lead, admin), an admin area, access driven by identity-provider groups (section 5A). Built into stage 1, because adding team scoping to a finished data model is far more expensive than starting with it. OIDC sign-in moves into stage 1 for the same reason. | A single team with three roles, as first drafted. Simpler, and not usable as a shared internal site. |
 | D7 | Kubernetes and UDS | An optional UDS Package and Helm chart in the same repository (section 13A), built as the last milestone. Docker Compose remains the main product. The app gains OIDC sign-in, which UDS requires. | Leave it out. Drop milestone 7; Bedrock support stays. |
 
@@ -118,7 +119,7 @@ The mockups are static pictures of the intended layout with sample data. Rule ID
 
 Custom markings take free text up to 80 characters and any background color; the text color is chosen automatically so contrast is at least 4.5:1. The banner can be shown at the top only or at the top and bottom, and can be turned off. The same marking is printed at the top and bottom of every PDF and is written into exported checklists' classification field. Changing it is an audit-log event. The setting can also be fixed by the deployment with `ASTRA_BANNER_TEXT` and `ASTRA_BANNER_COLOR`, in which case the settings form shows it read-only. The banner is a label only: it does not make a deployment approved for data at that level, and the settings form says so.
 
-Screens without a mockup, all simple forms: sign-in, repository picker (lists the GitHub App's installations), system profile editor (a structured form plus free text), team settings, first-run setup, and the admin area of section 5A.5 (teams, people, group mappings, repositories, who can see what, view as, usage, installation settings, audit log).
+Screens without a mockup, all simple forms: sign-in, repository picker (lists what each code host connection can reach), system profile editor (a structured form plus free text), team settings, first-run setup, and the admin area of section 5A.5 (teams, people, group mappings, repositories, who can see what, view as, usage, installation settings, audit log).
 
 ### The rule strip
 
@@ -177,13 +178,15 @@ Postgres, through Drizzle. Every table has `id` (UUID v7), `created_at` and `upd
 | `access_grants` | `user_id`, `team_id` (null for all teams), `role` (`report_reader`, `viewer`, `reviewer`, `lead`), `source` (`manual`, `invite`, `group`), `granted_by` |
 | `group_mappings` | `group_path`, `team_id` (null for all teams), `role` (the four team roles, or `admin` with a null team), `managed_by_file` |
 | `invitations` | `login`, `team_id`, `role`, `invited_by`, `accepted_at` (GitHub sign-in mode only) |
-| `settings` | single row: marking text and color, session idle minutes (default 15), GitHub App credentials (encrypted), exclusion globs, default token budget, worker count, manual Not a finding review interval in days (default 90, null for off) |
+| `settings` | single row: marking text and color, session idle minutes (default 15), exclusion globs, default token budget, worker count, manual Not a finding review interval in days (default 90, null for off) |
 | `provider_configs` | `kind` (`openai`, `anthropic`, `google`, `openai_compatible`), `name`, `base_url`, `key_ciphertext`, `key_last4`, `capabilities` (JSON), `last_tested_at` |
 | `model_roles` | `role` (`profile`, `assess`, `verify`, `fix`), `provider_config_id`, `model_id` |
 | `benchmarks` | `slug`, `title` |
 | `benchmark_versions` | `benchmark_id`, `version`, `release`, `release_date`, `source` (`disa`, `bundled`, `upload`), `sha256`, `rule_count`, `xccdf` (the original file) |
 | `rules` | `benchmark_version_id`, `group_id`, `rule_id`, `stig_id`, `severity` (`high`, `medium`, `low`), `title`, `discussion`, `check_text`, `fix_text`, `ccis` (text array), `legacy_ids` (text array), `content_hash` |
-| `repositories` | `team_id`, `installation_id`, `owner`, `name`, `default_branch`, `scan_on_push`, `scan_on_pr`, `weekly_scan`, `record_in_repo` |
+| `code_hosts` | `kind` (`github`, `gitlab`), `name`, `base_url`, `auth_kind` (`github_app`, `token`), `credentials_ciphertext`, `token_expires_at`, `webhook_secret_ciphertext`, `webhook_mode` (`webhook`, `scheduled_check`), `oauth_client` (encrypted, optional, for account linking), `capabilities` (JSON), `last_tested_at` |
+| `linked_identities` | `user_id`, `code_host_id`, `external_login`, `token_ciphertext`, `expires_at` |
+| `repositories` | `team_id`, `code_host_id`, `external_id`, `full_path` (`owner/name` or a GitLab group path), `installation_id` (GitHub only), `default_branch`, `scan_on_push`, `scan_on_pr`, `weekly_scan`, `record_in_repo` |
 | `system_profiles` | `repository_id`, `facts` (JSON, see 7.2), `notes` (markdown), `edited_by` |
 | `checklists` | `repository_id`, `benchmark_version_id`, `state` (`active`, `archived`), `target` (JSON: the host and asset fields STIG Viewer expects), `upgraded_from_id` |
 | `checklist_items` | `checklist_id`, `group_id`, `status`, `finding_details`, `comments`, `severity_override`, `override_justification`, `needs_decision`, `decision_reason`, `needs_rereview`, `rereview_reason` (`stig_changed`, `review_due`), `reviewed_by`, `reviewed_at`, `reviewed_commit`, `reviewed_version_id`, `decided_manually`, `review_interval_days`, `review_due_at` |
@@ -251,7 +254,7 @@ The interface hiding something is never the control. The server decides, in one 
 - The live update stream (section 13B) delivers an event only to sessions that can see the team it belongs to.
 - Share links to a report snapshot (section 8B) open only for people who can see that snapshot's team. MCP API tokens (section 12.2) act as their owner and never exceed that person's access at the time of each call.
 - The last admin cannot be removed or demoted.
-- **Connecting a repository to a team** needs proof of a right to it. With GitHub sign-in, a team lead may connect a repository they can themselves access on GitHub, checked with their own GitHub identity. With OIDC sign-in ASTRA cannot know that, so only an admin connects or moves repositories. Moving a repository to another team is always an admin action and is written to the audit log.
+- **Connecting a repository to a team** needs proof of a right to it. A team lead may connect a repository they can themselves access on its code host, checked with their own linked account there (section 11A.4). Where account linking is not set up ASTRA cannot know that, so only an admin connects repositories. Moving a repository to another team is always an admin action and is written to the audit log.
 - Scan jobs are queued per team with a per-team concurrency limit (default 2), so one team's large scan does not hold up the others. Token spend is counted per team against its monthly limit.
 
 ### 5A.5 The admin area
@@ -345,7 +348,7 @@ Repository and ref, scope (`full`, `changed`, or a list of rule IDs), depth (`st
 
 A scan of selected rules can be started three ways: the "Selected rules" scope in the new-scan form (a searchable rule picker), a "Scan this rule" button on the rule review page, and "Scan selected" after ticking rows in the checklist. A selected-rules scan skips the applicability phase for rules outside the selection, reuses the saved system profile instead of re-profiling when one exists, and runs a single worker when all selected rules share a family, so a one-rule scan is fast and cheap. Selecting a rule that is not scannable (documents or interview only) is refused with an explanation.
 
-The repository is fetched as a tarball of the exact commit through the GitHub API and unpacked to a scratch directory that is deleted when the scan ends. The app needs no git binary. Files matching the exclusion globs (default `.env*`, `**/secrets/**`, `*.pem`, `*.key`, `*.p12`) are removed before any model sees the tree. Files over 512 KB and binary files are listed but not readable.
+The repository is fetched as a tarball of the exact commit through the code host's API (section 11A) and unpacked to a scratch directory that is deleted when the scan ends. The app needs no git binary. Files matching the exclusion globs (default `.env*`, `**/secrets/**`, `*.pem`, `*.key`, `*.p12`) are removed before any model sees the tree. Files over 512 KB and binary files are listed but not readable.
 
 ### 7.2 Phases
 
@@ -393,7 +396,7 @@ When a scan proposes Open for an item whose current status is Not a finding, the
 
 | Cause | How it is detected | What the user sees |
 | --- | --- | --- |
-| Your code changed | A file cited by the earlier evidence, or by the new finding, changed between the two commits (GitHub compare API). | The commits that touched those files with author, date, message and pull request link, and the diff of the cited lines. |
+| Your code changed | A file cited by the earlier evidence, or by the new finding, changed between the two commits (the code host's compare API). | The commits that touched those files with author, date, message and pull request link, and the diff of the cited lines. |
 | A dependency or configuration changed | The only relevant changed files are lockfiles, manifests or deployment files. | The same commit list, labelled as a dependency or configuration change, with the changed package versions when a lockfile is involved. |
 | The STIG changed | The rule's content hash differs between the benchmark version of the earlier answer and the current one. | The text diff of the rule. This is outside the team's control. |
 | The system profile changed | A profile fact the rule depends on changed since the earlier answer. | The fact, its old and new value, and who changed it. |
@@ -420,7 +423,7 @@ This applies to Not a finding only. Not applicable answers do not expire in this
 1. From an open item the user asks for a fix, optionally with guidance.
 2. The `fix` model gets the rule, the accepted finding and evidence, and the read tools, plus `write_file(path, content)` and `delete_file(path)` that act on an in-memory overlay of the snapshot, never on GitHub. It may add a regression test.
 3. The changed files are stored as the fix's `changes`. The app runs a scan with trigger `fix_verify` against the overlay, scoped to the fixed rules plus any rule whose evidence cites a changed file. The fix is `verified` when the fixed rules assess as Not a finding and no other rule gets worse.
-4. The user reviews the diff, can ask for a redraft, and opens the pull request. The app creates the branch `stig/<group-id>-<slug>`, commit and pull request through the GitHub Git Data API. The pull request body lists the rules, the verification result, and the checklist effect.
+4. The user reviews the diff, can ask for a redraft, and opens the pull request. The app creates the branch `stig/<group-id>-<slug>`, commit and pull request through the code host (the Git Data API on GitHub; the commits and merge requests APIs on GitLab, where the screens say "merge request"). The pull request body lists the rules, the verification result, and the checklist effect.
 5. The item's status does not change when the pull request opens. When it merges, a push scan re-assesses the rule on the merge commit and proposes Not a finding for the user to accept.
 
 The app never executes repository code. Whether the tests pass is the repository's CI's job.
@@ -500,6 +503,71 @@ Adding a provider later means one more case in `createModel` and one more `kind`
 - The scan form states plainly which provider will receive source code.
 - Tests use the AI SDK's mock model. One opt-in integration test runs against OpenAI when `OPENAI_API_KEY` is set.
 
+## 11A. Code hosts
+
+ASTRA works with GitHub and GitLab, in their hosted and self-hosted forms: GitHub.com, GitHub Enterprise Server, GitLab.com, and GitLab Self-Managed or Dedicated. Self-hosted instances are first-class, because that is where most of the code ASTRA is meant for lives.
+
+### 11A.1 Connections
+
+An admin adds one or more **code host connections** in the admin area. An installation can hold several at once, for example GitHub Enterprise Server for one group of teams and a self-managed GitLab for another. Every repository records which connection it came through.
+
+| Kind | How ASTRA authenticates | Notes |
+| --- | --- | --- |
+| GitHub.com | A GitHub App created by the manifest flow | Scoped permissions, short-lived installation tokens, webhooks included. |
+| GitHub Enterprise Server | The same GitHub App flow, against the server's own URL | The manifest flow and the Apps API exist on Enterprise Server. The API lives under `/api/v3` on the server's host. |
+| GitLab.com | A group or project access token | On GitLab.com, group and project access tokens can depend on the subscription tier; a dedicated user's token works where they are not offered. Which applies is confirmed at build time. |
+| GitLab Self-Managed or Dedicated | A group or project access token, against the instance's URL | A group access token covers every project in the group with one credential. |
+
+What a connection needs, in both families: read access to repository contents and commit history from the start; permission to push a branch and open a pull or merge request once fix drafting is used (stage 2); permission to manage a webhook, or an admin willing to paste one in. The connection form asks only for what the features in use need, and names the exact permission or token scope and role. For GitLab the scope is the narrowest one that allows the archive and compare API calls, confirmed against the instance at build time, since GitLab's documentation describes `read_api` differently for project and group tokens.
+
+**Test connection** makes each call ASTRA will need (list repositories, read one commit, download a small archive, compare two commits, and, when fixes are enabled, a dry check of write permission) and reports the host's version and exactly which capability is missing. A connection that cannot read is not saved.
+
+Credentials are encrypted the same way as AI provider keys and never returned by the API. GitLab tokens expire, so ASTRA stores the expiry date, warns admins in the admin area starting 14 days before it, and lets a token be replaced without reconnecting any repository.
+
+### 11A.2 One interface
+
+Everything outside `apps/web/server/codehost/` speaks one interface and never names a vendor:
+
+```ts
+interface CodeHost {
+  kind: 'github' | 'gitlab'
+  listRepositories(query?: string): Promise<RemoteRepository[]>
+  resolveRef(repo: RepoRef, ref: string): Promise<string>                    // to a commit SHA
+  fetchArchive(repo: RepoRef, sha: string): Promise<Uint8Array>              // tar.gz of that commit
+  compare(repo: RepoRef, from: string, to: string): Promise<Comparison>      // files and commits between two SHAs
+  openChangeRequest(repo: RepoRef, input: ChangeRequestInput): Promise<ChangeRequest>
+  getChangeRequest(repo: RepoRef, number: number): Promise<ChangeRequest>
+  ensureWebhook(repo: RepoRef, url: string): Promise<'created' | 'exists' | 'manual'>
+  parseWebhook(headers: Headers, body: Uint8Array): HostEvent | null         // null when verification fails
+  userCanRead(identity: LinkedIdentity, repo: RepoRef): Promise<boolean>
+  links(repo: RepoRef): { file(path: string, sha: string, line?: number): string; commit(sha: string): string }
+  probe(): Promise<HostCapabilities>
+}
+```
+
+The scan, regression explanations, fixes, the repository record in `.stig/` and webhook-triggered scans all go through it. The interface uses the word "change request"; the screens say "pull request" on GitHub and "merge request" on GitLab.
+
+### 11A.3 Differences that matter
+
+- **Archives.** GitHub returns a tarball for a commit; GitLab's `GET /projects/:id/repository/archive` does the same with a `sha` parameter. ASTRA asks GitLab to leave out LFS objects. GitLab.com limits archive downloads to a few per minute, so snapshot fetches are queued per connection and a snapshot already fetched for a commit is reused within a scan.
+- **Webhooks.** GitHub signs deliveries and ASTRA verifies the signature. GitLab offers a signing token (HMAC-SHA256 with a timestamp) on current versions and a plain secret header on older ones; ASTRA uses the signing token when the instance supports it and otherwise compares the secret in constant time. GitLab group webhooks need a paid tier, so ASTRA registers a webhook per project.
+- **Hosts that cannot reach ASTRA.** On a segmented network the code host may have no route to ASTRA, so webhooks never arrive. Each connection has a fallback: a server-side job checks the head of each tracked branch every 15 minutes. The connection page says which of the two is in effect.
+- **Change requests.** On GitLab the fix branch is written with the commits API and opened as a merge request; draft status, labels and the description are the same content as on GitHub.
+- **Self-hosted plumbing.** Every call honors `NODE_EXTRA_CA_CERTS` for private certificate authorities and the standard proxy variables. Nothing assumes github.com or gitlab.com is reachable.
+- **Versions.** ASTRA targets the releases each vendor currently supports. The tested versions are listed in `docs/configuration.md`, and the connection test is what tells an admin whether an older instance works.
+
+### 11A.4 Sign-in and proving access
+
+Code host connections are about reading code; who signs in to ASTRA is separate (section 5A.7). OIDC sign-in works with either host, and a self-managed GitLab can itself be the OIDC provider. GitHub sign-in mode also works against GitHub Enterprise Server.
+
+A team lead may connect a repository only after proving their own access to it on that host, by linking their account there (GitHub App user authorization, or a GitLab OAuth application when the admin has set one up on the connection). Where account linking is not set up, only an admin connects repositories (section 5A.4).
+
+### 11A.5 What is tested, and what is not
+
+The GitHub code path is tested against GitHub.com. GitHub Enterprise Server uses the same client with a different base URL; that is covered by tests of URL handling and recorded responses, and is not verified against a real Enterprise Server until someone with one tries it. GitLab is tested against recorded responses in CI and, as an opt-in local test, against a GitLab container and GitLab.com. Releases say plainly which hosts were exercised for real.
+
+Bitbucket, Azure DevOps and Gitea are not included. The interface is the place they would be added.
+
 ## 12. Skills and MCP
 
 ### 12.1 Skills
@@ -548,7 +616,7 @@ packs/asd           overlay.yaml, catalog/ (bundled XCCDF), skills/
 - **Database**: Postgres 17 with Drizzle ORM and migrations.
 - **Jobs**: pg-boss on the same Postgres: scan jobs, fix jobs, the nightly catalog check, weekly scans. No Redis.
 - **Live updates**: one server-sent event stream per session, fed by Postgres `LISTEN/NOTIFY` (section 13B). No polling.
-- **GitHub**: one GitHub App for sign-in (OAuth user tokens), repository access (installation tokens), webhooks and pull requests, through Octokit.
+- **Code hosts**: GitHub and GitLab, hosted or self-hosted, behind one `CodeHost` interface (section 11A). GitHub goes through a GitHub App and Octokit; GitLab through its REST API with an access token.
 - **Sessions**: `nuxt-auth-utils` sealed cookies, `HttpOnly`, `Secure`, `SameSite=Lax`, idle timeout 15 minutes by default.
 - **Validation**: Zod 4 at every API boundary and for every model output.
 - **Deployment**: a `Dockerfile` and a `docker-compose.yml` with the app and Postgres. Required environment: `DATABASE_URL`, `ASTRA_SECRET`, `NUXT_PUBLIC_BASE_URL`. See "Two ways to deploy" below.
@@ -572,7 +640,7 @@ Things that make both equally easy:
 
 - **Nothing to fetch at start.** The image carries the STIG catalog, the skills, fonts and all assets, so both ways work with no outbound network.
 - **Migrations run on start**, guarded by a database lock so replicas do not race. There is no separate install or upgrade command.
-- **First-run setup in the browser.** The first admin is walked through what is still missing: connect GitHub (the App manifest flow creates the App in two clicks), choose an AI provider, create the first team. Each step can be skipped and found later in the admin area. Anything already supplied by environment or the access file is shown as done.
+- **First-run setup in the browser.** The first admin is walked through what is still missing: connect a code host (GitHub's App manifest flow creates the App in two clicks; GitLab takes a URL and a token), choose an AI provider, create the first team. Each step can be skipped and found later in the admin area. Anything already supplied by environment or the access file is shown as done.
 - **One list of settings.** Every setting is an `ASTRA_*` environment variable documented in one table in `docs/configuration.md`. The Compose `.env`, the Helm values and the UDS package values are three spellings of that same list, and a test fails when one of them lacks a setting the others have.
 - **Health and backup are the same.** `/api/health` reports the database, migrations and job queue. A backup is the Postgres database and nothing else; `docs/deploy.md` gives the dump and restore commands for both ways.
 - **More than one replica is allowed, not required.** The app keeps no state outside Postgres except scratch copies of repositories, so the chart can run several replicas for a busy installation while Compose runs one.
@@ -615,7 +683,7 @@ These are requirements on the main product, because a UDS cluster rejects or bre
 - **Container**: runs as numeric user `1000:1000`, listens on port 3000, writes only to `/tmp` and the snapshot directory (both volumes), and works with a read-only root filesystem. No downloads at startup: fonts, the bundled STIG catalog and skills are in the image. The image is built for `amd64` and `arm64`.
 - **Sign-in through the platform**: UDS requires end-user access to go through its Keycloak. ASTRA gains a second sign-in mode, `ASTRA_AUTH_MODE=oidc` (default `github`). In OIDC mode the app is a standard OIDC client; access comes from the token's `groups` claim through the group mappings of section 5A (admins from `ASTRA_OIDC_ADMIN_GROUP` or the access file); a user in no mapped group is refused. OIDC mode is part of the main product and works outside UDS too. The GitHub App is still what reads repositories and opens pull requests; only who signs in changes.
 - **Private certificate authorities**: every outbound TLS call honors `NODE_EXTRA_CA_CERTS`, so the UDS trust bundle can be mounted.
-- **GitHub Enterprise Server**: `ASTRA_GITHUB_URL` (default `https://github.com`) sets the web and API host, since disconnected environments rarely reach github.com.
+- **Self-hosted code hosts**: disconnected environments rarely reach github.com or gitlab.com, so every code host connection carries its own URL (section 11A) and nothing assumes the public hosts. `ASTRA_GITHUB_URL` (default `https://github.com`) sets the host used by GitHub sign-in mode.
 - **No route to DISA**: the `disa` STIG source can be turned off with `ASTRA_STIG_SOURCES=bundled,upload`. The library screen then says updates arrive by upload or by upgrading the package.
 - **Health**: `/api/health` is the readiness and liveness probe. ASTRA has no metrics endpoint in the first release, which `justifications.md` records.
 
@@ -627,7 +695,7 @@ These are requirements on the main product, because a UDS cluster rejects or bre
 - `allow`, least privilege, every external rule scoped to the app's service account:
   - Postgres in its namespace (and the matching ingress rule on the database side through the bundle), or the external database host.
   - The Keycloak issuer through the tenant gateway, because native OIDC is not opened by the operator.
-  - GitHub: `api.github.com`, `github.com` and `codeload.github.com`, or the one GitHub Enterprise host.
+  - Code hosts: one rule per host listed in the `codeHosts` package value (for example a GitHub Enterprise Server and a self-managed GitLab). The public GitHub hosts (`api.github.com`, `github.com`, `codeload.github.com`) or `gitlab.com` are added only when listed. An in-cluster GitLab gets a namespace rule instead.
   - The configured AI provider hosts only (see 13A.4). No `Anywhere` rule.
   - An `additionalNetworkAllow` value so an environment can add rules without forking.
 - Secrets (`ASTRA_SECRET`, the GitHub App private key, the SSO client secret, database credentials) are read from named Secrets, never from values.
@@ -705,7 +773,7 @@ Events carry only identifiers and a version number, never content; the browser t
 
 **Why server-sent events and not WebSockets.** Every live update here flows one way, from the server to the browser, and the browser's own changes already go through ordinary requests. Server-sent events do that job with plain HTTP: they pass through proxies, gateways and the UDS service mesh without special configuration, reconnect and resume on their own, and use the session cookie like any other request. A WebSocket adds a second protocol to secure and operate and gives nothing back until the browser needs to send a steady stream to the server. The client and server code sit behind `useLive` and `publish`, so the transport can be changed in one place. A WebSocket is the right choice, and will be added, if a two-way feature arrives: showing who else is viewing or editing an item, or typing indicators in comments.
 
-Inbound webhooks are used only where the change happens outside ASTRA and nothing else can report it promptly: GitHub pushes (to mark a checklist as behind the branch and trigger a changed-files scan), pull request and check results for fix pull requests, and GitHub App installation changes. They are verified by signature and arrive in stage 2 with the features that need them. Stage 1 needs none. STIG releases are found by the nightly check, since DISA offers no webhook.
+Inbound webhooks are used only where the change happens outside ASTRA and nothing else can report it promptly: pushes on the code host (to mark a checklist as behind the branch and trigger a changed-files scan), pull request and check results for fix pull requests, and GitHub App installation changes. They are verified by signature and arrive in stage 2 with the features that need them. Stage 1 needs none. STIG releases are found by the nightly check, since DISA offers no webhook.
 
 ## 14. CI and GitHub Actions
 
@@ -753,6 +821,7 @@ Teams, roles, the admin area and OIDC sign-in (section 5A) are part of milestone
 2. Which target fields (host name, IP, system name, classification) should checklists default to for exports? STIG Viewer has many; the plan includes host name, FQDN, role and a free-text target comment.
 3. Should viewers (assessors) be able to comment on items? Not planned for the first release.
 6. The assumptions listed in section 5A.8 about teams and roles.
+8. Which GitHub Enterprise Server and GitLab versions must be supported, and is there a test instance of either that ASTRA can be tried against?
 7. Which identity provider will the hosted internal site use outside UDS, and does it put groups in the token?
 4. Is `@astra` the npm scope to use for the MCP server?
 5. For the UDS package: which registry will it be published to, does the target environment require a hardened base image, and may source excerpts be sent to Amazon Bedrock at the intended classification level?
@@ -764,5 +833,6 @@ Teams, roles, the admin area and OIDC sign-in (section 5A) are part of milestone
 - [Use Daybreak in the Responses API](https://developers.openai.com/api/docs/guides/daybreak): current OpenAI model names.
 - [Application Security and Development V6R5 on cyber.trackr.live](https://cyber.trackr.live/stig/Application_Security_and_Development/6/5): version, rule count and severity split.
 - npm registry on 2026-12-23 for package versions: Nuxt 4.7.1, `ai` 7.1.18, Drizzle ORM 0.45.4, pg-boss 12.43.0, Vitest 5.1.2, `@modelcontextprotocol/sdk` 1.32.3, Zod 4.6.7, GhostVue 0.7.0.
+- GitLab documentation, read 2026-12-23: [Repositories API](https://docs.gitlab.com/api/repositories/) (archive and compare), [Webhooks](https://docs.gitlab.com/user/project/integrations/webhooks/) (signing token, secret token, group webhook tier), [Access token scopes](https://docs.gitlab.com/security/tokens/access_token_scopes/). GitHub documentation: [Registering a GitHub App from a manifest on Enterprise Server](https://docs.github.com/en/enterprise-server@3.19/apps/sharing-github-apps/registering-a-github-app-from-a-manifest).
 - [UDS documentation](https://docs.defenseunicorns.com/) and the UDS agent skills (`uds-package-authoring`, `uds-package-cr`, `uds-bundles`, `uds-package-release`), checked against UDS Core 1.19.0 and UDS CLI 0.43.0: package layout, requirements, `Package` resource fields.
 - [Amazon Bedrock endpoints and region availability](https://docs.aws.amazon.com/bedrock/latest/userguide/endpoints-region-availability.html): endpoint host pattern, to be re-read at build time. npm: `@ai-sdk/amazon-bedrock` 5.0.171 with `ai` 7.1.18 on 2026-12-23.
