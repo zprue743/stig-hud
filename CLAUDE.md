@@ -28,6 +28,10 @@ The UDS Package in `uds/` is optional and is not the main product. For any UDS w
 
 Do not answer UDS version, flavor or bundle-format questions from memory; they change every few weeks. When UDS work here shows that a skill is missing something or is out of date, and you have verified the correct behavior, open a pull request to the `uds-skills` repository with the fix. That repository allows no CI or GitHub Actions. If the skills are not installed, say so and ask. Do not copy the public UDS package template into this repository, and do not add release automation for the package without the project owner's say.
 
+## Development key
+
+The OpenAI key for development, `eval/` and opt-in integration tests comes from the environment variable `ASTRA_STIG_KEY`. Do not use `OPENAI_API_KEY`, do not print the value, and do not write it to any file. If it is not set where you are running, skip the work that needs it and say so.
+
 ## Themes
 
 Dark and light themes are both required. Never hard-code a color in a component; use theme tokens. Every new screen is checked in both modes.
