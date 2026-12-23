@@ -1,0 +1,20 @@
+# Development database. The app service is added with the container image (plan Task 24).
+services:
+  db:
+    image: postgres:17
+    ports:
+      - '5432:5432'
+    environment:
+      POSTGRES_USER: astra
+      POSTGRES_PASSWORD: astra
+      POSTGRES_DB: astra
+    volumes:
+      - astra-db:/var/lib/postgresql/data
+      - ./deploy/compose/init-test-db.sql:/docker-entrypoint-initdb.d/10-test-db.sql:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U astra -d astra']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+volumes:
+  astra-db:

@@ -1,0 +1,27 @@
+{
+  "name": "astra",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": ">=22.22.3"
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "pnpm -r typecheck",
+    "test": "vitest run --exclude '**/*.db.test.ts' --exclude '**/node_modules/**' --exclude 'eval/**' --exclude '**/e2e/**'",
+    "test:db": "vitest run --exclude '**/node_modules/**' --exclude 'eval/**' --exclude '**/e2e/**'",
+    "build": "pnpm --filter @astra/web build",
+    "dev": "pnpm --filter @astra/web dev"
+  },
+  "devDependencies": {
+    "@ghostvue/eslint-plugin": "0.7.0",
+    "@types/node": "^22.0.0",
+    "eslint": "^10.17.0",
+    "eslint-plugin-vue": "^10.0.0",
+    "typescript": "~5.9.0",
+    "typescript-eslint": "^8.0.0",
+    "vitest": "^5.1.2",
+    "vue-eslint-parser": "^10.0.0"
+  }
+}

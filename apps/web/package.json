@@ -1,0 +1,28 @@
+{
+  "name": "@astra/web",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "build": "nuxt build",
+    "dev": "nuxt dev",
+    "preview": "nuxt preview",
+    "postinstall": "nuxt prepare",
+    "typecheck": "nuxt typecheck",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@astra/ai": "workspace:*",
+    "@astra/core": "workspace:*",
+    "@ghostvue/nuxt": "0.7.0",
+    "@ghostvue/themes": "0.7.0",
+    "@ghostvue/vue": "0.7.0",
+    "nuxt": "^4.7.1",
+    "vue": "^3.5.46",
+    "vue-router": "^5.5.3"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "vue-tsc": "^3.0.0"
+  }
+}
