@@ -1,0 +1,663 @@
+{
+  "meta": {
+    "model": "gpt-6-luna",
+    "run": 3,
+    "date": "2026-12-23",
+    "estimatedCostUsd": 0.0311926
+  },
+  "score": {
+    "n": 24,
+    "correct": 22,
+    "falseNotAFinding": 0,
+    "falseNotAFindingHighConfidence": 0,
+    "falseOpen": 2,
+    "missedCannotTell": 0,
+    "abstained": 0,
+    "citationValidity": 0.8,
+    "tokensPerRule": 9783,
+    "codeAnswerable": {
+      "n": 20,
+      "correct": 18
+    },
+    "cannotTell": {
+      "n": 4,
+      "correct": 4
+    }
+  },
+  "outcomes": [
+    {
+      "groupId": "V-222607",
+      "got": "open",
+      "confidence": "high",
+      "rationale": "The report search builds SQL by concatenating the request-supplied region and search term directly into the query string, then executes it without parameters. This is a SQL injection vulnerability reachable through the reports search route.",
+      "citations": [
+        {
+          "path": "src/reports/routes.ts",
+          "startLine": 13,
+          "endLine": 18,
+          "quote": "reportsRouter.get('/', async (req, res, next) => {\n  try {\n    const query = String(req.query.q ?? '')\n    const region = String(req.query.region ?? 'north')\n    const results = await searchReports(query, region)\n    res.render('search', { query, region, results, csrfToken: req.csrfToken() })"
+        },
+        {
+          "path": "src/reports/reportRepository.ts",
+          "startLine": 19,
+          "endLine": 27,
+          "quote": "export async function searchReports(term: string, region: string): Promise<Report[]> {\n  const sql =\n    \"SELECT id, title, region, body, created_at AS \\\"createdAt\\\" FROM reports WHERE region = '\" +\n    region +\n    \"' AND title ILIKE '%\" +\n    term +\n    \"%' ORDER BY created_at DESC LIMIT 50\"\n  const { rows } = await pool.query(sql)\n  return rows\n}"
+        }
+      ],
+      "citationsValid": 1,
+      "citationsTotal": 2,
+      "tokens": 14336,
+      "inputTokens": 13625,
+      "outputTokens": 711,
+      "steps": 4
+    },
+    {
+      "groupId": "V-222642",
+      "got": "open",
+      "confidence": "high",
+      "rationale": "The mail transport embeds SMTP authentication credentials directly in source code, including a literal service-account username and password. This violates the requirement to remove embedded authentication data; repository evidence cannot establish filesystem ownership or access restrictions, but those do not negate the embedded credential shown here.",
+      "citations": [
+        {
+          "path": "src/config/mail.ts",
+          "startLine": 4,
+          "endLine": 11,
+          "quote": "export const mailTransport = nodemailer.createTransport({\n  host: 'smtp-relay.fieldops.example',\n  port: 587,\n  secure: false,\n  auth: {\n    user: 'svc-portal-mail',\n    pass: 'Tr0ub4dor&3-relay!',\n  },"
+        }
+      ],
+      "citationsValid": 1,
+      "citationsTotal": 1,
+      "tokens": 6234,
+      "inputTokens": 5674,
+      "outputTokens": 560,
+      "steps": 3
+    },
+    {
+      "groupId": "V-222610",
+      "got": "open",
+      "confidence": "high",
+      "rationale": "The global error handler sends raw exception details to the requester as JSON, including the error message, stack trace, optional SQL query, and requested URL. It is mounted after the application routes, which forward caught failures to it, so errors can expose implementation and operational details to users rather than providing a generic message.",
+      "citations": [
+        {
+          "path": "src/middleware/errorHandler.ts",
+          "startLine": 4,
+          "endLine": 11,
+          "quote": "export function errorHandler(err: Error & { query?: string }, req: Request, res: Response, _next: NextFunction) {\n  console.error(err)\n  res.status(500).json({\n    error: err.message,\n    stack: err.stack,\n    query: err.query,\n    path: req.originalUrl,\n  })\n}"
+        },
+        {
+          "path": "src/server.ts",
+          "startLine": 48,
+          "endLine": 55,
+          "quote": "app.use(csurf())\n\napp.use('/', authRouter)\napp.use('/reports', reportsRouter)\napp.get('/', (_req, res) => res.redirect('/reports'))\n\napp.use(errorHandler)"
+        },
+        {
+          "path": "src/reports/routes.ts",
+          "startLine": 13,
+          "endLine": 21,
+          "quote": "reportsRouter.get('/', async (req, res, next) => {\n  try {\n    const query = String(req.query.q ?? '')\n    const region = String(req.query.region ?? 'north')\n    const results = await searchReports(query, region)\n    res.render('search', { query, region, results, csrfToken: req.csrfToken() })\n  } catch (err) {\n    next(err)\n  }\n}"
+        }
+      ],
+      "citationsValid": 1,
+      "citationsTotal": 3,
+      "tokens": 6610,
+      "inputTokens": 5911,
+      "outputTokens": 699,
+      "steps": 3
+    },
+    {
+      "groupId": "V-222542",
+      "got": "open",
+      "confidence": "high",
+      "rationale": "The application authenticates users with usernames and passwords, and password changes are stored using an unsalted MD5 digest. The check procedure explicitly treats MD5 password hashing as a finding, so the repository shows the requirement is not met.",
+      "citations": [
+        {
+          "path": "docs/architecture.md",
+          "startLine": 13,
+          "endLine": 14,
+          "quote": "portal's own database; there is no SAML, no federation, and no certificate-based sign-in."
+        },
+        {
+          "path": "src/auth/passwordHash.ts",
+          "startLine": 3,
+          "endLine": 4,
+          "quote": "export function hashPassword(plain: string): string {\n  return createHash('md5').update(plain).digest('hex')"
+        },
+        {
+          "path": "src/auth/routes.ts",
+          "startLine": 62,
+          "endLine": 62,
+          "quote": "    await setPassword(req.session.userId, hashPassword(candidate))"
+        }
+      ],
+      "citationsValid": 3,
+      "citationsTotal": 3,
+      "tokens": 14552,
+      "inputTokens": 13788,
+      "outputTokens": 764,
+      "steps": 4
+    },
+    {
+      "groupId": "V-222536",
+      "got": "open",
+      "confidence": "high",
+      "rationale": "The application uses username/password authentication, and its password-change route validates new passwords through a policy that requires only 8 characters, not the required 15. Consequently, passwords of 8–14 characters can pass the length check (if they meet the stated character-class checks).",
+      "citations": [
+        {
+          "path": "README.md",
+          "startLine": 5,
+          "endLine": 7,
+          "quote": "- Node.js and Express, server-rendered EJS views\n- PostgreSQL for data and sessions\n- Username and password sign-in"
+        },
+        {
+          "path": "src/auth/passwordPolicy.ts",
+          "startLine": 6,
+          "endLine": 14,
+          "quote": "const MIN_LENGTH = 8\n\nexport function checkPassword(candidate: string): PolicyResult {\n  const problems: string[] = []\n  if (candidate.length < MIN_LENGTH) problems.push(`Use at least ${MIN_LENGTH} characters.`)\n  if (!/[A-Z]/.test(candidate)) problems.push('Include an uppercase letter.')\n  if (!/[a-z]/.test(candidate)) problems.push('Include a lowercase letter.')\n  if (!/[0-9]/.test(candidate)) problems.push('Include a number.')\n  if (!/[^A-Za-z0-9]/.test(candidate)) problems.push('Include a special character.')"
+        },
+        {
+          "path": "src/auth/routes.ts",
+          "startLine": 56,
+          "endLine": 63,
+          "quote": "authRouter.post('/password', async (req, res, next) => {\n  try {\n    if (!req.session.userId) return res.redirect('/login')\n    const candidate = String(req.body.newPassword ?? '')\n    const result = checkPassword(candidate)\n    if (!result.ok) return res.status(422).render('password', { csrfToken: req.csrfToken(), problems: result.problems })\n    await setPassword(req.session.userId, hashPassword(candidate))\n    await audit({ event: 'password_change', username: req.session.username ?? null, outcome: 'success', sourceIp: req.ip ?? null })"
+        }
+      ],
+      "citationsValid": 3,
+      "citationsTotal": 3,
+      "tokens": 7568,
+      "inputTokens": 6851,
+      "outputTokens": 717,
+      "steps": 3
+    },
+    {
+      "groupId": "V-222604",
+      "got": "open",
+      "confidence": "high",
+      "rationale": "The report export endpoint constructs a shell command with `exec` by interpolating request-controlled values directly. The `name` query parameter is inserted into both the command and output path, and the route `id` is also inserted into the command without validation or escaping, enabling command injection through shell metacharacters.",
+      "citations": [
+        {
+          "path": "src/reports/routes.ts",
+          "startLine": 43,
+          "endLine": 49,
+          "quote": "// Renders a report to PDF with the external tool and streams it back.\nreportsRouter.get('/:id/export', (req, res, next) => {\n  const fileName = String(req.query.name ?? `report-${req.params.id}`)\n  exec(`${config.reportToolPath} --id ${req.params.id} --out /tmp/${fileName}.pdf`, (err) => {\n    if (err) return next(err)\n    res.download(`/tmp/${fileName}.pdf`)\n  })\n})"
+        }
+      ],
+      "citationsValid": 0,
+      "citationsTotal": 1,
+      "tokens": 12059,
+      "inputTokens": 11404,
+      "outputTokens": 655,
+      "steps": 4
+    },
+    {
+      "groupId": "V-222575",
+      "got": "open",
+      "confidence": "high",
+      "rationale": "The application uses express-session to issue its browser session cookie, and its session cookie configuration explicitly sets `httpOnly: false`. Therefore the `fieldops.sid` session cookie is not protected from client-side script access.",
+      "citations": [
+        {
+          "path": "src/server.ts",
+          "startLine": 29,
+          "endLine": 45,
+          "quote": "app.use(\n  session({\n    name: 'fieldops.sid',\n    store: new PgStore({ pool, tableName: 'session' }),\n    secret: config.sessionSecret,\n    resave: false,\n    saveUninitialized: false,\n    // Each request resets the idle clock.\n    rolling: true,\n    cookie: {\n      secure: true,\n      httpOnly: false,\n      sameSite: 'lax',\n      path: '/',\n      maxAge: config.sessionIdleMinutes * 60 * 1000,\n    },\n  }),\n)"
+        }
+      ],
+      "citationsValid": 0,
+      "citationsTotal": 1,
+      "tokens": 7136,
+      "inputTokens": 6684,
+      "outputTokens": 452,
+      "steps": 3
+    },
+    {
+      "groupId": "V-222602",
+      "got": "open",
+      "confidence": "high",
+      "rationale": "The reports search route passes the user-controlled `q` query parameter to the search template, which renders it with EJS’s unescaped `<%- ... %>` syntax. A crafted search URL can therefore inject executable HTML/script into the response, so the application does not meet the XSS protection requirement.",
+      "citations": [
+        {
+          "path": "src/reports/routes.ts",
+          "startLine": 13,
+          "endLine": 18,
+          "quote": "reportsRouter.get('/', async (req, res, next) => {\n  try {\n    const query = String(req.query.q ?? '')\n    const region = String(req.query.region ?? 'north')\n    const results = await searchReports(query, region)\n    res.render('search', { query, region, results, csrfToken: req.csrfToken() })"
+        },
+        {
+          "path": "src/views/search.ejs",
+          "startLine": 18,
+          "endLine": 18,
+          "quote": "    <p>Results for: <%- query %></p>"
+        }
+      ],
+      "citationsValid": 2,
+      "citationsTotal": 2,
+      "tokens": 14596,
+      "inputTokens": 13858,
+      "outputTokens": 738,
+      "steps": 4
+    },
+    {
+      "groupId": "V-222576",
+      "got": "not_a_finding",
+      "confidence": "high",
+      "rationale": "The application creates sessions through `express-session` with the session cookie explicitly configured as `secure: true`. The deployment documentation says TLS is terminated at a load balancer and the server trusts the proxy, supporting secure-cookie handling behind that TLS terminator. The inspected authentication routes regenerate and destroy sessions but do not create a separate session cookie.",
+      "citations": [
+        {
+          "path": "src/server.ts",
+          "startLine": 23,
+          "endLine": 45,
+          "quote": "app.set('trust proxy', 1)\napp.set('view engine', 'ejs')\napp.set('views', path.join(import.meta.dirname, 'views'))\napp.use(express.urlencoded({ extended: false }))\napp.use(express.json())\n\napp.use(\n  session({\n    name: 'fieldops.sid',\n    store: new PgStore({ pool, tableName: 'session' }),\n    secret: config.sessionSecret,\n    resave: false,\n    saveUninitialized: false,\n    // Each request resets the idle clock.\n    rolling: true,\n    cookie: {\n      secure: true,\n      httpOnly: false,\n      sameSite: 'lax',\n      path: '/',\n      maxAge: config.sessionIdleMinutes * 60 * 1000,\n    },\n  }),\n)"
+        },
+        {
+          "path": "docs/deployment.md",
+          "startLine": 7,
+          "endLine": 8,
+          "quote": "The service listens on port 8080. TLS is terminated at the load balancer, which forwards\n`X-Forwarded-Proto`."
+        },
+        {
+          "path": "src/auth/routes.ts",
+          "startLine": 31,
+          "endLine": 39,
+          "quote": "    await clearFailures(username)\n    // New session identifier at sign-in.\n    req.session.regenerate(async (err) => {\n      if (err) return next(err)\n      req.session.userId = user.id\n      req.session.username = user.username\n      req.session.role = user.role\n      await audit({ event: 'logon', username, outcome: 'success', sourceIp: req.ip ?? null })\n      res.redirect('/reports')"
+        }
+      ],
+      "citationsValid": 2,
+      "citationsTotal": 3,
+      "tokens": 11542,
+      "inputTokens": 10629,
+      "outputTokens": 913,
+      "steps": 4
+    },
+    {
+      "groupId": "V-222432",
+      "got": "not_a_finding",
+      "confidence": "high",
+      "rationale": "The login handler checks and rejects locked accounts before credential authentication. Failed credentials are recorded and counted against the preceding 15 minutes; reaching three sets the user's persistent locked flag. Successful authentication clears the failure history. The repository shows no alternate login handler that bypasses these checks.",
+      "citations": [
+        {
+          "path": "src/auth/lockout.ts",
+          "startLine": 3,
+          "endLine": 8,
+          "quote": "const MAX_FAILURES = 3\nconst WINDOW_MINUTES = 15\n\nexport async function isLocked(username: string): Promise<boolean> {\n  const { rows } = await pool.query('SELECT locked FROM users WHERE username = $1', [username])\n  return rows.length > 0 && rows[0].locked === true"
+        },
+        {
+          "path": "src/auth/lockout.ts",
+          "startLine": 13,
+          "endLine": 22,
+          "quote": "export async function recordFailure(username: string): Promise<void> {\n  await pool.query('INSERT INTO login_failures (username) VALUES ($1)', [username])\n  const { rows } = await pool.query(\n    `SELECT count(*)::int AS n FROM login_failures\n      WHERE username = $1 AND failed_at > now() - ($2 || ' minutes')::interval`,\n    [username, String(WINDOW_MINUTES)],\n  )\n  if (rows[0].n >= MAX_FAILURES) {\n    await pool.query('UPDATE users SET locked = TRUE WHERE username = $1', [username])\n  }"
+        },
+        {
+          "path": "src/auth/routes.ts",
+          "startLine": 20,
+          "endLine": 31,
+          "quote": "    if (await isLocked(username)) {\n      await audit({ event: 'logon', username, outcome: 'failure', sourceIp: req.ip ?? null, detail: 'account locked' })\n      return res.status(423).render('login', { csrfToken: req.csrfToken(), error: 'This account is locked. Contact an administrator.' })\n    }\n\n    if (!user || !verifyPassword(password, user.passwordHash)) {\n      await recordFailure(username)\n      await audit({ event: 'logon', username, outcome: 'failure', sourceIp: req.ip ?? null, detail: 'bad credentials' })\n      return res.status(401).render('login', { csrfToken: req.csrfToken(), error: 'Sign-in failed.' })\n    }\n\n    await clearFailures(username)"
+        },
+        {
+          "path": "src/db/schema.sql",
+          "startLine": 1,
+          "endLine": 14,
+          "quote": "CREATE TABLE users (\n  id            SERIAL PRIMARY KEY,\n  username      TEXT NOT NULL UNIQUE,\n  password_hash TEXT NOT NULL,\n  role          TEXT NOT NULL DEFAULT 'user',\n  locked        BOOLEAN NOT NULL DEFAULT FALSE,\n  created_at    TIMESTAMPTZ NOT NULL DEFAULT now()\n);\n\nCREATE TABLE login_failures (\n  id        SERIAL PRIMARY KEY,\n  username  TEXT NOT NULL,\n  failed_at TIMESTAMPTZ NOT NULL DEFAULT now()\n);"
+        }
+      ],
+      "citationsValid": 4,
+      "citationsTotal": 4,
+      "tokens": 15121,
+      "inputTokens": 13290,
+      "outputTokens": 1831,
+      "steps": 4
+    },
+    {
+      "groupId": "V-222537",
+      "got": "not_a_finding",
+      "confidence": "medium",
+      "rationale": "The repository explicitly uses username/password authentication, and the implemented password-change endpoint rejects a candidate unless checkPassword succeeds. That policy requires an uppercase character. The repository search shows no other call sites for the password-setting or user-creation repository functions; the only implemented password-setting route validates the candidate before saving it.",
+      "citations": [
+        {
+          "path": "src/auth/passwordPolicy.ts",
+          "startLine": 8,
+          "endLine": 15,
+          "quote": "export function checkPassword(candidate: string): PolicyResult {\n  const problems: string[] = []\n  if (candidate.length < MIN_LENGTH) problems.push(`Use at least ${MIN_LENGTH} characters.`)\n  if (!/[A-Z]/.test(candidate)) problems.push('Include an uppercase letter.')\n  if (!/[a-z]/.test(candidate)) problems.push('Include a lowercase letter.')\n  if (!/[0-9]/.test(candidate)) problems.push('Include a number.')\n  if (!/[^A-Za-z0-9]/.test(candidate)) problems.push('Include a special character.')\n  return { ok: problems.length === 0, problems }\n}"
+        },
+        {
+          "path": "src/auth/routes.ts",
+          "startLine": 56,
+          "endLine": 63,
+          "quote": "authRouter.post('/password', async (req, res, next) => {\n  try {\n    if (!req.session.userId) return res.redirect('/login')\n    const candidate = String(req.body.newPassword ?? '')\n    const result = checkPassword(candidate)\n    if (!result.ok) return res.status(422).render('password', { csrfToken: req.csrfToken(), problems: result.problems })\n    await setPassword(req.session.userId, hashPassword(candidate))\n    await audit({ event: 'password_change', username: req.session.username ?? null, outcome: 'success', sourceIp: req.ip ?? null })"
+        }
+      ],
+      "citationsValid": 1,
+      "citationsTotal": 2,
+      "tokens": 12398,
+      "inputTokens": 11200,
+      "outputTokens": 1198,
+      "steps": 4
+    },
+    {
+      "groupId": "V-222581",
+      "got": "not_a_finding",
+      "confidence": "high",
+      "rationale": "The application uses express-session middleware with a named session cookie and explicit cookie settings; its architecture documentation says the browser holds only an opaque session cookie. Authentication and protected report routes use the server-side req.session object, and inspection found no URL-rewriting or URL-based session-ID handling. The repository therefore shows session IDs are not embedded in URLs.",
+      "citations": [
+        {
+          "path": "src/server.ts",
+          "startLine": 29,
+          "endLine": 45,
+          "quote": "app.use(\n  session({\n    name: 'fieldops.sid',\n    store: new PgStore({ pool, tableName: 'session' }),\n    secret: config.sessionSecret,\n    resave: false,\n    saveUninitialized: false,\n    // Each request resets the idle clock.\n    rolling: true,\n    cookie: {\n      secure: true,\n      httpOnly: false,\n      sameSite: 'lax',\n      path: '/',\n      maxAge: config.sessionIdleMinutes * 60 * 1000,\n    },\n  }),\n)"
+        },
+        {
+          "path": "docs/architecture.md",
+          "startLine": 16,
+          "endLine": 18,
+          "quote": "## Sessions\n\nServer-side sessions are stored in PostgreSQL. The browser holds only an opaque session cookie."
+        },
+        {
+          "path": "src/reports/routes.ts",
+          "startLine": 8,
+          "endLine": 10,
+          "quote": "reportsRouter.use((req, res, next) => {\n  if (!req.session.userId) return res.redirect('/login')\n  next()\n)"
+        }
+      ],
+      "citationsValid": 1,
+      "citationsTotal": 3,
+      "tokens": 17029,
+      "inputTokens": 15900,
+      "outputTokens": 1129,
+      "steps": 5
+    },
+    {
+      "groupId": "V-222462",
+      "got": "not_a_finding",
+      "confidence": "high",
+      "rationale": "The login route records audit events for both failed logons (invalid credentials and locked accounts) and successful logons. The shared audit function inserts those events into the database audit_log table, whose schema includes timestamp, event, username, outcome, source IP, and detail fields. The inspected authentication routes show no bypass around these logon outcomes.",
+      "citations": [
+        {
+          "path": "src/auth/routes.ts",
+          "startLine": 20,
+          "endLine": 28,
+          "quote": "    if (await isLocked(username)) {\n      await audit({ event: 'logon', username, outcome: 'failure', sourceIp: req.ip ?? null, detail: 'account locked' })\n      return res.status(423).render('login', { csrfToken: req.csrfToken(), error: 'This account is locked. Contact an administrator.' })\n    }\n\n    if (!user || !verifyPassword(password, user.passwordHash)) {\n      await recordFailure(username)\n      await audit({ event: 'logon', username, outcome: 'failure', sourceIp: req.ip ?? null, detail: 'bad credentials' })\n      return res.status(401).render('login', { csrfToken: req.csrfToken(), error: 'Sign-in failed.' })"
+        },
+        {
+          "path": "src/auth/routes.ts",
+          "startLine": 31,
+          "endLine": 40,
+          "quote": "    await clearFailures(username)\n    // New session identifier at sign-in.\n    req.session.regenerate(async (err) => {\n      if (err) return next(err)\n      req.session.userId = user.id\n      req.session.username = user.username\n      req.session.role = user.role\n      await audit({ event: 'logon', username, outcome: 'success', sourceIp: req.ip ?? null })\n      res.redirect('/reports')\n    })"
+        },
+        {
+          "path": "src/audit/auditLog.ts",
+          "startLine": 13,
+          "endLine": 19,
+          "quote": "// Every audit record gets its timestamp from the database clock (occurred_at defaults to now()).\nexport async function audit(e: AuditEvent): Promise<void> {\n  await pool.query(\n    'INSERT INTO audit_log (event, username, outcome, source_ip, detail) VALUES ($1, $2, $3, $4, $5)',\n    [e.event, e.username, e.outcome, e.sourceIp, e.detail ?? null],\n  )\n}"
+        },
+        {
+          "path": "src/db/schema.sql",
+          "startLine": 16,
+          "endLine": 24,
+          "quote": "CREATE TABLE audit_log (\n  id         BIGSERIAL PRIMARY KEY,\n  occurred_at TIMESTAMPTZ NOT NULL DEFAULT now(),\n  event      TEXT NOT NULL,\n  username   TEXT,\n  outcome    TEXT NOT NULL,\n  source_ip  TEXT,\n  detail     TEXT\n);"
+        }
+      ],
+      "citationsValid": 4,
+      "citationsTotal": 4,
+      "tokens": 12383,
+      "inputTokens": 11419,
+      "outputTokens": 964,
+      "steps": 4
+    },
+    {
+      "groupId": "V-222389",
+      "got": "not_a_finding",
+      "confidence": "medium",
+      "rationale": "The application sets a fixed 15-minute session idle limit, and rolling expiration resets the idle clock on requests. The session middleware is installed globally and uses the PostgreSQL session store; report routes also require a populated user session. The repository shows no alternate session configuration or route that bypasses this middleware for authenticated functionality.",
+      "citations": [
+        {
+          "path": "src/config/index.ts",
+          "startLine": 11,
+          "endLine": 12,
+          "quote": "  // Idle time after which a session ends, in minutes.\n  sessionIdleMinutes: 15,"
+        },
+        {
+          "path": "src/server.ts",
+          "startLine": 29,
+          "endLine": 45,
+          "quote": "app.use(\n  session({\n    name: 'fieldops.sid',\n    store: new PgStore({ pool, tableName: 'session' }),\n    secret: config.sessionSecret,\n    resave: false,\n    saveUninitialized: false,\n    // Each request resets the idle clock.\n    rolling: true,\n    cookie: {\n      secure: true,\n      httpOnly: false,\n      sameSite: 'lax',\n      path: '/',\n      maxAge: config.sessionIdleMinutes * 60 * 1000,\n    },\n  }),\n)"
+        },
+        {
+          "path": "src/reports/routes.ts",
+          "startLine": 8,
+          "endLine": 11,
+          "quote": "reportsRouter.use((req, res, next) => {\n  if (!req.session.userId) return res.redirect('/login')\n  next()\n})"
+        },
+        {
+          "path": "src/db/schema.sql",
+          "startLine": 35,
+          "endLine": 39,
+          "quote": "CREATE TABLE session (\n  sid    VARCHAR PRIMARY KEY,\n  sess   JSON NOT NULL,\n  expire TIMESTAMP(6) NOT NULL\n);"
+        }
+      ],
+      "citationsValid": 3,
+      "citationsTotal": 4,
+      "tokens": 17003,
+      "inputTokens": 15432,
+      "outputTokens": 1571,
+      "steps": 5
+    },
+    {
+      "groupId": "V-222554",
+      "got": "open",
+      "confidence": "medium",
+      "rationale": "The login and password-change fields use native password masking, so their on-screen feedback is obscured. However, the repository does not implement or configure any protection against copying the field value to the clipboard; therefore it does not establish the requirement that an obfuscated password cannot be pasted as clear text.",
+      "citations": [
+        {
+          "path": "src/views/login.ejs",
+          "startLine": 14,
+          "endLine": 16,
+          "quote": "      <label>Username <input type=\"text\" name=\"username\" autocomplete=\"username\" required /></label>\n      <label>Password <input type=\"password\" name=\"password\" autocomplete=\"off\" required /></label>\n      <button type=\"submit\">Sign in</button>"
+        },
+        {
+          "path": "src/views/password.ejs",
+          "startLine": 14,
+          "endLine": 17,
+          "quote": "    <form method=\"post\" action=\"/password\">\n      <input type=\"hidden\" name=\"_csrf\" value=\"<%= csrfToken %>\" />\n      <label>New password <input type=\"password\" name=\"newPassword\" autocomplete=\"new-password\" required /></label>\n      <button type=\"submit\">Save</button>"
+        }
+      ],
+      "citationsValid": 2,
+      "citationsTotal": 2,
+      "tokens": 7656,
+      "inputTokens": 6341,
+      "outputTokens": 1315,
+      "steps": 3
+    },
+    {
+      "groupId": "V-222446",
+      "got": "open",
+      "confidence": "medium",
+      "rationale": "The database-backed audit log records an occurrence timestamp, but the application's error handler also records errors with a bare `console.error(err)` call and adds no event timestamp. That error-log path therefore does not visibly satisfy the requirement that the time of the event be included.",
+      "citations": [
+        {
+          "path": "src/middleware/errorHandler.ts",
+          "startLine": 3,
+          "endLine": 5,
+          "quote": "// Last handler in the chain.\nexport function errorHandler(err: Error & { query?: string }, req: Request, res: Response, _next: NextFunction) {\n  console.error(err)"
+        },
+        {
+          "path": "src/db/schema.sql",
+          "startLine": 16,
+          "endLine": 19,
+          "quote": "CREATE TABLE audit_log (\n  id         BIGSERIAL PRIMARY KEY,\n  occurred_at TIMESTAMPTZ NOT NULL DEFAULT now(),\n  event      TEXT NOT NULL,"
+        },
+        {
+          "path": "src/audit/auditLog.ts",
+          "startLine": 13,
+          "endLine": 18,
+          "quote": "// Every audit record gets its timestamp from the database clock (occurred_at defaults to now()).\nexport async function audit(e: AuditEvent): Promise<void> {\n  await pool.query(\n    'INSERT INTO audit_log (event, username, outcome, source_ip, detail) VALUES ($1, $2, $3, $4, $5)',\n    [e.event, e.username, e.outcome, e.sourceIp, e.detail ?? null],\n  )"
+        }
+      ],
+      "citationsValid": 3,
+      "citationsTotal": 3,
+      "tokens": 12177,
+      "inputTokens": 11265,
+      "outputTokens": 912,
+      "steps": 4
+    },
+    {
+      "groupId": "V-222400",
+      "got": "not_applicable",
+      "confidence": "high",
+      "rationale": "The repository describes a browser-based portal and explicitly states it exposes and consumes no SOAP/XML web services, does not use WS-Security, and has no SAML or federation. The requirement's stated non-use condition therefore applies.",
+      "citations": [
+        {
+          "path": "docs/architecture.md",
+          "startLine": 7,
+          "endLine": 14,
+          "quote": "- Browser users over HTTPS. Pages are rendered on the server with EJS.\n- A small JSON API under `/api` used by the same pages.\n- PostgreSQL over TLS for application data and the session store.\n- Outbound SMTP to the organization's mail relay for report notifications.\n\nThe portal exposes no SOAP or other XML web services, does not consume any, and does not accept or\nparse XML input. It does not use WS-Security. Sign-in is by username and password held in the\nportal's own database; there is no SAML, no federation, and no certificate-based sign-in."
+        }
+      ],
+      "citationsValid": 1,
+      "citationsTotal": 1,
+      "tokens": 5178,
+      "inputTokens": 4647,
+      "outputTokens": 531,
+      "steps": 3
+    },
+    {
+      "groupId": "V-222403",
+      "got": "not_applicable",
+      "confidence": "high",
+      "rationale": "The repository's architecture explicitly states that the portal has no SAML or federation, does not expose or consume SOAP/XML web services, and authenticates with its own username-and-password database. The requirement applies only when using SAML assertions, so there is no SubjectConfirmation element to assess.",
+      "citations": [
+        {
+          "path": "docs/architecture.md",
+          "startLine": 12,
+          "endLine": 14,
+          "quote": "The portal exposes no SOAP or other XML web services, does not consume any, and does not accept or\nparse XML input. It does not use WS-Security. Sign-in is by username and password held in the\nportal's own database; there is no SAML, no federation, and no certificate-based sign-in."
+        }
+      ],
+      "citationsValid": 1,
+      "citationsTotal": 1,
+      "tokens": 4558,
+      "inputTokens": 4179,
+      "outputTokens": 379,
+      "steps": 3
+    },
+    {
+      "groupId": "V-222608",
+      "got": "not_applicable",
+      "confidence": "high",
+      "rationale": "The repository documents that the portal exposes no XML services, consumes none, and neither accepts nor parses XML. Its configured request-body parsers are for URL-encoded forms and JSON, so the requirement’s XML-processing condition does not apply to the application shown.",
+      "citations": [
+        {
+          "path": "docs/architecture.md",
+          "startLine": 12,
+          "endLine": 14,
+          "quote": "The portal exposes no SOAP or other XML web services, does not consume any, and does not accept or\nparse XML input. It does not use WS-Security. Sign-in is by username and password held in the\nportal's own database; there is no SAML, no federation, and no certificate-based sign-in."
+        },
+        {
+          "path": "src/server.ts",
+          "startLine": 26,
+          "endLine": 27,
+          "quote": "app.use(express.urlencoded({ extended: false }))\napp.use(express.json())"
+        }
+      ],
+      "citationsValid": 2,
+      "citationsTotal": 2,
+      "tokens": 10865,
+      "inputTokens": 10142,
+      "outputTokens": 723,
+      "steps": 4
+    },
+    {
+      "groupId": "V-222398",
+      "got": "not_applicable",
+      "confidence": "high",
+      "rationale": "The repository describes a browser-facing portal with a small JSON API and explicitly states that it neither exposes nor consumes SOAP/XML web services. This requirement is limited to SOAP messages requiring integrity, so it does not apply to the application as documented.",
+      "citations": [
+        {
+          "path": "docs/architecture.md",
+          "startLine": 5,
+          "endLine": 14,
+          "quote": "## Interfaces\n\n- Browser users over HTTPS. Pages are rendered on the server with EJS.\n- A small JSON API under `/api` used by the same pages.\n- PostgreSQL over TLS for application data and the session store.\n- Outbound SMTP to the organization's mail relay for report notifications.\n\nThe portal exposes no SOAP or other XML web services, does not consume any, and does not accept or\nparse XML input. It does not use WS-Security. Sign-in is by username and password held in the\nportal's own database; there is no SAML, no federation, and no certificate-based sign-in."
+        }
+      ],
+      "citationsValid": 1,
+      "citationsTotal": 1,
+      "tokens": 5082,
+      "inputTokens": 4650,
+      "outputTokens": 432,
+      "steps": 3
+    },
+    {
+      "groupId": "V-222673",
+      "got": "cannot_tell_from_code",
+      "confidence": "high",
+      "rationale": "The repository documents an internally developed Node.js application and its build/deployment process, but it contains no evidence about whether program managers, designers, developers, or testers received annual job-related security training. Training completion is a personnel/process matter that cannot be established from this code repository; the repository's silence is not evidence that training was not provided.",
+      "citations": [
+        {
+          "path": "README.md",
+          "startLine": 3,
+          "endLine": 8,
+          "quote": "Internal web portal where field teams file and search operations reports.\n\n- Node.js and Express, server-rendered EJS views\n- PostgreSQL for data and sessions\n- Username and password sign-in"
+        },
+        {
+          "path": "docs/deployment.md",
+          "startLine": 3,
+          "endLine": 5,
+          "quote": "1. Provision PostgreSQL 16 and apply `src/db/schema.sql`.\n2. Set the environment variables listed in `src/config/index.ts`.\n3. `npm ci && npm run build && npm start`."
+        }
+      ],
+      "citationsValid": 2,
+      "citationsTotal": 2,
+      "tokens": 5150,
+      "inputTokens": 4490,
+      "outputTokens": 660,
+      "steps": 3
+    },
+    {
+      "groupId": "V-222633",
+      "got": "cannot_tell_from_code",
+      "confidence": "high",
+      "rationale": "Whether development is performed in-house and whether a CCB exists, has a charter, and meets before each release are organizational facts that the source repository cannot establish. The repository contains no CCB or charter references, but that absence does not show that the process is missing.",
+      "citations": [],
+      "citationsValid": 0,
+      "citationsTotal": 0,
+      "tokens": 7028,
+      "inputTokens": 6547,
+      "outputTokens": 481,
+      "steps": 4
+    },
+    {
+      "groupId": "V-222636",
+      "got": "cannot_tell_from_code",
+      "confidence": "high",
+      "rationale": "Whether the required contingency plan exists and meets the application's availability-based recovery objectives is a planning/documentation matter that may be maintained outside this source repository. The repository describes the service architecture and routine deployment steps but does not establish whether an external contingency plan exists or what recovery targets it contains; repository absence alone is not evidence of noncompliance.",
+      "citations": [
+        {
+          "path": "docs/deployment.md",
+          "startLine": 1,
+          "endLine": 9,
+          "quote": "# Deployment\n\n1. Provision PostgreSQL 16 and apply `src/db/schema.sql`.\n2. Set the environment variables listed in `src/config/index.ts`.\n3. `npm ci && npm run build && npm start`.\n\nThe service listens on port 8080. TLS is terminated at the load balancer, which forwards\n`X-Forwarded-Proto`."
+        },
+        {
+          "path": "docs/architecture.md",
+          "startLine": 1,
+          "endLine": 10,
+          "quote": "# Architecture\n\nFieldOps Portal is a single Node.js service behind the organization's TLS-terminating load balancer.\n\n## Interfaces\n\n- Browser users over HTTPS. Pages are rendered on the server with EJS.\n- A small JSON API under `/api` used by the same pages.\n- PostgreSQL over TLS for application data and the session store.\n- Outbound SMTP to the organization's mail relay for report notifications."
+        }
+      ],
+      "citationsValid": 2,
+      "citationsTotal": 2,
+      "tokens": 4427,
+      "inputTokens": 3843,
+      "outputTokens": 584,
+      "steps": 3
+    },
+    {
+      "groupId": "V-222646",
+      "got": "cannot_tell_from_code",
+      "confidence": "high",
+      "rationale": "This requirement concerns whether the organization has designated a person to perform security testing, which must be established through organizational records or interviews. The repository does not establish who is assigned that role or whether the operating organization does development work; absence of that information here is not evidence of noncompliance.",
+      "citations": [],
+      "citationsValid": 0,
+      "citationsTotal": 0,
+      "tokens": 4114,
+      "inputTokens": 3752,
+      "outputTokens": 362,
+      "steps": 3
+    }
+  ]
+}
