@@ -47,13 +47,15 @@ The difference from Daybreak is the unit of work. Daybreak hunts for vulnerabili
 
 ## 2. Scope
 
+The first release is delivered in two stages (section 16). Fix drafting, the MCP server, Amazon Bedrock, share links and the UDS package are stage 2.
+
 ### In the first release
 
 - One workspace (one team), any number of repositories, GitHub only.
 - ASD STIG scanning. V6R5 is current as of this spec: 286 rules, 34 CAT I, 230 CAT II, 22 CAT III.
 - Import of any XCCDF STIG as a manual checklist.
 - Providers: OpenAI, Anthropic, Google, Amazon Bedrock, and any OpenAI-compatible endpoint. Development and testing use OpenAI only.
-- CKL and CKLB import and export.
+- CKL and CKLB import and export, and a POA&M export of open findings.
 - Automatic detection of new ASD releases, with a diff and a checklist upgrade.
 - Fix drafting and pull requests.
 - An MCP server and a skills pack, so a coding agent can read the checklist and work findings.
@@ -194,6 +196,7 @@ Postgres, through Drizzle. Every table has `id` (UUID v7), `created_at` and `upd
 - Setting `open` requires finding details. Setting `not_applicable` requires a comment saying why. Setting `not_a_finding` requires at least one piece of evidence or a comment.
 - A severity override requires a justification, as STIG Viewer does.
 - Accepting a proposal copies its status, draft finding details and verified citations onto the item and records `reviewed_commit`.
+- **CAT I safeguard.** A wrong Not a finding hides a real problem, so it is treated as the worst error. For a CAT I rule (by the benchmark or by override, and an override downward does not lift the safeguard) the scan offers Not a finding as a proposal only when all three hold: confidence is high, at least one verified citation points at code, and a second pass by the `verify` model ran and agreed. That verify pass runs for these results even in `standard` depth. Otherwise no proposal is made; the item is flagged for a person to decide, with the model's notes and the unmet conditions shown. Such proposals are never bulk-accepted and need an explicit confirmation when accepted one at a time. A person can still set Not a finding by hand under the normal rules.
 - Bulk accept only covers proposals with `high` confidence and all citations verified. Bulk accept of `not_applicable` on CAT I rules asks for confirmation and lists them.
 - Every change writes an `item_events` row. Nothing is deleted.
 
@@ -215,7 +218,7 @@ DISA releases STIG updates roughly quarterly. Three sources implement one interf
 
 The app runs the check nightly at 02:00 server time and on demand. A new version is imported, diffed against the version in use, and announced on the overview. Nothing changes in any checklist until the user upgrades it.
 
-**Risk to verify first.** The download host could not be reached from the planning sandbox, so the URL pattern is taken from DISA's long-standing naming and public references, not from a live test. Plan task 5 starts by confirming it. If DISA has changed it, only the `candidates()` function changes; the other two sources are unaffected.
+**Checked.** The download host cannot be reached from the planning sandbox, but the owner confirmed on 2026-12-23 that the V6R5 address built from this pattern downloads the zip. Whether the next release keeps the pattern can only be seen when it is published, so plan task 5 keeps the check. If DISA has changed it, only the `candidates()` function changes; the other two sources are unaffected.
 
 ### 6.3 Diff and checklist upgrade
 
@@ -368,6 +371,7 @@ This gives the checklist the same version history as the code, and lets an asses
 - Imported Not a finding answers count as set by hand, so the timed re-review of section 8.2 applies from the import date.
 - A round trip (export, then import into an empty checklist, then export) must produce identical files.
 - **CSV** export for reporting.
+- **POA&M export.** Open findings usually have to be carried into a Plan of Action and Milestones for the ISSM or eMASS. "Download POA&M" on the Reporting and checklist screens produces a workbook (and CSV) with one row per Open item, CAT I first: a description (rule title and finding details), the security check (STIG ID, rule ID, group ID), the CCIs, raw severity, source (`ASD STIG V6R5 (ASTRA)`), status, scheduled completion date, milestones, mitigations, resources required, point of contact and comments. A "Plan" panel on each Open item holds the fields a scan cannot know: scheduled completion, milestones, mitigations, resources and point of contact. When no date has been entered, the export uses the date the item first became Open plus a default per category (30, 90 and 180 days for CAT I, II and III, changeable in settings) and says in the comments that the date is a default. The marking banner text is written at the top and bottom. The column names and order are to be matched to the owner's current eMASS template before the layout is called final; the fields above are from general knowledge of that template, not from a copy of it. Scheduled completion dates also feed the upcoming-work panel in Reporting.
 
 ## 11. AI providers
 
@@ -556,16 +560,18 @@ No deploy workflow, release automation, container publishing or end-to-end tests
 - `packages/ai` uses the AI SDK mock model to script tool calls and assert the pipeline's behavior, including budget exhaustion, a failing worker and an unverifiable citation.
 - A fixture repository under `packages/ai/test/fixtures/sample-app/` contains known findings (a concatenated SQL query, a hard-coded password, a session cookie without `Secure`) for pipeline tests and for the opt-in OpenAI test.
 - Server routes are tested against a real Postgres started by Docker Compose.
+- **Accuracy evaluation.** `eval/` holds a sample application seeded with known compliant and non-compliant code and an answer key for 24 ASD rules (Open, Not a finding, Not applicable, and rules that cannot be answered from a repository). A script scores a model against the key: overall correctness, Open rules wrongly answered Not a finding (the number that matters most), rules wrongly answered Open, unanswerable rules not recognized as such, citation validity and cost per rule. It is built and run before any scanning feature as a gate (plan Task 5A), and is re-run against the real pipeline whenever prompts, skills or default models change. It needs a provider key, so it runs by hand and not in CI.
 - A small Playwright suite covers the main path: import a benchmark, create a checklist, set a status, export.
 
 ## 16. Milestones
 
-Each ends with something usable.
+Each ends with something usable. They ship in two stages. **Stage 1**, the first release, is milestones 0 to 4 with the accuracy spike, plus reporting, the POA&M export and the Docker Compose packaging: the catalog, manual checklists with import and export, and scanning with proposal review. **Stage 2** follows once people have used the scans: Amazon Bedrock, fix pull requests, the repository record and webhooks, share links, the MCP server, and the optional UDS package. The plan lists the exact task order.
 
 | # | Milestone | Usable result |
 | --- | --- | --- |
 | 0 | Scaffold | The workspace builds, tests run, CI is green. |
 | 1 | STIG catalog | ASD V6R5 imported and browsable; new releases detected and diffed. |
+| 1A | Accuracy spike (gate) | A measured answer to how well a model assesses ASD rules, before any scanning feature is built. The owner decides whether to continue as designed. |
 | 2 | Checklists | A complete manual STIG checklist tool with import, export and history. Useful with no AI at all. |
 | 3 | AI providers | Keys, roles and the capability test. |
 | 4 | Scanning | The full scan, live view and proposal review. |
