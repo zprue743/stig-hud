@@ -20,6 +20,7 @@
     "@ai-sdk/google": "4.0.149",
     "@ai-sdk/openai": "4.0.144",
     "@ai-sdk/openai-compatible": "3.0.112",
+    "@astra/core": "workspace:*",
     "ai": "7.1.20",
     "picomatch": "^4.0.7",
     "tar-stream": "^3.3.0",

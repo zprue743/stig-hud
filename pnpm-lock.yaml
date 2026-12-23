@@ -150,6 +150,9 @@ importers:
       '@ai-sdk/openai-compatible':
         specifier: 3.0.112
         version: 3.0.112(zod@4.6.7)
+      '@astra/core':
+        specifier: workspace:*
+        version: link:../core
       ai:
         specifier: 7.1.20
         version: 7.1.20(zod@4.6.7)
