@@ -1,0 +1,101 @@
+import { eq } from 'drizzle-orm'
+import { can, type Access, type Action } from '@astra/core'
+import { createError, defineEventHandler, getMethod, getRequestHeader, type EventHandlerRequest, type H3Event } from 'h3'
+import { ZodError } from 'zod'
+import { getDb, type Db } from '../db/client'
+import { repositories } from '../db/schema'
+import { loadAuth, UnauthorizedError, type Auth, type SessionUser } from './auth'
+import { ConflictError, DecisionInvalidError, ForbiddenError, NotFoundError } from './errors'
+
+/** `signed_in` is for routes any signed-in person may call, such as their own profile. */
+export type PolicyAction = Action | 'signed_in'
+
+export interface PolicyContext {
+  db: Db
+  user: SessionUser
+  access: Access
+  /** Team IDs the caller may take the route's action in (or another action, when given). */
+  teamIds(action?: Action): string[]
+  /** 404 when the caller cannot see the team, 403 when they can but may not take the action. */
+  requireTeam(teamId: string, action?: Action): void
+}
+
+export function visibleTeamIds(access: Access): string[] {
+  return Object.keys(access.teams)
+}
+
+function checkTeam(access: Access, action: Action, teamId: string): void {
+  if (!(teamId in access.teams)) throw new NotFoundError()
+  if (!can(access, action, teamId)) throw new ForbiddenError()
+}
+
+/** Maps the errors repositories throw to HTTP answers. One place, so every route answers alike. */
+export function toHttpError(e: unknown): unknown {
+  if (e instanceof UnauthorizedError) return createError({ statusCode: 401, statusMessage: e.message })
+  if (e instanceof ForbiddenError) return createError({ statusCode: 403, statusMessage: e.message })
+  if (e instanceof NotFoundError) return createError({ statusCode: 404, statusMessage: e.message })
+  if (e instanceof ConflictError) return createError({ statusCode: 409, statusMessage: e.message })
+  if (e instanceof DecisionInvalidError) return createError({ statusCode: 422, statusMessage: e.message, data: { errors: e.errors } })
+  if (e instanceof ZodError) return createError({ statusCode: 400, statusMessage: 'The request is not valid.', data: { issues: e.issues.map((i) => ({ path: i.path.join('.'), message: i.message })) } })
+  return e
+}
+
+const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
+
+/** Signed-in person, with the CSRF check for anything that changes state. Throws 401 or 403. */
+export async function authenticate(event: H3Event, db: Db = getDb()): Promise<Auth> {
+  const auth = await loadAuth(event, db)
+  if (!auth) throw new UnauthorizedError()
+  if (MUTATING.has(getMethod(event)) && getRequestHeader(event, 'x-csrf-token') !== auth.csrf) {
+    throw new ForbiddenError('This request did not come from the ASTRA page. Reload and try again.')
+  }
+  return auth
+}
+
+/** Checks one action, for one team when given. 401 signed out, 404 team not visible, 403 role too low. */
+export async function authorize(event: H3Event, action: Action, teamId?: string): Promise<Access> {
+  const { access } = await authenticate(event)
+  if (teamId !== undefined) checkTeam(access, action, teamId)
+  else if (!can(access, action)) throw new ForbiddenError()
+  return access
+}
+
+/** The team a repository belongs to. 404 when the caller cannot see that team, the same as a missing repository. */
+export async function teamOfRepository(db: Db, repositoryId: string, access: Access): Promise<string> {
+  const [r] = await db.select({ teamId: repositories.teamId }).from(repositories).where(eq(repositories.id, repositoryId))
+  if (!r || !(r.teamId in access.teams)) throw new NotFoundError()
+  return r.teamId
+}
+
+/**
+ * Every API route is written with this. It names the action the route needs, refuses callers who
+ * could not take that action in any team, and hands the route what it needs to check the exact team.
+ */
+export function definePolicy<T>(action: PolicyAction, handler: (event: H3Event<EventHandlerRequest>, ctx: PolicyContext) => T | Promise<T>) {
+  return defineEventHandler(async (event) => {
+    try {
+      const db = getDb()
+      const { user, access } = await authenticate(event, db)
+      if (action !== 'signed_in' && !can(access, action)) throw new ForbiddenError()
+      const routeAction = action === 'signed_in' ? undefined : action
+      return await handler(event, {
+        db, user, access,
+        teamIds: (a = routeAction) => (a ? visibleTeamIds(access).filter((t) => can(access, a, t)) : visibleTeamIds(access)),
+        requireTeam: (teamId, a = routeAction) => checkTeam(access, a ?? 'report.read', teamId),
+      })
+    } catch (e) {
+      throw toHttpError(e)
+    }
+  })
+}
+
+/** For the few routes that work signed out: health, the sign-in flow and the page bootstrap. */
+export function definePublic<T>(handler: (event: H3Event<EventHandlerRequest>, db: Db) => T | Promise<T>) {
+  return defineEventHandler(async (event) => {
+    try {
+      return await handler(event, getDb())
+    } catch (e) {
+      throw toHttpError(e)
+    }
+  })
+}

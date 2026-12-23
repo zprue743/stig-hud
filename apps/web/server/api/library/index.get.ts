@@ -1,11 +1,10 @@
 import { desc } from 'drizzle-orm'
-import { getDb } from '../../db/client'
 import { catalogChecks } from '../../db/schema'
 import { listVersions } from '../../repos/catalog'
+import { definePolicy } from '../../utils/access'
 import { enabledSources } from '../../utils/stig-sources'
 
-export default defineEventHandler(async () => {
-  const db = getDb()
+export default definePolicy('library.read', async (_event, { db }) => {
   const [versions, checks] = await Promise.all([
     listVersions(db),
     db.select().from(catalogChecks).orderBy(desc(catalogChecks.at)).limit(10),
