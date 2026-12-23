@@ -268,6 +268,7 @@ const history = computed(() => [...(item.value?.events ?? [])].reverse())
 
 <style scoped>
 .crumbs { margin-bottom: 12px; }
+@media (pointer: coarse) { .crumbs a { display: inline-flex; align-items: center; min-height: 44px; } }
 .elsewhere { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: space-between; }
 .ids { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin-bottom: 8px; }
 .cols { display: grid; grid-template-columns: minmax(260px, 5fr) minmax(320px, 7fr) minmax(240px, 4fr); gap: 20px; align-items: start; }

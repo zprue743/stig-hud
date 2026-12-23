@@ -123,6 +123,9 @@ importers:
       vue-tsc:
         specifier: ^3.0.0
         version: 3.4.4(typescript@5.9.3)
+      web-vitals:
+        specifier: ^6.2.3
+        version: 6.2.3
 
   packages/ai:
     devDependencies:
@@ -4058,6 +4061,9 @@ packages:
     peerDependenciesMeta:
       typescript:
         optional: true
+
+  web-vitals@6.2.3:
+    resolution: {integrity: sha512-Dmy+vdO1UPMqXiAtZSNayhl4f794Bxfd94W4HIj2HlYtczEQfEOon969memlcpcHrTuOKLa5baFjX7WbgmOq+A==}
 
   webidl-conversions@3.0.1:
     resolution: {integrity: sha512-2JAn3z8AR6rjK8Sm8orRC0h/bcl/DqL7tRPdGZ4I1CjdF+EaMLmYxBHyXuKL849eucPFhvBoxMsflfOb8kxaeQ==}
@@ -8303,6 +8309,8 @@ snapshots:
       '@vue/shared': 3.5.48
     optionalDependencies:
       typescript: 5.9.3
+
+  web-vitals@6.2.3: {}
 
   webidl-conversions@3.0.1: {}
 

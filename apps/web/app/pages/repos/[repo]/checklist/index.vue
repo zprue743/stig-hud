@@ -127,26 +127,27 @@ async function apply() {
       </div>
       <p class="muted count" aria-live="polite">{{ pending ? 'Loading…' : `${items.length} ${items.length === 1 ? 'rule' : 'rules'}` }}</p>
       <div class="scroll">
-        <table class="plain">
-          <thead><tr><th>Rule</th><th>Requirement</th><th>Status</th><th>Review</th></tr></thead>
-          <tbody>
-            <tr v-for="i in items" :key="i.id">
-              <td>
+        <!-- The roles are written out because the rows become a grid on a phone, which would otherwise drop the table semantics. -->
+        <table class="plain rules" role="table">
+          <thead role="rowgroup"><tr role="row"><th role="columnheader">Rule</th><th role="columnheader">Requirement</th><th role="columnheader">Status</th><th role="columnheader">Review</th></tr></thead>
+          <tbody role="rowgroup">
+            <tr v-for="i in items" :key="i.id" role="row">
+              <td role="cell" class="c-rule">
                 <div class="rule">
                   <NuxtLink :to="`${base}/checklist/${i.groupId}`" class="mono">{{ i.groupId }}</NuxtLink>
                   <CatBadge :severity="i.severity" />
                 </div>
               </td>
-              <td>{{ i.title }}<span class="muted stig mono">{{ i.stigId }}</span></td>
-              <td><StatusChip :status="i.status" /></td>
-              <td class="review">
+              <td role="cell" class="c-title">{{ i.title }}<span class="muted stig mono">{{ i.stigId }}</span></td>
+              <td role="cell" class="c-status"><StatusChip :status="i.status" /></td>
+              <td role="cell" class="review c-review">
                 <span v-if="i.reviewState === 'overdue'" class="tag" data-tone="warn">Review overdue</span>
                 <span v-else-if="i.reviewState === 'due_soon'" class="tag">Due soon</span>
                 <span v-else-if="i.needsRereview" class="tag" data-tone="warn">{{ i.rereviewReason === 'rule_changed' ? 'Rule changed' : 'Needs another look' }}</span>
                 <span v-if="i.reviewDueAt && i.status === 'not_a_finding'" class="muted due">{{ day(i.reviewDueAt) }}</span>
               </td>
             </tr>
-            <tr v-if="!pending && items.length === 0"><td colspan="4" class="muted">{{ filtered ? 'No rules match these filters.' : 'This checklist has no rules.' }}</td></tr>
+            <tr v-if="!pending && items.length === 0" role="row"><td role="cell" colspan="4" class="muted c-title">{{ filtered ? 'No rules match these filters.' : 'This checklist has no rules.' }}</td></tr>
           </tbody>
         </table>
       </div>
@@ -182,6 +183,19 @@ async function apply() {
 .stig { display: block; font-size: 12px; margin-top: 2px; }
 .review { white-space: nowrap; }
 .due { display: block; font-size: 12px; margin-top: 2px; }
+/* On a phone each rule is two lines: its ID, category and status, then the requirement. */
+@media (max-width: 640px) {
+  .rules, .rules tbody { display: block; }
+  .rules thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .rules tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; padding: 10px 0; border-bottom: 1px solid var(--astra-line); }
+  .rules tbody td { display: block; padding: 0; border: 0; }
+  .rules .c-rule { grid-area: 1 / 1; }
+  .rules .c-status { grid-area: 1 / 2; align-self: center; }
+  .rules .c-title { grid-area: 2 / 1 / auto / -1; }
+  .rules .c-review { grid-area: 3 / 1 / auto / -1; }
+  .rules .c-review:empty { display: none; }
+  .rules .due { display: inline; margin-left: 6px; }
+}
 .changes { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; max-height: 50vh; overflow: auto; }
 .changes label { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; cursor: pointer; }
 .changes li > .muted { display: block; margin-left: 26px; font-size: 13px; }

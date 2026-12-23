@@ -51,6 +51,15 @@ function onClick(e: MouseEvent, href: string) {
   e.preventDefault()
   emit('navigate', href)
 }
+
+// A finger cannot hover: a tap on a cell shows its card under the strip, and the card links to the rule.
+const touched = ref(false)
+const tapped = ref<{ item: StripItem; href: string } | null>(null)
+function onCellClick(e: MouseEvent, cell: { item: StripItem; href: string }) {
+  if (!touched.value) return onClick(e, cell.href)
+  e.preventDefault()
+  tapped.value = tapped.value?.item.groupId === cell.item.groupId ? null : cell
+}
 </script>
 
 <template>
@@ -76,9 +85,11 @@ function onClick(e: MouseEvent, href: string) {
             :data-status="c.item.status"
             :aria-label="`${c.item.groupId}, ${STATUS_LABEL[c.item.status]}`"
             :tabindex="c.index === active ? 0 : -1"
+            :aria-expanded="tapped ? tapped.item.groupId === c.item.groupId : undefined"
             @focus="active = c.index"
             @keydown="onKey($event, c.index, c.href)"
-            @click="onClick($event, c.href)"
+            @pointerdown="touched = $event.pointerType === 'touch'"
+            @click="onCellClick($event, c)"
           />
           <GhostHoverCardContent class="rule-card" data-rule-card placement="bottom-start" :offset="8" :shift="{ padding: 12 }">
             <p class="card-head">
@@ -92,6 +103,19 @@ function onClick(e: MouseEvent, href: string) {
           </GhostHoverCardContent>
         </GhostHoverCard>
       </div>
+    </div>
+    <div v-if="tapped" class="rule-card tapped" data-rule-card role="status">
+      <p class="card-head">
+        <span class="mono">{{ tapped.item.groupId }}</span>
+        <CatBadge :severity="tapped.item.severity" />
+        <StatusChip :status="tapped.item.status" />
+      </p>
+      <p v-if="tapped.item.title" class="card-title">{{ tapped.item.title }}</p>
+      <p v-if="tapped.item.stateLine" class="muted">{{ tapped.item.stateLine }}</p>
+      <p class="card-actions">
+        <a class="btn" data-variant="primary" :href="tapped.href" @click="onClick($event, tapped.href)">Open this rule</a>
+        <button type="button" class="btn" @click="tapped = null">Close</button>
+      </p>
     </div>
   </div>
 </template>
@@ -113,6 +137,14 @@ function onClick(e: MouseEvent, href: string) {
 .cell[data-status='not_applicable'] { background: var(--astra-na); border-color: var(--astra-na); height: 6px; margin-block: 3px; }
 .cell:hover, .cell:focus-visible { outline: 2px solid var(--astra-text); }
 @media (max-width: 640px) { .row { grid-template-columns: minmax(0, 1fr); } .legend { justify-content: flex-start; } }
+/* On a touch screen the cells grow so that each has a 24 pixel area to tap. */
+@media (pointer: coarse) {
+  .cells { gap: 8px; }
+  .cell { width: 16px; height: 16px; }
+  .cell[data-status='not_applicable'] { height: 8px; margin-block: 4px; }
+  .legend a { min-height: 44px; align-items: center; }
+}
+.cell[aria-expanded='true'] { outline: 2px solid var(--astra-text); }
 </style>
 
 <style>
@@ -120,4 +152,6 @@ function onClick(e: MouseEvent, href: string) {
 .rule-card p { margin: 0; }
 .rule-card .card-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .rule-card .card-title { font-weight: 550; }
+.rule-card.tapped { width: auto; box-shadow: none; }
+.rule-card .card-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 </style>

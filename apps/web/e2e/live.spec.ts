@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { ensureTeam, signIn } from './helpers'
+import { ensureTeam, signIn } from './helpers/session'
 
 test('a change made in one browser shows in another without reloading, and after being offline', async ({ browser }) => {
   const first = await (await browser.newContext()).newPage()

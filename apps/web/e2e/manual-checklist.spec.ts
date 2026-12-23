@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { ensureTeam, signIn } from './helpers'
+import { ensureTeam, signIn } from './helpers/session'
 
 test('a reviewer adds a repository, starts a checklist, marks a rule Open and exports it', async ({ page }) => {
   const session = await signIn(page)

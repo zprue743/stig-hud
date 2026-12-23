@@ -63,3 +63,27 @@ Last cleared: 2026-12-23.
 - **In the way:** the dropzone opens the file picker when a non-interactive area inside it is clicked, and that cannot be turned off, so wrapping the page in it would open the picker on any stray click.
 - **Did instead:** native `dragenter`, `dragover` and `drop` handlers on the page root in `apps/web/app/pages/repos/[repo]/checklist/index.vue`, with `GhostFileUpload` and its trigger for the button. The dropzone is used as intended on the start panel (`StartChecklist.vue`).
 - **Would help:** a `clickToOpen` prop (default true) on the dropzone.
+
+## Hover card does nothing on a touch screen
+
+`GhostHoverCard` opens on hover and on keyboard focus. A tap on the trigger does not open it, so on a phone the content is unreachable unless the app builds a second path. Checked: the hover-card props (`open`, `openDelay`, `closeDelay`) and the examples; there is no touch or "open on tap" option, and switching one card between controlled and uncontrolled per input type is awkward with 286 of them.
+
+Workaround: `apps/web/app/components/RuleStrip.vue` notes the pointer type on `pointerdown` and, for touch, shows the same card content in a panel under the strip instead of following the link.
+
+Would help: an option for the trigger to open the card on tap (first tap opens, the link inside the card navigates), or a documented pattern for it.
+
+## No responsive navigation shell or breakpoint helper
+
+There is no component for the common "side rail on a wide screen, menu button and drawer on a narrow one" layout, and no breakpoint composable or tokens. Checked: the component list (drawer, toolbar, menubar, tabs, scroll-area) and the theme tokens.
+
+Workaround: `apps/web/app/components/AppShell.vue` renders the rail content twice (`ShellRail.vue`), once in an `aside` hidden below 900 pixels by a media query and once inside `GhostDrawer`, and closes the drawer on route change by hand. The drawer itself worked well.
+
+Would help: a navigation shell built on the drawer, or at least a `closeOnNavigate` option on the drawer and shared breakpoint tokens.
+
+## Control sizes do not grow for touch
+
+Controls take their height from `--ghost-control-size-*-min`, which is fine, but nothing raises them on a coarse pointer, so every app has to remember the 44 pixel rule itself.
+
+Workaround: `apps/web/app/theme/astra.css` raises the control height tokens inside `@media (pointer: coarse)`.
+
+Would help: a theme option, or documentation of the tokens to override for touch.
