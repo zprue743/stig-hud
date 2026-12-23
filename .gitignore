@@ -8,3 +8,4 @@ dist/
 .data/
 test-results/
 playwright-report/
+packs/*/overlay.draft.yaml

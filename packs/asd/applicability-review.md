@@ -1,0 +1,38 @@
+# Applicability conditions to review
+
+A rule listed here is proposed as Not applicable, without a model call, when the system profile has the fact shown. Each condition is taken from the sentence quoted from the rule's own check text. A wrong condition hides a requirement, so this list is for a person to approve; remove an entry from `overlay.yaml` to turn it off.
+
+| STIG ID | Rule | Title | Not applicable when | From the check text |
+| --- | --- | --- | --- | --- |
+| APSC-DV-000090 | V-222391 | Applications requiring user access authentication must provide a logoff capability for use | web_ui is no | If the application does not provide an interface for interactive user access, this is not applicable. |
+| APSC-DV-000100 | V-222392 | The application must display an explicit logoff message to users indicating the reliable t | web_ui is no | If the application does not provide an interface for interactive user access, this is not applicable. |
+| APSC-DV-000180 | V-222398 | Applications with SOAP messages requiring integrity must include the following message ele | soap_or_ws_security is no | If the application does not utilize SOAP messages, this check is not applicable. |
+| APSC-DV-000190 | V-222399 | Messages protected with WS_Security must use time stamps with creation and expiration time | soap_or_ws_security is no | If the application does not utilize WS-Security tokens, this check is not applicable. |
+| APSC-DV-000200 | V-222400 | Validity periods must be verified on all application messages using WS-Security or SAML as | soap_or_ws_security is no and saml is no | If the application does not utilize WSS or SAML assertions, this requirement is not applicable. |
+| APSC-DV-000210 | V-222401 | The application must ensure each unique asserting party provides unique assertion ID refer | saml is no | If the application does not utilize SAML assertions, this check is not applicable. |
+| APSC-DV-000220 | V-222402 | The application must ensure encrypted assertions, or equivalent confidentiality protection | soap_or_ws_security is no | If the application does not utilize WS-Security tokens, this check is not applicable. |
+| APSC-DV-000230 | V-222403 | The application must use the NotOnOrAfter condition when using the SubjectConfirmation ele | saml is no | If the application does not utilize SAML assertions, this check is not applicable. |
+| APSC-DV-000240 | V-222404 | The application must use both the NotBefore and NotOnOrAfter elements or OneTimeUse elemen | saml is no | If the application does not utilize SAML assertions, this check is not applicable. |
+| APSC-DV-000250 | V-222405 | The application must ensure if a OneTimeUse element is used in an assertion, there is only | saml is no | If the application does not utilize SAML assertions, this check is not applicable. |
+| APSC-DV-000260 | V-222406 | The application must ensure messages are encrypted when the SessionIndex is tied to privac | saml is no | If the application does not utilize SAML assertions, this check is not applicable. |
+| APSC-DV-000550 | V-222434 | The application must display the Standard Mandatory DoW Notice and Consent Banner before g | web_ui is no | If the application has no interactive user interface, this requirement is not applicable. |
+| APSC-DV-000560 | V-222435 | The application must retain the Standard Mandatory DoW Notice and Consent Banner on the sc | web_ui is no | If the application has no interactive user interface, this requirement is not applicable. |
+| APSC-DV-000580 | V-222437 | The application must display the time and date of the users last successful logon. | web_ui is no | If the application does not provide a user interface, this requirement is not applicable. |
+| APSC-DV-001680 | V-222536 | The application must enforce a minimum 15-character password length. | password_auth is no | If the application does not use passwords, this requirement is Not Applicable. |
+| APSC-DV-001690 | V-222537 | The application must enforce password complexity by requiring that at least one uppercase  | password_auth is no | If the application does not use passwords, this requirement is Not Applicable. |
+| APSC-DV-001700 | V-222538 | The application must enforce password complexity by requiring that at least one lowercase  | password_auth is no | If the application does not use passwords, this requirement is Not Applicable. |
+| APSC-DV-001710 | V-222539 | The application must enforce password complexity by requiring that at least one numeric ch | password_auth is no | If the application does not use passwords, this requirement is Not Applicable. |
+| APSC-DV-001720 | V-222540 | The application must enforce password complexity by requiring that at least one special ch | password_auth is no | If the application does not use passwords, this requirement is Not Applicable. |
+| APSC-DV-001730 | V-222541 | The application must require the change of at least eight of the total number of character | password_auth is no | If the application does not use passwords, this requirement is Not Applicable. |
+| APSC-DV-001740 | V-222542 | The application must only store cryptographic representations of passwords. | password_auth is no | If the application does not use passwords, this requirement is Not Applicable. |
+| APSC-DV-001750 | V-222543 | The application must transmit only cryptographically-protected passwords. | password_auth is no | If the application does not use passwords, the requirement is not applicable. |
+| APSC-DV-001760 | V-222544 | The application must enforce 24 hours/1 day as the minimum password lifetime. | password_auth is no | If the application does not use passwords, this requirement is Not Applicable. |
+| APSC-DV-001770 | V-222545 | The application must enforce a 180-day maximum password lifetime restriction. | password_auth is no | If the application does not use passwords, this requirement is Not Applicable. |
+| APSC-DV-001780 | V-222546 | The application must prohibit password reuse for a minimum of five generations. | password_auth is no | If the application does not use passwords, this requirement is Not Applicable. |
+| APSC-DV-001790 | V-222547 | The application must allow the use of a temporary password for system logons with an immed | password_auth is no | If the application does not use passwords, this requirement is Not Applicable. |
+| APSC-DV-001795 | V-222548 | The application password must not be changeable by users other than the administrator or t | password_auth is no | If the application does not utilize passwords, the requirement is NA. |
+| APSC-DV-002050 | V-222573 | Applications making SAML assertions must use FIPS-approved random numbers in the generatio | saml is no | If the application does not use SAML assertions, the requirement is not applicable. |
+| APSC-DV-002390 | V-222593 | XML-based applications must mitigate DoS attacks by using XML filters, parser options, or  | xml_parsing is no | If the application does not contain or utilize XML, the requirement is not applicable. |
+| APSC-DV-002550 | V-222608 | The application must not be vulnerable to XML-oriented attacks. | xml_parsing is no | If the application does not process XML, the requirement is not applicable. |
+| APSC-DV-002870 | V-222618 | Unsigned Category 1A mobile code must not be used in the application in accordance with Do | mobile_code is no | If the application does not contain mobile code, or if the mobile code executes within the client browser, this is not applicable. |
+| APSC-DV-002890 | V-222620 | Application web servers must be on a separate network segment from the application and dat | multi_tier_dmz is no | If the application is not hosted in the DoW DMZ, this requirement is not applicable. |

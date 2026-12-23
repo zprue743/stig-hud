@@ -1,0 +1,288 @@
+# Rule overlay for the asd pack, keyed by STIG ID (stable across releases).
+# Drafted from U_ASD_STIG_V6R5_Manual-xccdf.xml by scripts/draft-overlay.ts. Each notApplicableWhen comes from a sentence in the rule's own check text.
+APSC-DV-000010: { family: asd-session-management, methods: [code, config, documents, interview] }
+APSC-DV-000060: { family: asd-session-management, methods: [code, documents, interview] }
+APSC-DV-000070: { family: asd-session-management, methods: [code, config, interview] }
+APSC-DV-000080: { family: asd-session-management, methods: [code, config, interview] }
+APSC-DV-000090: { family: asd-session-management, methods: [code], notApplicableWhen: { web_ui: 'no' } }
+APSC-DV-000100: { family: asd-session-management, methods: [code], notApplicableWhen: { web_ui: 'no' } }
+APSC-DV-000110: { family: asd-data-protection, methods: [code, documents, interview] }
+APSC-DV-000120: { family: asd-data-protection, methods: [code, documents, interview] }
+APSC-DV-000130: { family: asd-data-protection, methods: [code, documents, interview] }
+APSC-DV-000160: { family: asd-session-management, methods: [code, config, documents, interview] }
+APSC-DV-000170: { family: asd-session-management, methods: [code, config, documents, interview] }
+APSC-DV-000180: { family: asd-audit-logging, methods: [code, documents, interview], notApplicableWhen: { soap_or_ws_security: 'no' } }
+APSC-DV-000190: { family: asd-audit-logging, methods: [code, documents, interview], notApplicableWhen: { soap_or_ws_security: 'no' } }
+APSC-DV-000200: { family: asd-authentication, methods: [code, documents, interview], notApplicableWhen: { soap_or_ws_security: 'no', saml: 'no' } }
+APSC-DV-000210: { family: asd-authentication, methods: [code, documents, interview], notApplicableWhen: { saml: 'no' } }
+APSC-DV-000220: { family: asd-authentication, methods: [code, documents, interview], notApplicableWhen: { soap_or_ws_security: 'no' } }
+APSC-DV-000230: { family: asd-authentication, methods: [code, documents, interview], notApplicableWhen: { saml: 'no' } }
+APSC-DV-000240: { family: asd-authentication, methods: [code, documents, interview], notApplicableWhen: { saml: 'no' } }
+APSC-DV-000250: { family: asd-authentication, methods: [code, documents, interview], notApplicableWhen: { saml: 'no' } }
+APSC-DV-000260: { family: asd-session-management, methods: [code, documents, interview], notApplicableWhen: { saml: 'no' } }
+APSC-DV-000280: { family: asd-authentication, methods: [config, documents, interview] }
+APSC-DV-000290: { family: asd-development-process, methods: [documents, interview] }
+APSC-DV-000300: { family: asd-authentication, methods: [config, documents, interview] }
+APSC-DV-000310: { family: asd-authentication, methods: [code, config, documents, interview] }
+APSC-DV-000320: { family: asd-session-management, methods: [code, config, documents, interview] }
+APSC-DV-000330: { family: asd-development-process, methods: [documents, interview] }
+APSC-DV-000340: { family: asd-audit-logging, methods: [code, config, documents, interview] }
+APSC-DV-000350: { family: asd-audit-logging, methods: [code, config, documents, interview] }
+APSC-DV-000360: { family: asd-audit-logging, methods: [code, config, documents, interview] }
+APSC-DV-000370: { family: asd-audit-logging, methods: [code, config, documents, interview] }
+APSC-DV-000380: { family: asd-authentication, methods: [config, documents, interview] }
+APSC-DV-000390: { family: asd-authentication, methods: [config, documents, interview] }
+APSC-DV-000400: { family: asd-authentication, methods: [config, documents, interview] }
+APSC-DV-000410: { family: asd-authentication, methods: [config, documents, interview] }
+APSC-DV-000420: { family: asd-audit-logging, methods: [code, config, documents, interview] }
+APSC-DV-000430: { family: asd-authentication, methods: [config, documents, interview] }
+APSC-DV-000440: { family: asd-development-process, methods: [documents, interview] }
+APSC-DV-000450: { family: asd-access-control, methods: [code, documents, interview] }
+APSC-DV-000460: { family: asd-access-control, methods: [code, config, documents, interview] }
+APSC-DV-000470: { family: asd-access-control, methods: [code, config, documents, interview] }
+APSC-DV-000480: { family: asd-access-control, methods: [code, documents, interview] }
+APSC-DV-000490: { family: asd-access-control, methods: [code, config, documents, interview] }
+APSC-DV-000500: { family: asd-access-control, methods: [code, config] }
+APSC-DV-000510: { family: asd-authentication, methods: [code, documents, interview] }
+APSC-DV-000520: { family: asd-audit-logging, methods: [code, config] }
+APSC-DV-000530: { family: asd-authentication, methods: [code] }
+APSC-DV-000540: { family: asd-development-process, methods: [interview] }
+APSC-DV-000550: { family: asd-access-control, methods: [code, config], notApplicableWhen: { web_ui: 'no' } }
+APSC-DV-000560: { family: asd-access-control, methods: [code, config], notApplicableWhen: { web_ui: 'no' } }
+APSC-DV-000570: { family: asd-access-control, methods: [code] }
+APSC-DV-000580: { family: asd-authentication, methods: [code, documents, interview], notApplicableWhen: { web_ui: 'no' } }
+APSC-DV-000590: { family: asd-access-control, methods: [code, documents, interview] }
+APSC-DV-000600: { family: asd-audit-logging, methods: [code, config, documents, interview] }
+APSC-DV-000620: { family: asd-audit-logging, methods: [code, config] }
+APSC-DV-000630: { family: asd-audit-logging, methods: [code, config] }
+APSC-DV-000640: { family: asd-audit-logging, methods: [code, config, documents, interview] }
+APSC-DV-000650: { family: asd-audit-logging, methods: [code] }
+APSC-DV-000660: { family: asd-audit-logging, methods: [code, config, documents, interview] }
+APSC-DV-000670: { family: asd-audit-logging, methods: [code] }
+APSC-DV-000680: { family: asd-audit-logging, methods: [code, documents, interview] }
+APSC-DV-000690: { family: asd-audit-logging, methods: [code, documents, interview] }
+APSC-DV-000700: { family: asd-audit-logging, methods: [code, config] }
+APSC-DV-000710: { family: asd-audit-logging, methods: [code, documents, interview] }
+APSC-DV-000720: { family: asd-audit-logging, methods: [code, config, documents, interview] }
+APSC-DV-000730: { family: asd-audit-logging, methods: [code, documents, interview] }
+APSC-DV-000740: { family: asd-audit-logging, methods: [code, documents, interview] }
+APSC-DV-000750: { family: asd-audit-logging, methods: [code, documents, interview] }
+APSC-DV-000760: { family: asd-audit-logging, methods: [code, config, documents, interview] }
+APSC-DV-000770: { family: asd-audit-logging, methods: [code, documents, interview] }
+APSC-DV-000780: { family: asd-audit-logging, methods: [code, documents, interview] }
+APSC-DV-000790: { family: asd-audit-logging, methods: [code, documents, interview] }
+APSC-DV-000800: { family: asd-audit-logging, methods: [code, documents, interview] }
+APSC-DV-000810: { family: asd-audit-logging, methods: [code, config, documents, interview] }
+APSC-DV-000820: { family: asd-audit-logging, methods: [code, documents, interview] }
+APSC-DV-000830: { family: asd-audit-logging, methods: [code] }
+APSC-DV-000840: { family: asd-audit-logging, methods: [code] }
+APSC-DV-000850: { family: asd-audit-logging, methods: [code] }
+APSC-DV-000860: { family: asd-audit-logging, methods: [code, documents, interview] }
+APSC-DV-000870: { family: asd-audit-logging, methods: [code, documents, interview] }
+APSC-DV-000880: { family: asd-audit-logging, methods: [code, config, documents, interview] }
+APSC-DV-000910: { family: asd-audit-logging, methods: [code, documents, interview] }
+APSC-DV-000940: { family: asd-configuration, methods: [code, config] }
+APSC-DV-000950: { family: asd-configuration, methods: [code, config, documents, interview] }
+APSC-DV-000960: { family: asd-access-control, methods: [code, config, documents] }
+APSC-DV-000970: { family: asd-data-protection, methods: [code, config, documents, interview] }
+APSC-DV-000980: { family: asd-audit-logging, methods: [code] }
+APSC-DV-000990: { family: asd-audit-logging, methods: [code, config, documents, interview] }
+APSC-DV-001000: { family: asd-audit-logging, methods: [code, documents] }
+APSC-DV-001010: { family: asd-audit-logging, methods: [code, documents] }
+APSC-DV-001020: { family: asd-audit-logging, methods: [code, config, documents, interview] }
+APSC-DV-001030: { family: asd-audit-logging, methods: [code, documents, interview] }
+APSC-DV-001040: { family: asd-audit-logging, methods: [code, config, documents, interview] }
+APSC-DV-001050: { family: asd-audit-logging, methods: [code, config, documents, interview] }
+APSC-DV-001070: { family: asd-audit-logging, methods: [code, config, documents, interview] }
+APSC-DV-001080: { family: asd-audit-logging, methods: [code, config, documents, interview] }
+APSC-DV-001090: { family: asd-audit-logging, methods: [code, config, documents, interview] }
+APSC-DV-001100: { family: asd-audit-logging, methods: [code, config, documents, interview] }
+APSC-DV-001110: { family: asd-audit-logging, methods: [code, config, documents, interview] }
+APSC-DV-001120: { family: asd-audit-logging, methods: [code, config, documents, interview] }
+APSC-DV-001130: { family: asd-audit-logging, methods: [code, config, documents, interview] }
+APSC-DV-001140: { family: asd-audit-logging, methods: [code, config, documents, interview] }
+APSC-DV-001150: { family: asd-audit-logging, methods: [code, config, documents, interview] }
+APSC-DV-001160: { family: asd-audit-logging, methods: [code, config, documents, interview] }
+APSC-DV-001170: { family: asd-audit-logging, methods: [code, documents, interview] }
+APSC-DV-001180: { family: asd-audit-logging, methods: [code, config, documents, interview] }
+APSC-DV-001190: { family: asd-audit-logging, methods: [code, config, documents, interview] }
+APSC-DV-001200: { family: asd-audit-logging, methods: [code, config, documents, interview] }
+APSC-DV-001210: { family: asd-audit-logging, methods: [code, documents, interview] }
+APSC-DV-001220: { family: asd-audit-logging, methods: [code, config, documents, interview] }
+APSC-DV-001250: { family: asd-audit-logging, methods: [code, config, documents, interview] }
+APSC-DV-001260: { family: asd-audit-logging, methods: [code, config, documents, interview] }
+APSC-DV-001270: { family: asd-audit-logging, methods: [code, documents, interview] }
+APSC-DV-001280: { family: asd-audit-logging, methods: [code, config, documents, interview] }
+APSC-DV-001290: { family: asd-audit-logging, methods: [code, config, documents, interview] }
+APSC-DV-001300: { family: asd-audit-logging, methods: [code, config, documents, interview] }
+APSC-DV-001310: { family: asd-audit-logging, methods: [code, config, documents, interview] }
+APSC-DV-001320: { family: asd-audit-logging, methods: [code, config, documents, interview] }
+APSC-DV-001330: { family: asd-audit-logging, methods: [code, config, documents, interview] }
+APSC-DV-001340: { family: asd-development-process, methods: [documents, interview] }
+APSC-DV-001350: { family: asd-audit-logging, methods: [code, config, documents, interview] }
+APSC-DV-001360: { family: asd-audit-logging, methods: [code, config, documents, interview] }
+APSC-DV-001370: { family: asd-audit-logging, methods: [code, config, documents, interview] }
+APSC-DV-001390: { family: asd-access-control, methods: [code, config, documents, interview] }
+APSC-DV-001410: { family: asd-access-control, methods: [code, config, documents, interview] }
+APSC-DV-001420: { family: asd-audit-logging, methods: [code, config, documents] }
+APSC-DV-001430: { family: asd-authentication, methods: [code, config, documents, interview] }
+APSC-DV-001440: { family: asd-access-control, methods: [code, config, documents, interview] }
+APSC-DV-001460: { family: asd-configuration, methods: [code, config, documents, interview] }
+APSC-DV-001480: { family: asd-access-control, methods: [code, documents, interview] }
+APSC-DV-001490: { family: asd-error-handling, methods: [config, documents, interview] }
+APSC-DV-001500: { family: asd-configuration, methods: [code, config, documents, interview] }
+APSC-DV-001510: { family: asd-configuration, methods: [code, config, documents, interview] }
+APSC-DV-001520: { family: asd-authentication, methods: [code, config, interview] }
+APSC-DV-001530: { family: asd-authentication, methods: [code, config, documents, interview] }
+APSC-DV-001540: { family: asd-authentication, methods: [code, documents, interview] }
+APSC-DV-001550: { family: asd-authentication, methods: [code, documents, interview] }
+APSC-DV-001560: { family: asd-authentication, methods: [code, config, documents, interview] }
+APSC-DV-001570: { family: asd-authentication, methods: [code, config, documents, interview] }
+APSC-DV-001580: { family: asd-authentication, methods: [code, config, documents, interview] }
+APSC-DV-001590: { family: asd-authentication, methods: [code, documents, interview] }
+APSC-DV-001600: { family: asd-authentication, methods: [code, config, documents, interview] }
+APSC-DV-001610: { family: asd-authentication, methods: [code, documents, interview] }
+APSC-DV-001620: { family: asd-authentication, methods: [code, config, documents, interview] }
+APSC-DV-001630: { family: asd-authentication, methods: [code, config, documents, interview] }
+APSC-DV-001640: { family: asd-authentication, methods: [code, config, documents, interview] }
+APSC-DV-001650: { family: asd-authentication, methods: [code, documents, interview] }
+APSC-DV-001660: { family: asd-authentication, methods: [code, config, documents, interview] }
+APSC-DV-001670: { family: asd-session-management, methods: [code, config, documents, interview] }
+APSC-DV-001680: { family: asd-authentication, methods: [code, documents, interview], notApplicableWhen: { password_auth: 'no' } }
+APSC-DV-001690: { family: asd-authentication, methods: [code, documents, interview], notApplicableWhen: { password_auth: 'no' } }
+APSC-DV-001700: { family: asd-authentication, methods: [code, documents, interview], notApplicableWhen: { password_auth: 'no' } }
+APSC-DV-001710: { family: asd-authentication, methods: [code, documents, interview], notApplicableWhen: { password_auth: 'no' } }
+APSC-DV-001720: { family: asd-authentication, methods: [code, documents, interview], notApplicableWhen: { password_auth: 'no' } }
+APSC-DV-001730: { family: asd-authentication, methods: [code, documents, interview], notApplicableWhen: { password_auth: 'no' } }
+APSC-DV-001740: { family: asd-authentication, methods: [code, documents, interview], notApplicableWhen: { password_auth: 'no' } }
+APSC-DV-001750: { family: asd-authentication, methods: [code, documents, interview], notApplicableWhen: { password_auth: 'no' } }
+APSC-DV-001760: { family: asd-authentication, methods: [code, config, documents, interview], notApplicableWhen: { password_auth: 'no' } }
+APSC-DV-001770: { family: asd-authentication, methods: [code, config, documents, interview], notApplicableWhen: { password_auth: 'no' } }
+APSC-DV-001780: { family: asd-authentication, methods: [code, config, documents, interview], notApplicableWhen: { password_auth: 'no' } }
+APSC-DV-001790: { family: asd-authentication, methods: [code, config, documents, interview], notApplicableWhen: { password_auth: 'no' } }
+APSC-DV-001795: { family: asd-authentication, methods: [code, documents, interview], notApplicableWhen: { password_auth: 'no' } }
+APSC-DV-001800: { family: asd-session-management, methods: [code, documents, interview] }
+APSC-DV-001810: { family: asd-input-handling, methods: [config, documents, interview] }
+APSC-DV-001820: { family: asd-authentication, methods: [code, documents, interview] }
+APSC-DV-001830: { family: asd-authentication, methods: [code, documents, interview] }
+APSC-DV-001840: { family: asd-input-handling, methods: [code, config, documents, interview] }
+APSC-DV-001850: { family: asd-authentication, methods: [code, interview] }
+APSC-DV-001860: { family: asd-authentication, methods: [code, documents, interview] }
+APSC-DV-001870: { family: asd-authentication, methods: [code, config, documents, interview] }
+APSC-DV-001880: { family: asd-authentication, methods: [code, config, documents, interview] }
+APSC-DV-001890: { family: asd-authentication, methods: [code, config, documents, interview] }
+APSC-DV-001900: { family: asd-authentication, methods: [config, documents, interview] }
+APSC-DV-001910: { family: asd-authentication, methods: [config, documents, interview] }
+APSC-DV-001930: { family: asd-audit-logging, methods: [code, documents, interview] }
+APSC-DV-001940: { family: asd-session-management, methods: [code, documents, interview] }
+APSC-DV-001950: { family: asd-session-management, methods: [code, documents, interview] }
+APSC-DV-001960: { family: asd-session-management, methods: [code, documents, interview] }
+APSC-DV-001970: { family: asd-session-management, methods: [code, documents, interview] }
+APSC-DV-001980: { family: asd-session-management, methods: [code, config, documents, interview] }
+APSC-DV-001995: { family: asd-input-handling, methods: [code, config, documents, interview] }
+APSC-DV-002000: { family: asd-session-management, methods: [code, config, documents, interview] }
+APSC-DV-002020: { family: asd-input-handling, methods: [code, documents, interview] }
+APSC-DV-002030: { family: asd-input-handling, methods: [code, config, documents, interview] }
+APSC-DV-002040: { family: asd-input-handling, methods: [code, documents, interview] }
+APSC-DV-002050: { family: asd-session-management, methods: [code, documents, interview], notApplicableWhen: { saml: 'no' } }
+APSC-DV-002150: { family: asd-data-protection, methods: [code, documents, interview] }
+APSC-DV-002210: { family: asd-session-management, methods: [code, config, documents, interview] }
+APSC-DV-002220: { family: asd-session-management, methods: [code, config, documents, interview] }
+APSC-DV-002230: { family: asd-session-management, methods: [code, config, documents, interview] }
+APSC-DV-002240: { family: asd-session-management, methods: [code, config, documents, interview] }
+APSC-DV-002250: { family: asd-session-management, methods: [code, config, documents, interview] }
+APSC-DV-002260: { family: asd-session-management, methods: [code, config, documents, interview] }
+APSC-DV-002270: { family: asd-session-management, methods: [code, config, documents, interview] }
+APSC-DV-002280: { family: asd-session-management, methods: [code, config, documents, interview] }
+APSC-DV-002290: { family: asd-session-management, methods: [code, config, documents] }
+APSC-DV-002300: { family: asd-session-management, methods: [code, documents, interview] }
+APSC-DV-002310: { family: asd-error-handling, methods: [code, config, documents, interview] }
+APSC-DV-002320: { family: asd-error-handling, methods: [code, documents, interview] }
+APSC-DV-002330: { family: asd-data-protection, methods: [config, documents, interview] }
+APSC-DV-002340: { family: asd-cryptography, methods: [code, config, documents, interview] }
+APSC-DV-002350: { family: asd-cryptography, methods: [code, documents, interview] }
+APSC-DV-002360: { family: asd-configuration, methods: [code, config, documents, interview] }
+APSC-DV-002370: { family: asd-access-control, methods: [code, documents, interview] }
+APSC-DV-002380: { family: asd-access-control, methods: [config, documents, interview] }
+APSC-DV-002390: { family: asd-input-handling, methods: [code, config, documents, interview], notApplicableWhen: { xml_parsing: 'no' } }
+APSC-DV-002400: { family: asd-configuration, methods: [code, config, documents, interview] }
+APSC-DV-002410: { family: asd-configuration, methods: [config, documents, interview] }
+APSC-DV-002440: { family: asd-data-protection, methods: [code, config, documents, interview] }
+APSC-DV-002450: { family: asd-cryptography, methods: [code, config, documents, interview] }
+APSC-DV-002460: { family: asd-data-protection, methods: [code, config, documents, interview] }
+APSC-DV-002470: { family: asd-data-protection, methods: [code, config, documents, interview] }
+APSC-DV-002480: { family: asd-configuration, methods: [code, config, documents, interview] }
+APSC-DV-002485: { family: asd-data-protection, methods: [code, config, documents, interview] }
+APSC-DV-002490: { family: asd-input-handling, methods: [code, config, documents] }
+APSC-DV-002500: { family: asd-input-handling, methods: [code, config, documents, interview] }
+APSC-DV-002510: { family: asd-input-handling, methods: [code, config, documents, interview] }
+APSC-DV-002520: { family: asd-input-handling, methods: [code, config, documents, interview] }
+APSC-DV-002530: { family: asd-input-handling, methods: [code, config, documents] }
+APSC-DV-002540: { family: asd-input-handling, methods: [code, config, documents, interview] }
+APSC-DV-002550: { family: asd-input-handling, methods: [code, config, documents, interview], notApplicableWhen: { xml_parsing: 'no' } }
+APSC-DV-002560: { family: asd-input-handling, methods: [code, config, documents, interview] }
+APSC-DV-002570: { family: asd-error-handling, methods: [code, config, documents, interview] }
+APSC-DV-002580: { family: asd-error-handling, methods: [code, config, documents, interview] }
+APSC-DV-002590: { family: asd-input-handling, methods: [config, documents, interview] }
+APSC-DV-002610: { family: asd-configuration, methods: [config, documents, interview] }
+APSC-DV-002630: { family: asd-configuration, methods: [config, documents, interview] }
+APSC-DV-002760: { family: asd-configuration, methods: [code, documents, interview] }
+APSC-DV-002770: { family: asd-input-handling, methods: [code, documents, interview] }
+APSC-DV-002780: { family: asd-error-handling, methods: [code, config, documents, interview] }
+APSC-DV-002870: { family: asd-input-handling, methods: [code, config, documents, interview], notApplicableWhen: { mobile_code: 'no' } }
+APSC-DV-002880: { family: asd-development-process, methods: [interview] }
+APSC-DV-002890: { family: asd-development-process, methods: [documents], notApplicableWhen: { multi_tier_dmz: 'no' } }
+APSC-DV-002900: { family: asd-development-process, methods: [documents] }
+APSC-DV-002910: { family: asd-development-process, methods: [documents, interview] }
+APSC-DV-002920: { family: asd-development-process, methods: [documents, interview] }
+APSC-DV-002930: { family: asd-development-process, methods: [documents, interview] }
+APSC-DV-002950: { family: asd-access-control, methods: [config, documents, interview] }
+APSC-DV-002960: { family: asd-data-protection, methods: [config, documents, interview] }
+APSC-DV-002970: { family: asd-development-process, methods: [documents] }
+APSC-DV-002980: { family: asd-data-protection, methods: [code, config, documents, interview] }
+APSC-DV-002990: { family: asd-development-process, methods: [documents] }
+APSC-DV-002995: { family: asd-development-process, methods: [documents, interview] }
+APSC-DV-003000: { family: asd-development-process, methods: [documents, interview] }
+APSC-DV-003010: { family: asd-development-process, methods: [documents, interview] }
+APSC-DV-003020: { family: asd-development-process, methods: [documents, interview] }
+APSC-DV-003030: { family: asd-configuration, methods: [config] }
+APSC-DV-003040: { family: asd-development-process, methods: [interview] }
+APSC-DV-003050: { family: asd-development-process, methods: [documents] }
+APSC-DV-003060: { family: asd-development-process, methods: [documents] }
+APSC-DV-003070: { family: asd-development-process, methods: [documents, interview] }
+APSC-DV-003080: { family: asd-configuration, methods: [code] }
+APSC-DV-003090: { family: asd-development-process, methods: [documents] }
+APSC-DV-003100: { family: asd-authentication, methods: [code] }
+APSC-DV-003110: { family: asd-authentication, methods: [code, config, documents] }
+APSC-DV-003120: { family: asd-data-protection, methods: [code, config, documents, interview] }
+APSC-DV-003130: { family: asd-development-process, methods: [documents, interview] }
+APSC-DV-003140: { family: asd-development-process, methods: [documents, interview] }
+APSC-DV-003150: { family: asd-development-process, methods: [interview] }
+APSC-DV-003160: { family: asd-development-process, methods: [documents, interview] }
+APSC-DV-003170: { family: asd-configuration, methods: [code, config, documents, interview] }
+APSC-DV-003180: { family: asd-development-process, methods: [interview] }
+APSC-DV-003190: { family: asd-development-process, methods: [interview] }
+APSC-DV-003200: { family: asd-development-process, methods: [documents, interview] }
+APSC-DV-003210: { family: asd-development-process, methods: [documents, interview] }
+APSC-DV-003215: { family: asd-development-process, methods: [interview] }
+APSC-DV-003220: { family: asd-development-process, methods: [documents, interview] }
+APSC-DV-003230: { family: asd-development-process, methods: [documents, interview] }
+APSC-DV-003235: { family: asd-error-handling, methods: [code, config, documents] }
+APSC-DV-003236: { family: asd-development-process, methods: [documents, interview] }
+APSC-DV-003240: { family: asd-configuration, methods: [config, documents, interview] }
+APSC-DV-003250: { family: asd-development-process, methods: [interview] }
+APSC-DV-003260: { family: asd-development-process, methods: [interview] }
+APSC-DV-003270: { family: asd-authentication, methods: [code, config, documents, interview] }
+APSC-DV-003280: { family: asd-authentication, methods: [code, config] }
+APSC-DV-003285: { family: asd-configuration, methods: [code, config, interview] }
+APSC-DV-003290: { family: asd-development-process, methods: [documents] }
+APSC-DV-003300: { family: asd-input-handling, methods: [code, documents, interview] }
+APSC-DV-003310: { family: asd-authentication, methods: [code, config, documents, interview] }
+APSC-DV-003320: { family: asd-configuration, methods: [code, interview] }
+APSC-DV-003330: { family: asd-configuration, methods: [code, config, documents, interview] }
+APSC-DV-003340: { family: asd-development-process, methods: [interview] }
+APSC-DV-003345: { family: asd-configuration, methods: [code, interview] }
+APSC-DV-003350: { family: asd-development-process, methods: [interview] }
+APSC-DV-003360: { family: asd-audit-logging, methods: [code, documents, interview] }
+APSC-DV-003400: { family: asd-development-process, methods: [interview] }
+APSC-DV-002010: { family: asd-cryptography, methods: [code, config, documents, interview] }
