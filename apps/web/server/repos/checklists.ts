@@ -227,7 +227,7 @@ async function ownerOf(tx: Tx | Db, checklistId: string) {
   return o!
 }
 /** Live event for one changed item. Published in the writing transaction, so it is sent only if the change commits. */
-async function announceItem(tx: Tx, checklistId: string, groupId: string, version: number): Promise<void> {
+export async function announceItem(tx: Tx, checklistId: string, groupId: string, version: number): Promise<void> {
   const { teamId } = await ownerOf(tx, checklistId)
   await publish(tx, { type: 'item.changed', teamId, checklistId, groupId, version })
 }
@@ -286,6 +286,9 @@ export async function decideItem(db: Db, itemId: string, actor: Actor, d: Omit<D
       overrideJustification: override ? (d.overrideJustification ?? '') : '',
       needsRereview: false,
       rereviewReason: null,
+      // A person has now decided, whatever a scan or an upgrade had flagged.
+      needsDecision: false,
+      decisionReason: '',
       reviewedBy: d.status === 'not_reviewed' ? null : actor.userId,
       reviewedAt: d.status === 'not_reviewed' ? null : now,
       reviewedCommit: opts.commit ?? null,

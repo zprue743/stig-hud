@@ -28,12 +28,14 @@ Answer with JSON: {"refuted": true or false, "reason": "one or two sentences"}. 
 const verdict = z.object({ refuted: z.boolean(), reason: z.string() })
 
 /**
- * Deep scans: gives an Open or Not a finding result to the verify model to argue against. When it
+ * Gives an Open or Not a finding result to the verify model to argue against: every such result in a
+ * deep scan, and Not a finding on a CAT I rule in any scan. When it
  * succeeds, confidence drops one step and the objection is added to the rationale. The status stays.
  */
-export async function challenge(input: ScanInput, rule: ParsedRule, a: Assessment): Promise<{ assessment: Assessment; failure?: ModelFailure }> {
-  if (a.status !== 'open' && a.status !== 'not_a_finding') return { assessment: a }
-  if (input.budget.used >= input.budget.limit || input.signal?.aborted) return { assessment: a }
+export async function challenge(input: ScanInput, rule: ParsedRule, a: Assessment): Promise<{ assessment: Assessment; ran: boolean; agreed: boolean; failure?: ModelFailure }> {
+  const skipped = { assessment: a, ran: false, agreed: false }
+  if (a.status !== 'open' && a.status !== 'not_a_finding') return skipped
+  if (input.budget.used >= input.budget.limit || input.signal?.aborted) return skipped
   const read = reader(input.workspace)
   const code = a.citations.map((c) => {
     const lines = (read(c.path) ?? '').split(/\r?\n/).slice(c.startLine - 1, c.endLine)
@@ -50,11 +52,11 @@ export async function challenge(input: ScanInput, rule: ParsedRule, a: Assessmen
     })
     input.budget.used += (result.usage.inputTokens ?? 0) + (result.usage.outputTokens ?? 0)
     const v = result.output
-    if (!v.refuted) return { assessment: a }
-    return { assessment: { ...a, confidence: LOWER[a.confidence], rationale: `${a.rationale}\n\nA second review disagreed: ${v.reason}`.trim() } }
+    if (!v.refuted) return { assessment: a, ran: true, agreed: true }
+    return { ran: true, agreed: false, assessment: { ...a, confidence: LOWER[a.confidence], rationale: `${a.rationale}\n\nA second review disagreed: ${v.reason}`.trim() } }
   } catch (err) {
-    if (input.signal?.aborted) return { assessment: a }
+    if (input.signal?.aborted) return skipped
     const status = (err as { statusCode?: unknown } | null)?.statusCode
-    return { assessment: a, failure: { role: 'verify', error: scrub(err instanceof Error ? err.message : String(err)), status: typeof status === 'number' ? status : undefined } }
+    return { ...skipped, failure: { role: 'verify', error: scrub(err instanceof Error ? err.message : String(err)), status: typeof status === 'number' ? status : undefined } }
   }
 }

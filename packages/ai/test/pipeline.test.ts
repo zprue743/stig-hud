@@ -272,6 +272,33 @@ describe('runScan', () => {
     expect(seen.find((t) => t.includes(SQLI.groupId))).toContain('FROM reports WHERE region')
   })
 
+  it('in a standard scan still has a second model review Not a finding on a CAT I rule', async () => {
+    expect(SQLI.severity).toBe('high')
+    expect(COOKIE.severity).not.toBe('high')
+    const seen: string[] = []
+    const verify = new MockLanguageModelV4({ doGenerate: async (o) => { seen.push(JSON.stringify(o.prompt)); return say(JSON.stringify({ refuted: false, reason: 'The evidence supports it.' })) } })
+    const out = await runScan(input({ models: { profile: profileModel().model, assess: assessModel({ [SQLI.groupId]: { status: 'not_a_finding' }, [COOKIE.groupId]: { status: 'not_a_finding' } }), verify } }), () => {})
+    expect(seen).toHaveLength(1)
+    expect(seen[0]).toContain(SQLI.groupId)
+    expect(out.verify).toEqual({ [SQLI.groupId]: { ran: true, agreed: true } })
+    expect(out.assessments.find((a) => a.groupId === SQLI.groupId)).toMatchObject({ status: 'not_a_finding', confidence: 'high' })
+  })
+
+  it('reviews a rule a team raised to CAT I the same way, and records a disagreement', async () => {
+    const verify = new MockLanguageModelV4({ doGenerate: async () => say(JSON.stringify({ refuted: true, reason: 'The flag is only set in one of two places.' })) })
+    const out = await runScan(input({ scope: { kind: 'rules', groupIds: [COOKIE.groupId] }, treatAsCatI: [COOKIE.groupId], profile: { facts: factsOf(), locked: [], notes: 'Saved.' }, models: { profile: never(), assess: assessModel({ [COOKIE.groupId]: { status: 'not_a_finding' } }), verify } }), () => {})
+    expect(out.verify).toEqual({ [COOKIE.groupId]: { ran: true, agreed: false } })
+    expect(out.assessments[0]).toMatchObject({ status: 'not_a_finding', confidence: 'medium' })
+  })
+
+  it('records that the second review did not run when its model fails', async () => {
+    const verify = new MockLanguageModelV4({ doGenerate: async () => { throw new Error('verify model is down') } })
+    const out = await runScan(input({ scope: { kind: 'rules', groupIds: [SQLI.groupId] }, profile: { facts: factsOf(), locked: [], notes: 'Saved.' }, models: { profile: never(), assess: assessModel({ [SQLI.groupId]: { status: 'not_a_finding' } }), verify } }), () => {})
+    expect(out.verify).toEqual({ [SQLI.groupId]: { ran: false, agreed: false } })
+    expect(out.modelFailures).toMatchObject([{ role: 'verify' }])
+    expect(out.assessments[0]!.status).toBe('not_a_finding')
+  })
+
   it('does not ask the verify model in a standard scan', async () => {
     const out = await runScan(input(), () => {})
     expect(out.state).toBe('completed')

@@ -31,7 +31,7 @@ const assessment = (groupId: string, over: Partial<Assessment> = {}): Assessment
 })
 const result = (assessments: Assessment[], over: Partial<ScanResult> = {}): ScanResult => ({
   state: 'completed', profileFacts: facts({ web_ui: 'yes', saml: 'no' }), profileNotes: 'An Express app.', assessments,
-  undetermined: assessments.filter((a) => a.status === 'undetermined').map((a) => a.groupId), reasons: {}, modelFailures: [], tokens: 1234, ...over,
+  undetermined: assessments.filter((a) => a.status === 'undetermined').map((a) => a.groupId), reasons: {}, verify: {}, modelFailures: [], tokens: 1234, ...over,
 })
 
 const model = () => new MockLanguageModelV4({})
@@ -84,7 +84,7 @@ test('startScan queues a scan with the default token budget and the models it wi
   const id = await start(s)
   const row = await scanRow(id)
   expect(row).toMatchObject({ state: 'queued', ref: 'main', scope: { kind: 'full' }, depth: 'standard', trigger: 'manual', tokenBudget: 750_000, startedBy: s.userId, checklistId: s.checklistId })
-  expect(row.models).toEqual({ profile: 'Lab, small', assess: 'Lab, small' })
+  expect(row.models).toEqual({ profile: 'Lab, small', assess: 'Lab, small', verify: 'Lab, small' })
   expect(queued).toEqual([id])
 })
 
@@ -112,7 +112,7 @@ test('recordResults creates a pending proposal with its evidence for each decide
   const s = await setup()
   const id = await start(s)
   const out = await recordResults(db(), id, result([assessment(COOKIE), assessment(SAML, { status: 'undetermined', citations: [] })]), COMMIT)
-  expect(out).toEqual({ proposals: 1, reconfirmed: 0 })
+  expect(out).toEqual({ proposals: 1, reconfirmed: 0, manualReview: 0 })
   const [p] = await proposalsFor(s.items[COOKIE]!.id)
   expect(p).toMatchObject({ scanId: id, status: 'open', confidence: 'high', state: 'pending', draftFindingDetails: 'httpOnly is false at src/server.ts line 40.' })
   expect(await db().select().from(evidence).where(eq(evidence.proposalId, p!.id))).toMatchObject([{ kind: 'code', path: 'src/server.ts', startLine: 40, endLine: 40, commitSha: COMMIT, quote: 'httpOnly: false,', verified: true, checklistItemId: null }])
@@ -136,7 +136,7 @@ test('a result that agrees with the current answer re-confirms it at this commit
   const id = await start(s)
   await recordResults(db(), id, result([assessment(COOKIE, { status: 'not_a_finding' })]), 'c'.repeat(40))
   const out = await recordResults(db(), id, result([assessment(COOKIE)]), COMMIT)
-  expect(out).toEqual({ proposals: 0, reconfirmed: 1 })
+  expect(out).toEqual({ proposals: 0, reconfirmed: 1, manualReview: 0 })
   const after = await item(s.items[COOKIE]!.id)
   expect(after).toMatchObject({ status: 'open', reviewedCommit: COMMIT, findingDetails: 'Cookie is readable.', version: before.version, reviewedBy: before.reviewedBy })
   // The earlier disagreeing proposal is out of date once the scan agrees with the reviewer.
@@ -166,6 +166,7 @@ test('the scan job runs the scan, keeps its events in order, records proposals a
   expect(seenInput).toMatchObject({ depth: 'standard', scope: { kind: 'full' }, workerCount: 4, budget: { limit: 2_000_000 } })
   expect(seenInput!.rules.map((r) => r.groupId)).toEqual([SAML, COOKIE, STANDARDS])
   expect(seenInput!.profile).toMatchObject({ locked: ['saml'], facts: { saml: 'yes' } })
+  expect(seenInput!.treatAsCatI).toEqual([])
 
   const profile = await getProfile(db(), s.repositoryId)
   expect(profile.facts.web_ui).toEqual({ value: 'yes', locked: false })

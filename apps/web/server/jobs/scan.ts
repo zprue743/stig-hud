@@ -1,7 +1,7 @@
 import { FACTS, scrub, type Fact, type FactValue, type ScanEvent } from '@astra/ai'
 import { and, eq } from 'drizzle-orm'
 import type { Db } from '../db/client'
-import { checklists, scanEvents, scans } from '../db/schema'
+import { checklistItems, checklists, scanEvents, scans } from '../db/schema'
 import { getRules, getVersion } from '../repos/catalog'
 import { applyScanProfile, getProfile } from '../repos/profiles'
 import { reportModelFailure } from '../repos/providers'
@@ -56,12 +56,14 @@ export async function runScanJob(db: Db, scanId: string): Promise<void> {
     workspace = snap.workspace
     await db.update(scans).set({ commitSha: snap.commit }).where(eq(scans.id, scanId))
 
+    const raised = await db.select({ groupId: checklistItems.groupId }).from(checklistItems).where(and(eq(checklistItems.checklistId, scan.checklistId), eq(checklistItems.severityOverride, 'high')))
+
     const result = await d.runScan({
       workspace: snap.workspace, rules, pack,
       profile: { facts: Object.fromEntries(FACTS.map((f) => [f, saved.facts[f].value])) as Record<Fact, FactValue>, locked: FACTS.filter((f: Fact) => saved.facts[f].locked), notes: saved.notes },
       scope: await resolveScope(db, scan, snap.changedPaths), depth: scan.depth as 'standard' | 'deep',
       models: { profile: models.profile.model, assess: models.assess.model, verify: models.verify.model },
-      budget: { limit: scan.tokenBudget, used: 0 }, workerCount: settings.workerCount, signal: controller.signal,
+      budget: { limit: scan.tokenBudget, used: 0 }, workerCount: settings.workerCount, signal: controller.signal, treatAsCatI: raised.map((r) => r.groupId),
     }, onEvent)
     await writes
 

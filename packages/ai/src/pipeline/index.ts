@@ -32,6 +32,8 @@ export async function runScan(input: ScanInput, onEvent: (e: ScanEvent) => void)
   const decided = new Map<string, Assessment>()
   const reasons = new Map<string, UndeterminedReason>()
   const modelFailures: ModelFailure[] = []
+  const verify: ScanResult['verify'] = {}
+  const catI = new Set(input.treatAsCatI ?? [])
   const counters = () => onEvent({ kind: 'counters', counters: countersOf(planned.length, decided.values(), spent()) })
 
   // 1. Profile
@@ -85,9 +87,11 @@ export async function runScan(input: ScanInput, onEvent: (e: ScanEvent) => void)
       const setAside = answer.status !== 'undetermined'
       reasons.set(r.groupId, setAside ? 'no_evidence' : 'model')
       if (setAside) assessment = { ...undecided(r.groupId, 'no_evidence'), rationale: `${undecided(r.groupId, 'no_evidence').rationale} The scan had answered ${answer.status.replaceAll('_', ' ')}: ${answer.rationale}`.trim() }
-    } else if (input.depth === 'deep') {
+    } else if ((assessment.status === 'open' || assessment.status === 'not_a_finding') && (input.depth === 'deep' || (assessment.status === 'not_a_finding' && (r.severity === 'high' || catI.has(r.groupId))))) {
+      // A wrong Not a finding on a CAT I rule is the worst error, so it gets a second review in every scan.
       const second = await challenge(input, ruleOf.get(r.groupId)!, assessment)
       assessment = second.assessment
+      verify[r.groupId] = { ran: second.ran, agreed: second.agreed }
       if (second.failure) modelFailures.push(second.failure)
     }
     decided.set(r.groupId, assessment)
@@ -103,6 +107,6 @@ export async function runScan(input: ScanInput, onEvent: (e: ScanEvent) => void)
   const unfinished = undetermined.some((g) => reasons.get(g) === 'budget' || reasons.get(g) === 'stopped')
   return {
     state: signal?.aborted ? 'stopped' : budget.used >= budget.limit && unfinished ? 'budget_exhausted' : 'completed',
-    profileFacts: facts, profileNotes: notes, assessments, undetermined, reasons: Object.fromEntries(reasons), modelFailures, tokens: spent(),
+    profileFacts: facts, profileNotes: notes, assessments, undetermined, reasons: Object.fromEntries(reasons), verify, modelFailures, tokens: spent(),
   }
 }

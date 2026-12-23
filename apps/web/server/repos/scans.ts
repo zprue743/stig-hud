@@ -2,6 +2,7 @@ import {
   loadPack, planRules, runScan as realRunScan,
   type Model, type ModelRoleName, type Pack, type ScanEvent, type ScanInput, type ScanResult, type ScanScope, type Workspace,
 } from '@astra/ai'
+import { isCatI, MANUAL_REVIEW_TEXT, needsCloserLook, offerFor } from '@astra/core'
 import { and, desc, eq, inArray, isNotNull, ne, sql } from 'drizzle-orm'
 import type { Db } from '../db/client'
 import { checklistItems, checklists, evidence, itemEvents, proposals, repositories, scanEvents, scans } from '../db/schema'
@@ -49,7 +50,9 @@ async function defaultModels(db: Db, depth: 'standard' | 'deep'): Promise<Record
   const assess = await resolveRole(db, 'assess')
   // The profile role falls back to the assess model, so one choice is enough to start scanning.
   const profile = await resolveRole(db, 'profile').catch((e) => { if (e instanceof RoleNotConfiguredError) return assess; throw e })
-  const verify = depth === 'deep' ? await resolveRole(db, 'verify') : assess
+  // The second review is needed in every scan for CAT I results; without its own model it is done by the assess model.
+  const verify = await resolveRole(db, 'verify').catch((e) => { if (e instanceof RoleNotConfiguredError) return assess; throw e })
+  void depth
   return { profile, assess, verify }
 }
 
@@ -124,8 +127,7 @@ export async function startScan(db: Db, req: StartScanRequest, actorId: string |
   }
   const models = await d.models(db, req.depth)
   const settings = await getSettings(db)
-  const labels: Record<string, string> = { profile: models.profile.label, assess: models.assess.label }
-  if (req.depth === 'deep') labels.verify = models.verify.label
+  const labels: Record<string, string> = { profile: models.profile.label, assess: models.assess.label, verify: models.verify.label }
   const [row] = await db.insert(scans).values({
     repositoryId: req.repositoryId, checklistId: checklist.id, ref: req.ref.trim() || 'HEAD', trigger: req.trigger, scope, depth: req.depth,
     tokenBudget: req.tokenBudget ?? settings.defaultTokenBudget, models: labels, startedBy: actorId,
@@ -159,36 +161,61 @@ export async function lastCompletedCommit(db: Db, scan: ScanRow): Promise<string
 /**
  * Turns a scan's assessments into proposals for a person to review. A scan never changes an item's
  * status. A result that agrees with the current answer only notes that it still holds at this commit.
+ *
+ * Not a finding on a CAT I rule is proposed only when the safeguard's conditions hold (spec 5.4);
+ * otherwise the item is flagged for a person to decide, with the reasons and the scan's notes kept.
  */
-export async function recordResults(db: Db, scanId: string, result: ScanResult, commit: string): Promise<{ proposals: number; reconfirmed: number }> {
+export async function recordResults(db: Db, scanId: string, result: ScanResult, commit: string): Promise<{ proposals: number; reconfirmed: number; manualReview: number }> {
   const [scan] = await db.select().from(scans).where(eq(scans.id, scanId))
   if (!scan) throw new NotFoundError()
   const teamId = await teamOf(db, scan.repositoryId)
+  // Proposals are accepted against the commit the scan read.
+  if (scan.commitSha !== commit) await db.update(scans).set({ commitSha: commit }).where(eq(scans.id, scanId))
   const decided = result.assessments.filter((a) => a.status !== 'undetermined')
-  if (decided.length === 0) return { proposals: 0, reconfirmed: 0 }
+  if (decided.length === 0) return { proposals: 0, reconfirmed: 0, manualReview: 0 }
+  const [checklist] = await db.select({ versionId: checklists.benchmarkVersionId }).from(checklists).where(eq(checklists.id, scan.checklistId))
+  const severity = new Map((checklist ? await getRules(db, checklist.versionId) : []).map((r) => [r.groupId, r.severity]))
   return db.transaction(async (tx) => {
     const items = new Map((await tx.select().from(checklistItems).where(and(eq(checklistItems.checklistId, scan.checklistId), inArray(checklistItems.groupId, decided.map((a) => a.groupId))))).map((i) => [i.groupId, i]))
-    let created = 0
-    let reconfirmed = 0
+    const out = { proposals: 0, reconfirmed: 0, manualReview: 0 }
     for (const a of decided) {
       const item = items.get(a.groupId)
       if (!item) continue
+      const rule = { severity: severity.get(a.groupId) ?? 'medium' }
+      const override = { severityOverride: item.severityOverride as 'high' | 'medium' | 'low' | null }
       await tx.update(proposals).set({ state: 'superseded', updatedAt: new Date() }).where(and(eq(proposals.checklistItemId, item.id), eq(proposals.state, 'pending')))
+      const flag = async (needsDecision: boolean, decisionReason: string) => {
+        if (item.needsDecision === needsDecision && item.decisionReason === decisionReason) return
+        await tx.update(checklistItems).set({ needsDecision, decisionReason, version: item.version + 1 }).where(eq(checklistItems.id, item.id))
+        await publish(tx, { type: 'item.changed', checklistId: scan.checklistId, groupId: a.groupId, version: item.version + 1, teamId })
+      }
       if (a.status === item.status) {
         // No version bump: nothing a reviewer is looking at has changed.
         await tx.update(checklistItems).set({ reviewedCommit: commit }).where(eq(checklistItems.id, item.id))
         await tx.insert(itemEvents).values({ checklistItemId: item.id, actor: 'scan', kind: 'reconfirmed', payload: { scanId, commit, confidence: a.confidence } })
-        reconfirmed++
+        out.reconfirmed++
       } else {
-        const [p] = await tx.insert(proposals).values({ scanId, checklistItemId: item.id, status: a.status, confidence: a.confidence, rationale: a.rationale, draftFindingDetails: a.findingDetails }).returning({ id: proposals.id })
-        if (a.citations.length) {
-          await tx.insert(evidence).values(a.citations.map((c) => ({ proposalId: p!.id, kind: 'code', path: c.path, startLine: c.startLine, endLine: c.endLine, commitSha: commit, quote: c.quote, verified: true })))
+        const offer = offerFor(a, rule, override, result.verify[a.groupId] ?? { ran: false, agreed: false })
+        if (offer.kind === 'manual_review') {
+          const why = offer.reasons.map((r) => MANUAL_REVIEW_TEXT[r])
+          await flag(true, `A scan answered Not a finding for this CAT I rule but did not propose it, because ${why.length > 1 ? `${why.slice(0, -1).join(', ')} and ${why.at(-1)}` : why[0]}. A wrong Not a finding on a CAT I rule hides a serious problem, so a person needs to decide.`)
+          await tx.insert(itemEvents).values({ checklistItemId: item.id, actor: 'scan', kind: 'scan_needs_decision', payload: { scanId, commit, status: a.status, confidence: a.confidence, reasons: offer.reasons, rationale: a.rationale, findingDetails: a.findingDetails, citations: a.citations } })
+          out.manualReview++
+        } else {
+          const flags: Record<string, boolean> = {}
+          if (a.status === 'not_a_finding' && isCatI(rule, override)) flags.catI = true
+          if (needsCloserLook(a)) flags.needsCloserLook = true
+          const [p] = await tx.insert(proposals).values({ scanId, checklistItemId: item.id, status: a.status, confidence: a.confidence, rationale: a.rationale, draftFindingDetails: a.findingDetails, flags }).returning({ id: proposals.id })
+          if (a.citations.length) {
+            await tx.insert(evidence).values(a.citations.map((c) => ({ proposalId: p!.id, kind: 'code', path: c.path, startLine: c.startLine, endLine: c.endLine, commitSha: commit, quote: c.quote, verified: true })))
+          }
+          await flag(false, '')
+          out.proposals++
         }
-        created++
       }
       await publish(tx, { type: 'proposal.changed', checklistId: scan.checklistId, groupId: a.groupId, teamId })
     }
-    return { proposals: created, reconfirmed }
+    return out
   })
 }
 

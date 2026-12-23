@@ -26,6 +26,8 @@ export interface ScanInput {
   budget: Budget
   workerCount: number
   signal?: AbortSignal
+  /** Group IDs of rules a team has raised to CAT I. Rules that are CAT I in the benchmark need not be listed. */
+  treatAsCatI?: string[]
   /** Steps one worker may take. */
   maxSteps?: number
   /** The wait before a provider retry. Replaced in tests. */
@@ -56,6 +58,8 @@ export interface ScanResult {
   /** Group IDs of the rules that could not be decided. */
   undetermined: string[]
   reasons: Record<string, UndeterminedReason>
+  /** The second review of each result that had one: whether it ran, and whether it agreed with the first. */
+  verify: Record<string, { ran: boolean; agreed: boolean }>
   /** Provider failures, for marking a model as unusable. */
   modelFailures: ModelFailure[]
   tokens: number
