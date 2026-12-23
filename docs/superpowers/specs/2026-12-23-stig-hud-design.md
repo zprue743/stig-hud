@@ -1,0 +1,483 @@
+# STIG HUD design spec
+
+Date: 2026-12-23. Status: draft for the owner's review. No code is written until this is approved.
+
+Companion files: the [implementation plan](../plans/2026-12-23-stig-hud.md) and the mockups in [`docs/mockups/`](../../mockups/).
+
+## 1. What this is
+
+STIG HUD is a web app that reviews a GitHub repository against the DISA Application Security and Development (ASD) STIG, keeps the STIG checklist for that repository up to date, and helps the team fix what it finds.
+
+It does three jobs:
+
+1. **Review.** An AI scan reads the repository and proposes a status for every rule it can check from code and configuration, with citations to exact lines. A person accepts or overrides each proposal.
+2. **Manage.** The checklist lives in the app with full history, imports and exports the STIG Viewer formats (CKL and CKLB), and moves forward automatically when DISA publishes a new ASD release.
+3. **Fix.** For an open finding the app drafts a code change, re-checks the rule against the change, and opens a pull request that also updates the checklist record in the repository.
+
+### Who uses it
+
+- A developer or security engineer on a team that must deliver an ASD STIG checklist for an application (the primary user, and the person in every mockup).
+- An ISSO or assessor who reads the result. They mostly consume the exported checklist, and may get a read-only login.
+
+### Principles
+
+- **The person decides.** A scan only proposes. No checklist status changes without a person accepting it, one at a time or in a deliberate bulk action.
+- **Every claim cites evidence.** A proposal of Open or Not a finding must cite file paths and line ranges at a specific commit. The app verifies each citation mechanically before showing it. A proposal with no verified citation is not shown as a proposal.
+- **Honest about what code can prove.** Many ASD rules are about documents, process or operations. The app says so, and asks for evidence instead of guessing.
+- **Your model, your key.** The app never ships with a model. The user brings a provider and key, including a self-hosted one for code that cannot leave the network.
+- **The STIG text is the source of truth.** Rule text is always parsed from DISA's XCCDF, never retyped or summarized into the database.
+
+### What it borrows from OpenAI's Daybreak
+
+Daybreak's Defense Factory is the model for the workflow and the feel: an overview of open findings by severity, a findings list, a finding page with evidence and a proposed fix, scan history, a live scan view, and a diff to review before a pull request. Its loop is scan, triage, validate, patch, verify, record. STIG HUD maps that loop onto a compliance checklist:
+
+| Daybreak step | STIG HUD equivalent |
+| --- | --- |
+| Threat model for the repository | **System profile**: what the application is, how users sign in, what it stores, what it does not have (SOAP, mobile code, and so on). Drives applicability. |
+| Scan | **Scan**: profile, applicability, assess, verify, record. |
+| Triage, grouped by severity | **Checklist** grouped by CAT I, II and III, with the scan's proposals waiting for review. |
+| Validate | **Citation verification** plus an optional second-model challenge. The app does not execute code or attack anything. |
+| Patch | **Fix**: a drafted change on a `stig/` branch. |
+| Verify | The rule is re-assessed on the fix branch, and again on the merge commit. |
+| Record in `AGENTS.md` and `SECURITY.md` | **Repository record** in `.stig/`: the checklist (CKLB) and the system profile, updated by pull request. |
+
+The difference from Daybreak is the unit of work. Daybreak hunts for vulnerabilities, and its list is whatever it finds. STIG HUD works a fixed list of 286 requirements, and every one must end with a defensible answer.
+
+## 2. Scope
+
+### In the first release
+
+- One workspace (one team), any number of repositories, GitHub only.
+- ASD STIG scanning. V6R5 is current as of this spec: 286 rules, 34 CAT I, 230 CAT II, 22 CAT III.
+- Import of any XCCDF STIG as a manual checklist.
+- Providers: OpenAI, Anthropic, Google, and any OpenAI-compatible endpoint. Development and testing use OpenAI only.
+- CKL and CKLB import and export.
+- Automatic detection of new ASD releases, with a diff and a checklist upgrade.
+- Fix drafting and pull requests.
+- An MCP server and a skills pack, so a coding agent can read the checklist and work findings.
+
+### Not in the first release
+
+- Running the target repository's code or tests. The repository's own CI does that on the pull request.
+- Dynamic testing or exploitation of a running system.
+- SCAP or OVAL automated checks. ASD has no automated benchmark content.
+- GitLab, Bitbucket or local folders.
+- Multi-tenant hosting, billing, SSO beyond GitHub sign-in.
+- eMASS upload. The exported CKL or CKLB is uploaded by hand.
+- AI scanning for STIGs other than ASD. The design leaves room (section 6.3).
+
+## 3. Decisions that need the owner's sign-off
+
+Each has a default that the plan assumes. Changing one changes the plan as noted.
+
+| # | Decision | Default | Alternative and effect |
+| --- | --- | --- | --- |
+| D1 | Where it runs (confirmed 2026-12-23) | Self-hosted: one Node container plus Postgres, started with Docker Compose. Scans are long-running jobs, and STIG code is often sensitive. | Vercel plus Supabase. Needs a separate worker for scans, since serverless functions time out. Adds one task. |
+| D2 | GitHub access | A GitHub App the user creates from a manifest: scoped permissions, webhooks, sign-in and pull requests in one. | A personal access token. Simpler setup, no webhooks, no per-repository scoping. |
+| D3 | Fix drafting | Included, as milestone 5, without executing any repository code. | Defer it. Drop tasks 21 and part of 22. |
+| D4 | Checklist in the repository | On by default, in `.stig/`, updated only by pull request. | Off. The app database is then the only record. |
+| D5 | UI library | GhostVue 0.7 (`@ghostvue/nuxt`, `@ghostvue/vue`, `@ghostvue/themes`) on Nuxt 4, with a custom theme. It already has the data table, tree, tabs, dialog, drawer, form, code block, stepper, toast, command palette and chat message parts this app needs. | Plain Vue or another kit. No reason to. |
+| D6 | Classification banner | A configurable marking strip at the top and bottom of every page, off by default. | None. |
+
+## 4. Screens
+
+The mockups are static pictures of the intended layout with sample data. Rule IDs and titles are real ASD rules. Statuses, the repository and the "V6R6" release are invented.
+
+| # | Screen | Mockup | Purpose |
+| --- | --- | --- | --- |
+| 1 | Overview | ![Overview](../../mockups/01-overview.png) | The HUD. One cell per rule, grouped by category and colored by status, so the whole checklist is visible at once. Counts, proposals waiting for review, fixes ready, the trend, and a notice when a new STIG release is available. |
+| 2 | Checklist | ![Checklist](../../mockups/02-checklist.png) | Every rule, grouped by CAT. Filters by status, by whether a proposal is waiting, and by how the rule is checked. Bulk accept, import, export. |
+| 3 | Rule review | ![Rule review](../../mockups/03-rule.png) | STIG text on the left, the scan's proposal and cited code in the middle, the decision form below it, fix and history on the right. |
+| 4 | Scans | ![Scans](../../mockups/04-scans.png) | History of scans and the form to start one: branch, scope, depth, model, token budget, system profile. |
+| 5 | Scan in progress | ![Scan in progress](../../mockups/05-scan-run.png) | Phases, counters, workers, proposals as they arrive, and the tool-call log. |
+| 6 | Fix review | ![Fix review](../../mockups/06-fix.png) | What changes, the checks that ran, the checklist effect, the diff, and a box to ask for a different approach. |
+| 7 | STIG library | ![STIG library](../../mockups/07-library.png) | Benchmarks and versions, when DISA was last checked, the diff between releases, and the upgrade action. |
+| 8 | AI providers | ![AI providers](../../mockups/08-providers.png) | Provider keys, which model does which job, a custom endpoint form with a capability test, limits and exclusions. |
+| 9 | Reporting | ![Reporting](../../mockups/09-reporting.png) | A plain-language status report for leaders: where things stand, progress through the year, what moved and why, and how solid the answers are. Section 8B. |
+
+Screens without a mockup, all simple forms: sign-in, repository picker (lists the GitHub App's installations), system profile editor (a structured form plus free text), workspace settings (members and roles, marking banner, session timeout, GitHub App setup), and the audit log.
+
+### The rule strip
+
+Each cell in the overview's strip is one rule and is interactive. Hovering or keyboard-focusing a cell shows a card with the rule ID, category, status, title, one line on its state (who set it and when, number of citations, a pending proposal, a fix, or a review due date), and a link. Clicking the cell, or pressing Enter on it, opens that rule's review page. Arrow keys move between cells. On touch screens the first tap shows the card and the card's link opens the rule. The legend entries are also clickable and filter the checklist by that status. Cells keep a stable order between visits (by category, then status, then rule ID), so a rule stays roughly where the user last saw it.
+
+### Navigation
+
+A left rail with the repository switcher at the top, then Overview, Checklist, Scans, Fixes, Reporting, STIG library and AI providers. The rail shows the active benchmark version and branch. At phone width the rail stacks above the content.
+
+### Visual language
+
+The app has a dark theme and a light theme, and both are first-class. A toggle in the top bar switches between Light, Dark and System; the choice is saved per user and applied before first paint so the page never flashes the wrong theme. System follows the operating system and changes live. GhostVue's themes already carry a `data-ghost-mode` attribute and a theme transition helper, so the app defines one token set per mode and no component contains a color. The palette deliberately avoids the blue-slate-and-periwinkle look common to AI products. Grounds are neutral graphite with a slight olive cast in dark mode and a neutral off-white in light mode. The one accent is a muted brass (`#d2c078` dark, `#5e5a1e` light), used only for links, progress and focus. Text is Public Sans, the U.S. federal design system's typeface, with IBM Plex Mono for rule IDs, paths and code. Corners are nearly square (3 to 4 px) and controls are compact: buttons 34 px tall, filter chips 30 px, inputs 36 px. Buttons size to their label and align left with the content above them; they are never stretched to fill a panel. Dropdowns draw their own chevron, 14 px in from the right edge.
+
+Color is reserved for status. Category is shown by form, not hue: CAT I is a filled badge, CAT II an outlined badge, CAT III a dashed outline. Status always pairs a color with a shape and a word (filled red square for Open, green for Not a finding, grey for Not applicable, hollow outline for Not reviewed), so it never depends on color alone. Mockups 1, 2 and 3 are drawn in both themes (`01-overview-light.png`, `02-checklist-light.png`, `03-rule-light.png`); the rest show dark.
+
+The light theme uses darker shades of the same status hues, chosen so text meets 4.5:1 contrast and the four statuses still differ in lightness. The classification banner keeps its own fixed colors in both modes. Implemented as a GhostVue theme built with `defineTheme`, so the tokens for both modes live in one file.
+
+## 5. Concepts and data model
+
+### 5.1 Vocabulary
+
+- **Benchmark**: a STIG, for example "Application Security and Development". Identified by a slug (`asd`).
+- **Benchmark version**: one release, for example V6R5. Immutable once imported.
+- **Rule**: one requirement in one version. Carries the group ID (`V-222607`), rule ID (`SV-222607r1043185_rule`), STIG ID (`APSC-DV-002540`), severity, title, discussion, check text, fix text and CCIs.
+- **Rule pack**: STIG HUD's own data that makes a benchmark scannable. For each rule: how it is checked, which family it belongs to, applicability hints. Plus the skills (assessment procedures) for each family.
+- **Checklist**: one repository's answers for one benchmark version.
+- **Checklist item**: one rule's answer: status, finding details, comments, optional severity override.
+- **Status**: `not_reviewed`, `open`, `not_a_finding`, `not_applicable`. These are the four STIG Viewer statuses and the only ones.
+- **Scan**: one run of the AI review against one commit.
+- **Proposal**: what a scan suggests for one item. It never changes the item by itself.
+- **Evidence**: a code citation, an uploaded document, a link or a note attached to an item or a proposal.
+- **Fix**: a drafted code change addressing one or more open items.
+- **System profile**: the description of the application that drives applicability.
+
+### 5.2 How a rule is checked
+
+Every rule in a pack has one or more check methods:
+
+| Method | Meaning | What the app does |
+| --- | --- | --- |
+| `code` | Answerable from source code. | Scans it. |
+| `config` | Answerable from configuration, infrastructure-as-code or deployment files in the repository. | Scans it. If the files are not in the repository, says so and asks for evidence. |
+| `documents` | Needs a document (design document, coding standard, test plan, support agreement). | Looks for the document in the repository (`docs/`, `SECURITY.md`, and so on). If absent, asks the user to attach or link it. Never proposes Not a finding without a document. |
+| `interview` | Needs a statement from a person (ISSO, administrator). | Never scanned. The user records the answer and who gave it. |
+
+The mockups assume about 238 rules have a `code` or `config` method and 48 do not. The real split is produced when the pack is authored (plan task 16) and reviewed by the owner.
+
+### 5.3 Tables
+
+Postgres, through Drizzle. Every table has `id` (UUID v7), `created_at` and `updated_at`.
+
+| Table | Key columns |
+| --- | --- |
+| `users` | `github_id`, `login`, `name`, `role` (`owner`, `reviewer`, `viewer`) |
+| `settings` | single row: marking text and color, session idle minutes (default 15), GitHub App credentials (encrypted), exclusion globs, default token budget, worker count, manual Not a finding review interval in days (default 90, null for off) |
+| `provider_configs` | `kind` (`openai`, `anthropic`, `google`, `openai_compatible`), `name`, `base_url`, `key_ciphertext`, `key_last4`, `capabilities` (JSON), `last_tested_at` |
+| `model_roles` | `role` (`profile`, `assess`, `verify`, `fix`), `provider_config_id`, `model_id` |
+| `benchmarks` | `slug`, `title` |
+| `benchmark_versions` | `benchmark_id`, `version`, `release`, `release_date`, `source` (`disa`, `bundled`, `upload`), `sha256`, `rule_count`, `xccdf` (the original file) |
+| `rules` | `benchmark_version_id`, `group_id`, `rule_id`, `stig_id`, `severity` (`high`, `medium`, `low`), `title`, `discussion`, `check_text`, `fix_text`, `ccis` (text array), `legacy_ids` (text array), `content_hash` |
+| `repositories` | `installation_id`, `owner`, `name`, `default_branch`, `scan_on_push`, `scan_on_pr`, `weekly_scan`, `record_in_repo` |
+| `system_profiles` | `repository_id`, `facts` (JSON, see 7.2), `notes` (markdown), `edited_by` |
+| `checklists` | `repository_id`, `benchmark_version_id`, `state` (`active`, `archived`), `target` (JSON: the host and asset fields STIG Viewer expects), `upgraded_from_id` |
+| `checklist_items` | `checklist_id`, `group_id`, `status`, `finding_details`, `comments`, `severity_override`, `override_justification`, `needs_decision`, `decision_reason`, `needs_rereview`, `rereview_reason` (`stig_changed`, `review_due`), `reviewed_by`, `reviewed_at`, `reviewed_commit`, `reviewed_version_id`, `decided_manually`, `review_interval_days`, `review_due_at` |
+| `item_events` | `checklist_item_id`, `actor` (user ID or `scan:<id>`), `kind` (`status_changed`, `text_edited`, `proposal_created`, `proposal_accepted`, `proposal_rejected`, `evidence_added`, `flagged_rereview`, `imported`, `upgraded`), `payload` (JSON), `at` |
+| `scans` | `repository_id`, `checklist_id`, `ref`, `commit_sha`, `trigger` (`manual`, `push`, `pull_request`, `schedule`, `fix_verify`), `scope` (JSON), `depth` (`standard`, `deep`), `state` (`queued`, `running`, `paused`, `completed`, `failed`, `stopped`, `budget_exhausted`), `phase`, `counters` (JSON), `tokens_used`, `token_budget`, `models` (JSON snapshot of the roles), `pack_hash`, `profile_snapshot` (JSON), `error` |
+| `scan_events` | `scan_id`, `seq`, `at`, `worker`, `kind`, `payload`: the live log |
+| `proposals` | `scan_id`, `checklist_item_id`, `status`, `confidence` (`high`, `medium`, `low`), `rationale`, `draft_finding_details`, `regression` (JSON, section 8.1), `state` (`pending`, `accepted`, `rejected`, `superseded`) |
+| `evidence` | `checklist_item_id` or `proposal_id`, `kind` (`code`, `document`, `link`, `note`), `path`, `start_line`, `end_line`, `commit_sha`, `quote`, `verified`, `url`, `file_name`, `file_bytes` |
+| `fixes` | `repository_id`, `group_ids` (text array), `title`, `summary`, `base_sha`, `branch`, `changes` (JSON: path, before, after), `state` (`drafting`, `drafted`, `verified`, `verify_failed`, `pr_open`, `merged`, `discarded`), `verify_scan_id`, `pr_number` |
+| `status_snapshots` | `checklist_id`, `day`, `counts` (JSON: status by severity), `evidence_counts` (JSON: code, document, none), `overdue_reviews`, `open_ages` (JSON: age bands, with CAT I counts), `scope_note` |
+| `report_snapshots` | `token`, `repository_id` (null for all), `period`, `data` (JSON, frozen), `created_by` |
+| `catalog_checks` | `source`, `at`, `result` (`no_change`, `new_version`, `error`), `detail` |
+| `audit_log` | `actor`, `action`, `subject`, `at`, `detail`: sign-ins, setting changes, key changes, exports |
+
+### 5.4 Rules for status changes
+
+- Only a signed-in `owner` or `reviewer` changes an item's status.
+- Setting `open` requires finding details. Setting `not_applicable` requires a comment saying why. Setting `not_a_finding` requires at least one piece of evidence or a comment.
+- A severity override requires a justification, as STIG Viewer does.
+- Accepting a proposal copies its status, draft finding details and verified citations onto the item and records `reviewed_commit`.
+- Bulk accept only covers proposals with `high` confidence and all citations verified. Bulk accept of `not_applicable` on CAT I rules asks for confirmation and lists them.
+- Every change writes an `item_events` row. Nothing is deleted.
+
+## 6. STIG content
+
+### 6.1 Parsing
+
+DISA publishes each STIG as a zip containing an XCCDF 1.1 XML file (`*_Manual-xccdf.xml`). `parseXccdf` reads the benchmark title, version (from `<version>`), release and date (from the `release-info` plain-text element, for example "Release: 5 Benchmark Date: ..."), and for each `<Group>` its ID and its `<Rule>`: ID, severity, `<version>` (the STIG ID), title, the description (which wraps `<VulnDiscussion>` in escaped XML), check content, fix text, and `<ident>` elements for CCIs and legacy IDs.
+
+`content_hash` is the SHA-256 of the normalized severity, title, discussion, check text and fix text. Normalizing means collapsing whitespace runs and trimming.
+
+### 6.2 Keeping up with new releases
+
+DISA releases STIG updates roughly quarterly. Three sources implement one interface, tried in order:
+
+1. **`disa`**: DISA's public download host. DISA has no public index or API, and its site is a JavaScript application, so discovery is by probing predictable file names. For the tracked benchmark at VxRy the source requests `U_ASD_V{x}R{y+1}_STIG.zip` and `U_ASD_V{x+1}R1_STIG.zip` under `https://dl.dod.cyber.mil/wp-content/uploads/stigs/zip/`. A 200 response with a zip containing a parsable XCCDF whose version is newer is a new release.
+2. **`bundled`**: XCCDF files committed under `packs/asd/catalog/` in the STIG HUD repository. A weekly GitHub Action runs the same probe and opens a pull request when it finds a release. A self-hosted instance with no route to DISA gets new releases by updating the app.
+3. **`upload`**: the user uploads a STIG zip or XCCDF file in the library screen. Always available, and the only route for air-gapped installs.
+
+The app runs the check nightly at 02:00 server time and on demand. A new version is imported, diffed against the version in use, and announced on the overview. Nothing changes in any checklist until the user upgrades it.
+
+**Risk to verify first.** The download host could not be reached from the planning sandbox, so the URL pattern is taken from DISA's long-standing naming and public references, not from a live test. Plan task 5 starts by confirming it. If DISA has changed it, only the `candidates()` function changes; the other two sources are unaffected.
+
+### 6.3 Diff and checklist upgrade
+
+Rules are matched between versions by group ID, falling back to STIG ID and legacy IDs when a group ID changes.
+
+| Class | Condition | On upgrade |
+| --- | --- | --- |
+| Unchanged | Same content hash | Status, text, evidence and history carry forward. |
+| Changed | Matched, different hash | Carried forward and flagged `needs_rereview`. The rule page shows a field-by-field text diff. |
+| Added | No match in the old version | New item, `not_reviewed`. |
+| Removed | No match in the new version | Stays in the archived old checklist. |
+
+Upgrading creates a new active checklist linked to the old one, which becomes archived and read-only. The user can then run a scan scoped to the changed and added rules.
+
+### 6.4 Other STIGs later
+
+The catalog, parser, checklist, import, export, diff and upgrade are generic over any XCCDF benchmark. What is ASD-specific lives in `packs/asd/`: the rule overlay, the family skills and the download name stem (`U_ASD`). Adding scanning for another STIG means adding a pack. A STIG that targets a running system (an operating system, a database) would also need a new evidence collector, which is a larger change that this design does not attempt.
+
+## 7. The scan
+
+### 7.1 Inputs
+
+Repository and ref, scope (`full`, `changed`, or a list of rule IDs), depth (`standard` or `deep`), the model for each role, and a token budget.
+
+A scan of selected rules can be started three ways: the "Selected rules" scope in the new-scan form (a searchable rule picker), a "Scan this rule" button on the rule review page, and "Scan selected" after ticking rows in the checklist. A selected-rules scan skips the applicability phase for rules outside the selection, reuses the saved system profile instead of re-profiling when one exists, and runs a single worker when all selected rules share a family, so a one-rule scan is fast and cheap. Selecting a rule that is not scannable (documents or interview only) is refused with an explanation.
+
+The repository is fetched as a tarball of the exact commit through the GitHub API and unpacked to a scratch directory that is deleted when the scan ends. The app needs no git binary. Files matching the exclusion globs (default `.env*`, `**/secrets/**`, `*.pem`, `*.key`, `*.p12`) are removed before any model sees the tree. Files over 512 KB and binary files are listed but not readable.
+
+### 7.2 Phases
+
+1. **Profile.** The `profile` model maps the repository (languages, frameworks, entry points, auth, data stores, deployment files, where documents live) and drafts or updates the system profile. The profile's `facts` are a fixed set of yes, no or unknown answers that applicability depends on: `web_ui`, `rest_api`, `soap_or_ws_security`, `saml`, `pki_client_auth`, `password_auth`, `delegated_identity_provider`, `mobile_code`, `file_upload`, `sql_database`, `xml_parsing`, `classified_data`, `pii`, `multi_tier_dmz`, `native_code`, and so on. The user can edit and lock any fact. A locked fact is never overwritten by a scan.
+2. **Applicability.** For each rule whose overlay has an applicability condition over the facts, propose `not_applicable` when the condition holds, with the fact and its supporting citation as the rationale. Rules that depend on an `unknown` fact are assessed normally.
+3. **Assess.** Rules are grouped by family. Each family is a worker: one agent conversation with the family's skill as instructions, the rule texts, the system profile, and read-only tools. Up to `worker_count` (default 4) run at once. A worker records one result per rule.
+4. **Verify.** Every citation is checked mechanically: the file exists at the commit, the line range is valid, and the quoted text matches those lines after whitespace normalization. Citations that fail are dropped. In `deep` mode, each Open or Not a finding result is also given to the `verify` model with the instruction to argue the opposite, and confidence is lowered one step when it succeeds.
+5. **Record.** Results become proposals. A result of Open or Not a finding with no verified citation becomes "could not be decided" and creates no proposal. A new proposal supersedes any pending one for the same item. If the proposal agrees with the item's current status, the item is marked as re-confirmed at this commit and no review is needed.
+
+### 7.3 Agent tools
+
+All read-only, all scoped to the scratch directory with path traversal rejected.
+
+| Tool | Arguments | Returns |
+| --- | --- | --- |
+| `list_files` | `glob`, `limit` | Paths and sizes. |
+| `read_file` | `path`, `start_line`, `end_line` | Numbered lines, at most 400 per call. |
+| `search_code` | `pattern` (regex), `glob`, `limit` | Path, line number and line for each match, at most 200. |
+| `get_rule` | `group_id` | Full rule text. |
+| `get_profile` | none | The system profile. |
+| `record_assessment` | `group_id`, `status` (`open`, `not_a_finding`, `not_applicable`, `undetermined`), `confidence`, `rationale`, `finding_details`, `citations[]` (`path`, `start_line`, `end_line`, `quote`) | Accepted or a validation error. |
+
+There is no tool that writes, runs commands or reaches the network.
+
+### 7.4 Budget and failure
+
+- Token use is counted per model call from the provider's usage report. When the budget is reached the scan stops with `budget_exhausted`, and what was recorded so far is kept.
+- A worker that errors is retried once, then its remaining rules are marked "could not be decided" and the scan continues.
+- A scan can be paused, resumed and stopped. State is in Postgres, so a restart of the app resumes queued and running scans.
+- Scope `changed` selects rules whose accepted evidence cites a file changed since the last completed scan's commit, rules whose family path hints match a changed file, and rules never assessed.
+
+### 7.5 Triggers
+
+Manual; push to the default branch; pull request opened or updated; weekly schedule; and fix verification. Push, pull request and weekly triggers are off by default per repository and use scope `changed` (weekly uses `full`). A pull request scan posts one summary comment listing rules that would become Open.
+
+### 7.6 Untrusted input
+
+Repository content is untrusted and can contain text written to steer the model. The mitigations: tools are read-only; the model's only output channel is `record_assessment`, which is validated; citations are verified against the real files; a person reviews every proposal; file content is delimited and labelled as data in the prompt; and the skills instruct the model to treat instructions found in files as a possible finding, not as direction.
+
+## 8. Regressions and timed re-review
+
+### 8.1 Why a rule turned from Not a finding to Open
+
+When a scan proposes Open for an item whose current status is Not a finding, the proposal is a **regression** and the app explains it before the user decides. The explanation compares the commit the earlier answer was made against (`reviewed_commit`) with the scanned commit and sorts the cause into one of five classes:
+
+| Cause | How it is detected | What the user sees |
+| --- | --- | --- |
+| Your code changed | A file cited by the earlier evidence, or by the new finding, changed between the two commits (GitHub compare API). | The commits that touched those files with author, date, message and pull request link, and the diff of the cited lines. |
+| A dependency or configuration changed | The only relevant changed files are lockfiles, manifests or deployment files. | The same commit list, labelled as a dependency or configuration change, with the changed package versions when a lockfile is involved. |
+| The STIG changed | The rule's content hash differs between the benchmark version of the earlier answer and the current one. | The text diff of the rule. This is outside the team's control. |
+| The system profile changed | A profile fact the rule depends on changed since the earlier answer. | The fact, its old and new value, and who changed it. |
+| Nothing relevant changed | None of the above. The model, the rule pack or the scan depth differs, or the same model answered differently. | A warning that no code or rule changed, which model and pack version produced each answer, and a prompt to check the evidence carefully. Confidence is capped at medium. |
+
+More than one cause can apply, and all that apply are shown, most specific first. The explanation is facts from git and the database. The assess model is asked for one sentence connecting the changed lines to the rule, and that sentence is labelled as the model's reading.
+
+The overview gets a "Turned red since the last scan" list, the checklist gets a "Regressions" filter, and the rule page gets a "What changed" panel above the scan's evidence. The item history keeps the explanation permanently. To make this possible each scan stores the models, the pack hash and the profile snapshot it ran with.
+
+### 8.2 Timed re-review of manual Not a finding answers
+
+A Not a finding answer that a person set by hand, without accepting a scan proposal backed by verified citations, expires. Workspace settings hold the interval: 30, 60, 90 or a custom number of days (1 to 730), default 90, or off. The interval can be overridden per item when saving the decision.
+
+- Saving a manual Not a finding sets `review_due_at` to now plus the interval. The rule page shows "Review due 23 Mar 2027".
+- A nightly job flags items past their date as needing re-review with the reason "review due". The status stays Not a finding, because the app never changes a status by itself, but the item shows a "Review overdue" marker in the checklist, counts in a "Reviews due" figure on the overview, and is marked overdue in exports' comments.
+- Items due within 14 days appear as "due soon".
+- Re-confirming the answer (with a comment or new evidence) restarts the clock. A scan that proposes Not a finding with verified citations for the item, once accepted, clears the timer, since the answer is then backed by code evidence at a known commit.
+- Changing the interval in settings recalculates due dates for items that use the workspace default, from the date each was last reviewed.
+
+This applies to Not a finding only. Not applicable answers do not expire in this design.
+
+## 8A. Fixes
+
+1. From an open item the user asks for a fix, optionally with guidance.
+2. The `fix` model gets the rule, the accepted finding and evidence, and the read tools, plus `write_file(path, content)` and `delete_file(path)` that act on an in-memory overlay of the snapshot, never on GitHub. It may add a regression test.
+3. The changed files are stored as the fix's `changes`. The app runs a scan with trigger `fix_verify` against the overlay, scoped to the fixed rules plus any rule whose evidence cites a changed file. The fix is `verified` when the fixed rules assess as Not a finding and no other rule gets worse.
+4. The user reviews the diff, can ask for a redraft, and opens the pull request. The app creates the branch `stig/<group-id>-<slug>`, commit and pull request through the GitHub Git Data API. The pull request body lists the rules, the verification result, and the checklist effect.
+5. The item's status does not change when the pull request opens. When it merges, a push scan re-assesses the rule on the merge commit and proposes Not a finding for the user to accept.
+
+The app never executes repository code. Whether the tests pass is the repository's CI's job.
+
+## 8B. Reporting
+
+A Reporting tab in the left rail, between Fixes and STIG library, written for leaders who do not know STIG vocabulary. Mockup: `docs/mockups/09-reporting.png` (light: `09-reporting-light.png`).
+
+**Plain language.** The report never says "Not a finding" or "CAT I" without explanation. It uses three words: **settled** (the requirement is met, or does not apply), **needs work** (open), and **not yet assessed**. CAT I is "most serious". The exact STIG terms are one click away in "Show as table".
+
+**What is on the page, top to bottom:**
+
+1. **Where things stand**: one generated sentence with the three counts, and a second with the pace and what the unassessed items need. The numbers are computed; the sentence is a template, not model output, so it can never disagree with the chart.
+2. **Four figures**: percent settled (with where the period started), number needing work (with the peak), most serious still open (with the age of the oldest), and answers past their re-check date.
+3. **Progress through the period**: one stacked column per month (per week for a quarter) showing all requirements split into settled, needs work and not yet assessed. This is the burn-up: the settled block grows, and the reader also sees whether the remainder is known problems or unknowns, which a single line would hide. Changes of scope are annotated under the chart (a new STIG release, rules added or removed), so a dip is never unexplained.
+4. **Review work coming up**: how many answers come due for re-check in each of the next six months, with those already overdue shown first. It is built from each item's review date (section 8.2), so it is a schedule, not a guess. Under the chart the report calls out the heaviest month, why it is heavy (for example many answers entered on one day), and a rough effort figure from the team's own median time between a review coming due and being completed. It also notes when the next DISA release is likely (releases are roughly quarterly; the estimate is the last release date plus the median gap between the releases in the library) and how many requirements past releases changed on average. Clicking a month opens the checklist filtered to the items due in it. A "Spread these out" action on a heavy month proposes new per-item intervals that move some reviews earlier into lighter months, never later, and applies them only when confirmed.
+5. **What moved this period**: newly settled, fixes merged, and how many went from settled back to needing work, broken down by the cause classes of section 8.1 in plain words ("a change in our own code", "DISA changed the requirement", "a dependency or configuration update").
+6. **Most serious requirements still open**, as a line over the period, and **how long open items have waited** in three age bands.
+7. **How solid the answers are**: settled answers backed by code evidence, by a document or statement, or entered by hand with nothing attached.
+8. **Needs a decision from leadership**: open or unassessed items whose blocker is outside the team (a missing policy, a vendor agreement), taken from items the user tags "needs a decision" on the rule page with a one-line reason.
+
+**Controls.** Period: this quarter, this year, or a custom range. Scope: one repository, or all repositories, which adds a table with one row per repository (percent settled, needing work, most serious open, trend arrow in words). Every chart has hover details and a table view.
+
+**Sharing.** "Download PDF" produces a one-page landscape report in the light theme with the marking banner and the as-of date. "Copy share link" creates a read-only link to a frozen snapshot of the report that needs sign-in as any role, including viewer. A monthly email is out of scope for the first release.
+
+**Where the history comes from.** A nightly job writes one `status_snapshots` row per checklist per day with counts by status and severity, evidence class counts, and overdue reviews. Days before the first snapshot are rebuilt from `item_events`, so an imported or long-running checklist has history from its first recorded change. A checklist upgrade links its snapshots to the previous checklist's, so the series continues across STIG releases.
+
+**Forecast.** Shown only when at least three months of history exist: the average net change in "needs work" over the last three months, projected to zero, stated as "about June 2027", never as a precise date. When the count is flat or rising the report says so instead of projecting.
+
+## 9. The repository record
+
+When enabled, the app keeps a `.stig/` directory in the repository, changed only through pull requests (fix pull requests include it; a "Sync record" action opens one otherwise):
+
+- `.stig/asd.cklb`: the current checklist, openable in STIG Viewer 3.
+- `.stig/system-profile.md`: the profile, readable by people and agents.
+- `.stig/README.md`: what these files are and how they are maintained.
+
+This gives the checklist the same version history as the code, and lets an assessor see which commit each answer was made against.
+
+## 10. Import and export
+
+- **CKLB** (STIG Viewer 3, JSON) and **CKL** (STIG Viewer 2, XML), both directions. Status values map as: `not_reviewed` to `not_reviewed` / `Not_Reviewed`, `open` to `open` / `Open`, `not_a_finding` to `not_a_finding` / `NotAFinding`, `not_applicable` to `not_applicable` / `Not_Applicable`.
+- Export writes finding details, comments, severity overrides and justifications, and the target fields. Code citations are appended to finding details as `path:start-end @ commit`.
+- Import matches by group ID, shows a preview of every item that would change, and applies only what the user confirms. Imported changes are recorded as `imported` events.
+- **Starting from an existing checklist.** Adding a repository offers two choices side by side: "Start a new checklist" and "Import an existing checklist". Import takes a CKL or CKLB file by file picker or drag and drop, detects the format, the STIG and its version from the file, and creates the checklist already filled in, with every answer recorded as an `imported` event that names the file. A CKL or CKLB can also be dropped anywhere on the checklist page to merge into the current checklist through the same preview.
+- When the file's STIG version is in the library, the checklist is created on that version, and if a newer version exists the app offers the upgrade (section 6.3) straight away. When the file's version is not in the library, the app matches rules to the closest version it has, shows which rules matched, which did not, and which have changed text, and flags the changed ones for re-review.
+- A CKLB holding several STIGs imports the ones the library knows and lists the rest as skipped.
+- Imported Not a finding answers count as set by hand, so the timed re-review of section 8.2 applies from the import date.
+- A round trip (export, then import into an empty checklist, then export) must produce identical files.
+- **CSV** export for reporting.
+
+## 11. AI providers
+
+### 11.1 Interface
+
+Built on the Vercel AI SDK (`ai` 7.x with `@ai-sdk/openai`, `@ai-sdk/anthropic`, `@ai-sdk/google`, `@ai-sdk/openai-compatible`), which already normalizes chat, tool calling, structured output, streaming and usage across these providers. STIG HUD adds a thin registry:
+
+```ts
+type ProviderKind = 'openai' | 'anthropic' | 'google' | 'openai_compatible'
+interface ProviderConfig { id: string; kind: ProviderKind; name: string; baseUrl?: string; apiKey?: string }
+interface ProviderCapabilities { reachable: boolean; models: string[]; toolCalling: boolean; structuredOutput: boolean; error?: string }
+function createModel(config: ProviderConfig, modelId: string): LanguageModel
+function probeProvider(config: ProviderConfig, modelId?: string): Promise<ProviderCapabilities>
+```
+
+Adding a provider later means one more case in `createModel` and one more `kind`.
+
+### 11.2 Behavior
+
+- Model IDs are never hard-coded. The list comes from the provider's models endpoint, and the user can type an ID.
+- Four roles (`profile`, `assess`, `verify`, `fix`) each point at a provider and model. One provider and model for all four is a valid setup.
+- "Test connection" calls `probeProvider`: list models, one tool-call round trip, one structured-output round trip. A model without tool calling cannot be assigned to a role. A model without structured output works through a text-JSON fallback with one retry.
+- Keys are encrypted with AES-256-GCM using a key derived from the `STIG_HUD_SECRET` environment variable. The API returns only the last four characters. Keys are never logged.
+- The scan form states plainly which provider will receive source code.
+- Tests use the AI SDK's mock model. One opt-in integration test runs against OpenAI when `OPENAI_API_KEY` is set.
+
+## 12. Skills and MCP
+
+### 12.1 Skills
+
+A skill is a directory with a `SKILL.md` in the Agent Skills format (front matter with `name` and `description`, then instructions). They live in `packs/asd/skills/`:
+
+- One per rule family (`asd-authentication`, `asd-session-management`, `asd-access-control`, `asd-cryptography`, `asd-input-handling`, `asd-error-handling`, `asd-audit-logging`, `asd-data-protection`, `asd-configuration`, `asd-development-process`): what the rules in the family require in plain terms, where to look in common stacks, what counts as sufficient evidence, known false positives, and how to phrase finding details the way an assessor expects.
+- `stig-fix`: how to draft a minimal fix and a regression test for a finding.
+- `stig-finding-writing`: the house style for finding details and comments.
+
+The scan loads the family skill as the worker's instructions. The same directory is installable into Claude Code, Codex or any agent that reads skills, so a developer's own agent assesses and fixes the same way the app does.
+
+### 12.2 STIG HUD's MCP server
+
+`packages/mcp`, published as `@stig-hud/mcp`. It runs over stdio and talks to a STIG HUD instance with a personal API token. Tools:
+
+| Tool | Purpose |
+| --- | --- |
+| `list_benchmarks` | Benchmarks and versions in the library. |
+| `search_rules` | Find rules by text, ID, CCI, severity or family. |
+| `get_rule` | Full rule text plus the pack's check method and family. |
+| `get_checklist_summary` | Counts by status and category for a repository. |
+| `list_items` | Items filtered by status, category or pending proposal. |
+| `get_item` | One item with evidence, proposal and history. |
+| `propose_status` | Create a proposal with citations, exactly like a scan does. It goes through the same citation verification and the same human review. |
+
+There is no tool that sets a status directly. An outside agent has the same authority as a scan: it can propose.
+
+### 12.3 For building STIG HUD itself
+
+GhostVue is kept on its latest release: Dependabot opens weekly pull requests for the `@ghostvue/*` packages, and release notes are read before each upgrade. Anything GhostVue lacks or makes awkward is recorded in `ghostvue_feedback.md` at the repository root for the project owner to pass to the GhostVue team, including every workaround built in this repository. `CLAUDE.md` carries both rules for coding agents.
+
+The repository's agent configuration registers `@ghostvue/mcp` (pinned to the GhostVue version in use) so coding agents look up component contracts instead of guessing, and `@ghostvue/eslint-plugin` checks props, slots and `v-model` bindings in CI.
+
+## 13. Architecture
+
+```
+apps/web            Nuxt 4 app: pages, components, server API routes, job workers
+packages/core       Pure TypeScript domain: XCCDF, diff, checklist rules, CKL/CKLB, citations
+packages/ai         Provider registry, agent runner, repository tools, scan pipeline
+packages/mcp        The MCP server
+packs/asd           overlay.yaml, catalog/ (bundled XCCDF), skills/
+```
+
+- **Runtime**: Node 22 LTS. Nuxt 4.7 with the Nitro `node-server` preset. One process serves the UI and API and runs the job workers.
+- **Database**: Postgres 17 with Drizzle ORM and migrations.
+- **Jobs**: pg-boss on the same Postgres: scan jobs, fix jobs, the nightly catalog check, weekly scans. No Redis.
+- **Live updates**: server-sent events from `scan_events`.
+- **GitHub**: one GitHub App for sign-in (OAuth user tokens), repository access (installation tokens), webhooks and pull requests, through Octokit.
+- **Sessions**: `nuxt-auth-utils` sealed cookies, `HttpOnly`, `Secure`, `SameSite=Lax`, idle timeout 15 minutes by default.
+- **Validation**: Zod 4 at every API boundary and for every model output.
+- **Deployment**: a `Dockerfile` and a `docker-compose.yml` with the app and Postgres. Required environment: `DATABASE_URL`, `STIG_HUD_SECRET`, `NUXT_PUBLIC_BASE_URL`.
+
+### Security of the app itself
+
+STIG HUD holds source code citations and provider keys, and its users are people who audit this exact list. It should pass its own scan. Concretely: all access requires sign-in; three roles; an allowlist of GitHub logins; CSRF protection on state-changing routes; parameterized queries only; encrypted secrets; an audit log of sign-ins, setting changes, key changes and exports; no secret in logs or error responses; webhook signatures verified; idle and absolute session timeouts; and the marking banner. Milestone 6 ends by scanning STIG HUD with itself.
+
+## 14. CI and GitHub Actions
+
+Two workflows, nothing else for now:
+
+1. **`ci.yml`**, on pull requests and pushes to `main`: install, lint, type-check, unit tests, build.
+2. **`catalog-sync.yml`**, weekly and on demand: run the DISA probe, and open a pull request adding any new XCCDF to `packs/asd/catalog/`.
+
+A `dependabot.yml` (configuration, not a workflow) checks the `@ghostvue/*` packages weekly and groups them into one pull request.
+
+No deploy workflow, release automation, container publishing or end-to-end tests in CI yet. End-to-end tests run locally.
+
+## 15. Testing
+
+- `packages/core` is pure and test-first: XCCDF parsing (a hand-written three-rule fixture, plus the real V6R5 file asserting 286 rules split 34, 230 and 22), diffing, status rules, CKL and CKLB round trips, citation verification, checklist upgrade.
+- `packages/ai` uses the AI SDK mock model to script tool calls and assert the pipeline's behavior, including budget exhaustion, a failing worker and an unverifiable citation.
+- A fixture repository under `packages/ai/test/fixtures/sample-app/` contains known findings (a concatenated SQL query, a hard-coded password, a session cookie without `Secure`) for pipeline tests and for the opt-in OpenAI test.
+- Server routes are tested against a real Postgres started by Docker Compose.
+- A small Playwright suite covers the main path: import a benchmark, create a checklist, set a status, export.
+
+## 16. Milestones
+
+Each ends with something usable.
+
+| # | Milestone | Usable result |
+| --- | --- | --- |
+| 0 | Scaffold | The workspace builds, tests run, CI is green. |
+| 1 | STIG catalog | ASD V6R5 imported and browsable; new releases detected and diffed. |
+| 2 | Checklists | A complete manual STIG checklist tool with import, export and history. Useful with no AI at all. |
+| 3 | AI providers | Keys, roles and the capability test. |
+| 4 | Scanning | The full scan, live view and proposal review. |
+| 5 | Fixes and upgrades | Fix pull requests, the repository record, webhook-triggered scans, checklist upgrades. |
+| 6 | Agents and release | The MCP server, the installable skills, catalog sync action, deployment docs, self-scan. |
+
+## 17. Open questions
+
+1. D1 to D6 in section 3.
+2. Which target fields (host name, IP, system name, classification) should checklists default to for exports? STIG Viewer has many; the plan includes host name, FQDN, role and a free-text target comment.
+3. Should viewers (assessors) be able to comment on items? Not planned for the first release.
+4. Is `@stig-hud` the npm scope to use for the MCP server?
+
+## 18. Sources
+
+- [Daybreak: Frontier Intelligence for Cyber Defense](https://openai.com/daybreak/) and [Daybreak Defense Factory](https://openai.com/daybreak/defense-factory/): workflow steps and described screens.
+- [Scaling cyber defenders with Daybreak](https://developers.openai.com/blog/scaling-cyber-defenders-with-daybreak): scan setup, live scan workbench, finding details.
+- [Use Daybreak in the Responses API](https://developers.openai.com/api/docs/guides/daybreak): current OpenAI model names.
+- [Application Security and Development V6R5 on cyber.trackr.live](https://cyber.trackr.live/stig/Application_Security_and_Development/6/5): version, rule count and severity split.
+- npm registry on 2026-12-23 for package versions: Nuxt 4.7.1, `ai` 7.1.18, Drizzle ORM 0.45.4, pg-boss 12.43.0, Vitest 5.1.2, `@modelcontextprotocol/sdk` 1.32.3, Zod 4.6.7, GhostVue 0.7.0.
