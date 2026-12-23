@@ -392,7 +392,7 @@ Adding a provider later means one more case in `createModel` and one more `kind`
 
 ### 11.2 Behavior
 
-- Model IDs are never hard-coded. The list comes from the provider's models endpoint, and the user can type an ID.
+- Model IDs are never hard-coded, and ASTRA shows only models the saved key can actually use. The list is what the provider returns for that key (for OpenAI, the models enabled for the key's project), narrowed to text models that support tool calling. A model that the provider lists but then refuses for this key is removed from the list and is not offered again until the next refresh. The list refreshes when the provider is saved or tested and once a day. A model that disappears from the list while assigned to a role is flagged on the providers screen and on the scan form, and scans using it are blocked with that explanation. Typing a model ID by hand is offered only for OpenAI-compatible endpoints and Amazon Bedrock, where a list is not always available, and a typed ID must pass the connection test before it can be used.
 - Four roles (`profile`, `assess`, `verify`, `fix`) each point at a provider and model. One provider and model for all four is a valid setup.
 - "Test connection" calls `probeProvider`: list models, one tool-call round trip, one structured-output round trip. A model without tool calling cannot be assigned to a role. A model without structured output works through a text-JSON fallback with one retry.
 - **Amazon Bedrock** has three ways to authenticate. `default_chain` uses whatever identity the process already has (an IAM role for the pod or instance, or the standard AWS environment variables) and stores nothing; it is the default and what the UDS package uses. `access_key` stores an access key pair, sealed like any other key. `api_key` stores a Bedrock API key. The model list combines foundation models and inference profiles available in the region, because many models can only be called through an inference profile ID; a typed ID is accepted as with other providers. A region is required, and an optional endpoint host and a FIPS switch cover GovCloud and private VPC endpoints.
@@ -447,7 +447,7 @@ packs/asd           overlay.yaml, catalog/ (bundled XCCDF), skills/
 - **Runtime**: Node 22 LTS. Nuxt 4.7 with the Nitro `node-server` preset. One process serves the UI and API and runs the job workers.
 - **Database**: Postgres 17 with Drizzle ORM and migrations.
 - **Jobs**: pg-boss on the same Postgres: scan jobs, fix jobs, the nightly catalog check, weekly scans. No Redis.
-- **Live updates**: server-sent events from `scan_events`.
+- **Live updates**: one server-sent event stream per session, fed by Postgres `LISTEN/NOTIFY` (section 13B). No polling.
 - **GitHub**: one GitHub App for sign-in (OAuth user tokens), repository access (installation tokens), webhooks and pull requests, through Octokit.
 - **Sessions**: `nuxt-auth-utils` sealed cookies, `HttpOnly`, `Secure`, `SameSite=Lax`, idle timeout 15 minutes by default.
 - **Validation**: Zod 4 at every API boundary and for every model output.
@@ -543,6 +543,44 @@ Endpoint host names and EKS Pod Identity support are to be confirmed against cur
 - **Hardened images**: an environment may require an approved base image (for example Iron Bank). The Dockerfile takes the base image as a build argument so a second image set can be built later without changing the app.
 - **Bedrock data handling**: source code excerpts leave the cluster for AWS when Bedrock is used. Whether that is allowed at a given classification level is the deploying organization's decision. The marking banner does not decide it.
 
+## 13B. Performance, responsive layout and live updates
+
+### Speed
+
+ASTRA must score "good" on Core Web Vitals on every main screen (overview, checklist, rule, scans, reporting): Largest Contentful Paint at or under 2.5 seconds, Interaction to Next Paint at or under 200 milliseconds, and Cumulative Layout Shift at or under 0.1, measured on a mid-range laptop profile with a 286-rule checklist loaded. How that is met:
+
+- Pages are server-rendered, so the first paint has real content, and data needed for the first view is fetched on the server in one round trip per page.
+- Fonts are self-hosted, preloaded and use `font-display: swap` with size-matched fallbacks. The marking banner, navigation and panels reserve their space before data arrives, so nothing jumps.
+- Each route loads only its own code. Charts, the diff viewer, the code viewer and the PDF and workbook builders load on demand. The first load of any page stays under 200 KB of compressed JavaScript.
+- The checklist table renders only the rows in view. Filtering, sorting and search over 286 rules happen in the browser with no request. The rule strip is drawn as one lightweight element per rule with no per-cell component.
+- A person's own action shows its result immediately and is corrected if the server refuses it.
+- API responses for lists are paged or trimmed to the columns shown; full rule text is fetched when a rule is opened.
+
+These are checked automatically: the end-to-end suite measures the three vitals and the JavaScript size on each main screen against these budgets and fails when one is exceeded. It runs in the existing CI workflow; no new workflow is added.
+
+### Responsive layout
+
+Every screen works from 360 pixels wide to a large desktop. Below 900 pixels the left rail becomes a top bar with a menu; tables keep their most important columns (rule, status, category) and move the rest into the row's detail; side-by-side panels stack; the rule strip wraps; charts keep their labels readable and offer the table view. Touch targets are at least 44 pixels on touch screens. Nothing depends on hover alone: the rule strip's hover card also opens on tap and on keyboard focus.
+
+### Live updates
+
+Nobody should have to refresh a page to see something that changed. The browser holds one server-sent event stream per signed-in session, and the server publishes a small event whenever shared data changes:
+
+| Event | Sent when | What updates on screen |
+| --- | --- | --- |
+| `item.changed` | A status, comment, plan or review date changes, by anyone or by an import or upgrade | The checklist row, the rule page, the overview strip and counts, reporting figures |
+| `proposal.changed` | A scan records, supersedes or resolves a proposal | Review queues and counts |
+| `scan.progress`, `scan.finished` | A scan moves phase, records a result, ends or fails | The scans list, the live scan view, overview |
+| `fix.changed` | A fix draft or its pull request changes state (stage 2) | Fixes list and the rule page |
+| `catalog.changed` | A new STIG release is found or imported | The update notice and the library |
+| `settings.changed` | The marking banner, providers or roles change | The banner and affected screens |
+
+Events carry only identifiers and a version number, never content; the browser then fetches what it is allowed to see. Publishing goes through Postgres `LISTEN/NOTIFY`, so it works unchanged with more than one app replica. The stream sends a heartbeat every 25 seconds, reconnects on its own, and after a reconnect the page refetches whatever it shows, so a dropped connection never leaves stale data. When two people edit the same item, the second save is refused with the newer value shown, not silently overwritten. There is no polling anywhere in the app.
+
+**Why server-sent events and not WebSockets.** Every live update here flows one way, from the server to the browser, and the browser's own changes already go through ordinary requests. Server-sent events do that job with plain HTTP: they pass through proxies, gateways and the UDS service mesh without special configuration, reconnect and resume on their own, and use the session cookie like any other request. A WebSocket adds a second protocol to secure and operate and gives nothing back until the browser needs to send a steady stream to the server. The client and server code sit behind `useLive` and `publish`, so the transport can be changed in one place. A WebSocket is the right choice, and will be added, if a two-way feature arrives: showing who else is viewing or editing an item, or typing indicators in comments.
+
+Inbound webhooks are used only where the change happens outside ASTRA and nothing else can report it promptly: GitHub pushes (to mark a checklist as behind the branch and trigger a changed-files scan), pull request and check results for fix pull requests, and GitHub App installation changes. They are verified by signature and arrive in stage 2 with the features that need them. Stage 1 needs none. STIG releases are found by the nightly check, since DISA offers no webhook.
+
 ## 14. CI and GitHub Actions
 
 Two workflows, nothing else for now:
@@ -560,6 +598,7 @@ No deploy workflow, release automation, container publishing or end-to-end tests
 - `packages/ai` uses the AI SDK mock model to script tool calls and assert the pipeline's behavior, including budget exhaustion, a failing worker and an unverifiable citation.
 - A fixture repository under `packages/ai/test/fixtures/sample-app/` contains known findings (a concatenated SQL query, a hard-coded password, a session cookie without `Secure`) for pipeline tests and for the opt-in OpenAI test.
 - Server routes are tested against a real Postgres started by Docker Compose.
+- **Spending during development.** Test and evaluation runs against a paid provider default to the cheapest enabled model (`gpt-6-luna` on the development key). A run on a larger model must be asked for by name, prints an estimate of tokens and cost first, and stops at a hard token cap (1.5 million per run by default). Automated tests never call a paid model unless `ASTRA_STIG_KEY` is set and the test is opted into, and those tests use the cheapest model. The app has the same protection for real use: every scan has a token budget, shows an estimate before it starts, and stops when the budget is reached.
 - **Accuracy evaluation.** `eval/` holds a sample application seeded with known compliant and non-compliant code and an answer key for 24 ASD rules (Open, Not a finding, Not applicable, and rules that cannot be answered from a repository). A script scores a model against the key: overall correctness, Open rules wrongly answered Not a finding (the number that matters most), rules wrongly answered Open, unanswerable rules not recognized as such, citation validity and cost per rule. It is built and run before any scanning feature as a gate (plan Task 5A), and is re-run against the real pipeline whenever prompts, skills or default models change. It needs a provider key, so it runs by hand and not in CI.
 - A small Playwright suite covers the main path: import a benchmark, create a checklist, set a status, export.
 
