@@ -45,7 +45,7 @@ test('added and removed rules', () => {
   expect(d.unchanged).toEqual(['V-1'])
 })
 test('a renumbered group with the same STIG ID is matched, not added and removed', () => {
-  const d = diffBenchmarks([rule('V-1', { stigId: 'APSC-DV-000010' })], [rule('V-9', { stigId: 'APSC-DV-000010' })])
+  const d = diffBenchmarks([rule('V-1', { stigId: 'APSC-DV-000010', title: 'Same' })], [rule('V-9', { stigId: 'APSC-DV-000010', title: 'Same' })])
   expect(d.added).toEqual([])
   expect(d.removed).toEqual([])
   expect(d.unchanged).toEqual(['V-9'])
