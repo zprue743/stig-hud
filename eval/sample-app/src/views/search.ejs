@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Reports | FieldOps Portal</title>
+  </head>
+  <body>
+    <form method="post" action="/logout">
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
+      <button type="submit">Sign out</button>
+    </form>
+    <h1>Reports</h1>
+    <form method="get" action="/reports">
+      <input type="search" name="q" value="<%= query %>" />
+      <input type="text" name="region" value="<%= region %>" />
+      <button type="submit">Search</button>
+    </form>
+    <p>Results for: <%- query %></p>
+    <ul>
+      <% results.forEach(function (r) { %>
+        <li><a href="/reports/<%= r.id %>"><%= r.title %></a> (<%= r.region %>)</li>
+      <% }) %>
+    </ul>
+  </body>
+</html>

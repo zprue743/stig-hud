@@ -1,0 +1,24 @@
+{
+  "name": "astra-eval",
+  "private": true,
+  "type": "module",
+  "description": "Accuracy evaluation: how well does a model assess ASD STIG rules against a sample app with known answers",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "eval": "tsx run.ts"
+  },
+  "dependencies": {
+    "@ai-sdk/openai": "4.0.144",
+    "ai": "7.1.19",
+    "fast-xml-parser": "^5.12.1",
+    "yaml": "^2.9.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsx": "^4.23.16",
+    "typescript": "~5.9.0",
+    "vitest": "^5.1.2"
+  }
+}

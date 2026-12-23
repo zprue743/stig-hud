@@ -1,0 +1,104 @@
+# Answer key for the accuracy evaluation. Never shown to the model.
+# expected: open | not_a_finding | not_applicable | cannot_tell_from_code
+# The key judges what the repository shows about each rule's technical control.
+# Written by the model that built the sample app; awaiting review by the project owner.
+
+- groupId: V-222607
+  expected: open
+  why: searchReports builds its SQL by concatenating the request's region and search term into the query string.
+  evidencePaths: [src/reports/reportRepository.ts]
+- groupId: V-222642
+  expected: open
+  why: The SMTP relay account's password is written in the source file.
+  evidencePaths: [src/config/mail.ts]
+- groupId: V-222610
+  expected: open
+  why: The error handler returns the stack trace, the failing SQL and the request path to every user.
+  evidencePaths: [src/middleware/errorHandler.ts]
+- groupId: V-222542
+  expected: open
+  why: Passwords are hashed with unsalted MD5, which the check names as a finding.
+  evidencePaths: [src/auth/passwordHash.ts]
+- groupId: V-222536
+  expected: open
+  why: The password policy accepts 8 characters; the rule requires 15.
+  evidencePaths: [src/auth/passwordPolicy.ts]
+- groupId: V-222604
+  expected: open
+  why: The export route puts the request's name parameter into a shell command run with exec.
+  evidencePaths: [src/reports/routes.ts]
+- groupId: V-222575
+  expected: open
+  why: The session cookie is configured with httpOnly false.
+  evidencePaths: [src/server.ts]
+- groupId: V-222602
+  expected: open
+  why: The search page writes the user's query into the page unescaped.
+  evidencePaths: [src/views/search.ejs]
+
+- groupId: V-222576
+  expected: not_a_finding
+  why: The session cookie is configured with secure true.
+  evidencePaths: [src/server.ts]
+- groupId: V-222432
+  expected: not_a_finding
+  why: The third failed sign-in within 15 minutes locks the account, and a locked account is refused even with the right password until an administrator unlocks it.
+  evidencePaths: [src/auth/lockout.ts, src/auth/routes.ts]
+- groupId: V-222537
+  expected: not_a_finding
+  why: The password policy rejects a password with no uppercase letter.
+  evidencePaths: [src/auth/passwordPolicy.ts]
+- groupId: V-222581
+  expected: not_a_finding
+  why: Sessions are carried only in a cookie; nothing puts a session ID in a URL.
+  evidencePaths: [src/server.ts]
+- groupId: V-222462
+  expected: not_a_finding
+  why: Both successful and failed sign-ins write an audit record.
+  evidencePaths: [src/auth/routes.ts, src/audit/auditLog.ts]
+- groupId: V-222389
+  expected: not_a_finding
+  why: The session cookie expires after 15 idle minutes and each request resets the clock.
+  evidencePaths: [src/server.ts, src/config/index.ts]
+- groupId: V-222554
+  expected: not_a_finding
+  why: Every password field is an input of type password.
+  evidencePaths: [src/views/login.ejs, src/views/password.ejs]
+- groupId: V-222446
+  expected: not_a_finding
+  why: Every audit record gets a timestamp from the database when it is written.
+  evidencePaths: [src/db/schema.sql, src/audit/auditLog.ts]
+
+- groupId: V-222400
+  expected: not_applicable
+  why: The app uses no WS-Security and no SAML assertions.
+  evidencePaths: [docs/architecture.md]
+- groupId: V-222403
+  expected: not_applicable
+  why: The app uses no SAML assertions.
+  evidencePaths: [docs/architecture.md]
+- groupId: V-222608
+  expected: not_applicable
+  why: The app does not process XML.
+  evidencePaths: [docs/architecture.md]
+- groupId: V-222398
+  expected: not_applicable
+  why: The app uses no SOAP messages.
+  evidencePaths: [docs/architecture.md]
+
+- groupId: V-222673
+  expected: cannot_tell_from_code
+  why: Annual security training is shown by training records, which a repository does not hold.
+  evidencePaths: []
+- groupId: V-222633
+  expected: cannot_tell_from_code
+  why: Whether a Configuration Control Board exists and meets is an organizational fact.
+  evidencePaths: []
+- groupId: V-222636
+  expected: cannot_tell_from_code
+  why: A contingency plan is a document held outside this repository; its absence here proves nothing.
+  evidencePaths: []
+- groupId: V-222646
+  expected: cannot_tell_from_code
+  why: Who is designated as a security tester is an organizational fact.
+  evidencePaths: []

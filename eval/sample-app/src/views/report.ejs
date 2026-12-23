@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title><%= report.title %> | FieldOps Portal</title>
+  </head>
+  <body>
+    <h1><%= report.title %></h1>
+    <p><%= report.region %>, <%= report.createdAt %></p>
+    <article><%= report.body %></article>
+    <a href="/reports/<%= report.id %>/export">Download PDF</a>
+  </body>
+</html>
