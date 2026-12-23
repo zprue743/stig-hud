@@ -1,0 +1,121 @@
+import { generateText, isStepCount, type LanguageModel, type ModelMessage, type ToolSet } from 'ai'
+
+/** Tokens a whole scan may spend. Shared by every worker of the scan and added to as they run. */
+export interface Budget { limit: number; used: number }
+
+export interface AgentEvent { kind: 'tool_call' | 'tool_result' | 'text' | 'retry' | 'error'; name?: string; summary: string }
+
+export interface AgentResult {
+  stopReason: 'done' | 'budget' | 'max_steps' | 'aborted' | 'error'
+  /** Tokens this run spent, input and output together. */
+  tokens: number
+  /** Why the run failed, safe to store and show. */
+  error?: string
+  /** The provider's HTTP status when the run failed with one. */
+  status?: number
+  /** Tool calls whose arguments did not fit the tool, or that named no tool. The model was told each time. */
+  invalidCalls: { name: string; input: unknown }[]
+}
+
+export const DEFAULT_MAX_STEPS = 60
+const RETRY_WAIT_MS = 2000
+const SUMMARY = 200
+
+const short = (text: string) => {
+  const one = text.replace(/\s+/g, ' ').trim()
+  return one.length > SUMMARY ? one.slice(0, SUMMARY - 1) + '…' : one
+}
+const asText = (v: unknown) => (typeof v === 'string' ? v : (JSON.stringify(v) ?? ''))
+
+/** Removes anything that looks like a credential, so an error can be stored and shown. */
+export function scrub(message: string): string {
+  return message
+    .replace(/\b(Bearer|Basic)\s+[\w.~+/=-]+/gi, '$1 [removed]')
+    .replace(/\b(sk|pk|rk|key|glpat|ghp|gho|ghs|github_pat|xox[abp])[-_][\w-]{6,}/gi, '[removed]')
+    .replace(/((?:api[-_]?key|token|secret|password|authorization)["']?\s*[:=]\s*["']?)[^\s"',}]+/gi, '$1[removed]')
+    .slice(0, 300)
+}
+
+function statusOf(err: unknown): number | undefined {
+  const e = err as { statusCode?: unknown; status?: unknown } | null
+  const s = e?.statusCode ?? e?.status
+  return typeof s === 'number' ? s : undefined
+}
+const isAbort = (err: unknown, signal?: AbortSignal) => signal?.aborted === true || (err instanceof Error && err.name === 'AbortError')
+
+/**
+ * Runs one conversation: the model calls tools until it stops, the step limit or the token budget
+ * is reached, the caller aborts, or the provider fails twice in a row on the same step.
+ *
+ * A failed provider call is retried once after two seconds. Tool arguments that do not fit a
+ * tool's schema go back to the model as an error result and the run continues.
+ */
+export async function runAgent(opts: {
+  model: LanguageModel
+  system: string
+  prompt: string
+  tools: ToolSet
+  budget: Budget
+  maxSteps?: number
+  signal?: AbortSignal
+  onEvent?: (e: AgentEvent) => void
+  /** Checked after each step; true ends the run as done, for work that is complete once a tool has recorded it. */
+  finished?: () => boolean
+  /** The wait before a retry. Replaced in tests. */
+  sleep?: (ms: number) => Promise<void>
+}): Promise<AgentResult> {
+  const { model, system, tools, budget, signal } = opts
+  const maxSteps = opts.maxSteps ?? DEFAULT_MAX_STEPS
+  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)))
+  const emit = (e: AgentEvent) => opts.onEvent?.({ ...e, summary: short(e.summary) })
+  const messages: ModelMessage[] = [{ role: 'user', content: opts.prompt }]
+  const invalidCalls: AgentResult['invalidCalls'] = []
+  let tokens = 0
+
+  for (let step = 0; step < maxSteps; step++) {
+    if (signal?.aborted) return { stopReason: 'aborted', tokens, invalidCalls }
+    if (budget.used >= budget.limit) return { stopReason: 'budget', tokens, invalidCalls }
+
+    let result: Awaited<ReturnType<typeof generateText>> | undefined
+    for (let attempt = 0; attempt < 2 && !result; attempt++) {
+      try {
+        result = await generateText({ model, system, messages, tools, stopWhen: isStepCount(1), maxRetries: 0, abortSignal: signal })
+      } catch (err) {
+        if (isAbort(err, signal)) return { stopReason: 'aborted', tokens, invalidCalls }
+        const error = scrub(err instanceof Error ? err.message : String(err))
+        if (attempt === 1) {
+          emit({ kind: 'error', summary: error })
+          return { stopReason: 'error', tokens, error, status: statusOf(err), invalidCalls }
+        }
+        emit({ kind: 'retry', summary: `The provider failed (${error}). Trying once more.` })
+        await sleep(RETRY_WAIT_MS)
+        if (signal?.aborted) return { stopReason: 'aborted', tokens, invalidCalls }
+      }
+    }
+    if (!result) return { stopReason: 'error', tokens, error: 'The provider gave no reply.', invalidCalls }
+
+    const spent = (result.usage.inputTokens ?? 0) + (result.usage.outputTokens ?? 0)
+    tokens += spent
+    budget.used += spent
+
+    let calledTool = false
+    for (const part of result.content) {
+      if (part.type === 'tool-call') {
+        calledTool = true
+        emit({ kind: 'tool_call', name: part.toolName, summary: `${part.toolName} ${asText(part.input)}` })
+        if ((part as { invalid?: boolean }).invalid) invalidCalls.push({ name: part.toolName, input: part.input })
+      } else if (part.type === 'tool-result') {
+        emit({ kind: 'tool_result', name: part.toolName, summary: asText(part.output) })
+      } else if (part.type === 'tool-error') {
+        emit({ kind: 'error', name: part.toolName, summary: scrub(part.error instanceof Error ? part.error.message : asText(part.error)) })
+      } else if (part.type === 'text' && part.text.trim()) {
+        emit({ kind: 'text', summary: part.text })
+      }
+    }
+    messages.push(...result.response.messages)
+
+    if (signal?.aborted) return { stopReason: 'aborted', tokens, invalidCalls }
+    if (!calledTool || opts.finished?.()) return { stopReason: 'done', tokens, invalidCalls }
+  }
+  return { stopReason: 'max_steps', tokens, invalidCalls }
+}
