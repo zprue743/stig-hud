@@ -17,12 +17,19 @@
     "@ghostvue/nuxt": "0.7.0",
     "@ghostvue/themes": "0.7.0",
     "@ghostvue/vue": "0.7.0",
+    "drizzle-orm": "^0.45.4",
     "nuxt": "^4.7.1",
+    "pg": "^8.23.1",
+    "uuid": "^14.0.3",
     "vue": "^3.5.46",
-    "vue-router": "^5.5.3"
+    "vue-router": "^5.5.3",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
+    "@types/pg": "^8.23.1",
+    "drizzle-kit": "^0.31.11",
+    "vitest": "^5.1.2",
     "vue-tsc": "^3.0.0"
   }
 }
