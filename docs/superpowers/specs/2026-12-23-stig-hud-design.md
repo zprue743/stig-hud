@@ -79,7 +79,7 @@ Each has a default that the plan assumes. Changing one changes the plan as noted
 | D3 | Fix drafting | Included, as milestone 5, without executing any repository code. | Defer it. Drop tasks 21 and part of 22. |
 | D4 | Checklist in the repository | On by default, in `.stig/`, updated only by pull request. | Off. The app database is then the only record. |
 | D5 | UI library | GhostVue 0.7 (`@ghostvue/nuxt`, `@ghostvue/vue`, `@ghostvue/themes`) on Nuxt 4, with a custom theme. It already has the data table, tree, tabs, dialog, drawer, form, code block, stepper, toast, command palette and chat message parts this app needs. | Plain Vue or another kit. No reason to. |
-| D6 | Classification banner | A configurable marking strip at the top and bottom of every page, off by default. | None. |
+| D6 | Classification banner | A marking strip on every page with presets for each classification level, their standard colors, and custom text and color (section 4). On by default as Unclassified. | None. |
 
 ## 4. Screens
 
@@ -97,6 +97,20 @@ The mockups are static pictures of the intended layout with sample data. Rule ID
 | 8 | AI providers | ![AI providers](../../mockups/08-providers.png) | Provider keys, which model does which job, a custom endpoint form with a capability test, limits and exclusions. |
 | 9 | Reporting | ![Reporting](../../mockups/09-reporting.png) | A plain-language status report for leaders: where things stand, progress through the year, what moved and why, and how solid the answers are. Section 8B. |
 
+**Marking banner.** An admin sets the banner in workspace settings. The form is drawn in `docs/mockups/10-banner-settings.png`. They pick a preset or define a custom marking, and can add a caveat after the level (for example `CUI//SP-CTI` or `SECRET//NOFORN`). The presets use the standard marking colors:
+
+| Preset | Background | Text |
+|---|---|---|
+| Unclassified | `#007a33` green | white |
+| CUI | `#502b85` purple | white |
+| Confidential | `#0033a0` blue | white |
+| Secret | `#c8102e` red | white |
+| Top Secret | `#ff8c00` orange | black |
+| Top Secret//SCI | `#fce83a` yellow | black |
+| Custom | any color the admin picks | black or white, whichever has the higher contrast, computed |
+
+Custom markings take free text up to 80 characters and any background color; the text color is chosen automatically so contrast is at least 4.5:1. The banner can be shown at the top only or at the top and bottom, and can be turned off. The same marking is printed at the top and bottom of every PDF and is written into exported checklists' classification field. Changing it is an audit-log event. The setting can also be fixed by the deployment with `ASTRA_BANNER_TEXT` and `ASTRA_BANNER_COLOR`, in which case the settings form shows it read-only. The banner is a label only: it does not make a deployment approved for data at that level, and the settings form says so.
+
 Screens without a mockup, all simple forms: sign-in, repository picker (lists the GitHub App's installations), system profile editor (a structured form plus free text), workspace settings (members and roles, marking banner, session timeout, GitHub App setup), and the audit log.
 
 ### The rule strip
@@ -113,7 +127,7 @@ The app has a dark theme and a light theme, and both are first-class. A toggle i
 
 Color is reserved for status. Category is shown by form, not hue: CAT I is a filled badge, CAT II an outlined badge, CAT III a dashed outline. Status always pairs a color with a shape and a word (filled red square for Open, green for Not a finding, grey for Not applicable, hollow outline for Not reviewed), so it never depends on color alone. Mockups 1, 2 and 3 are drawn in both themes (`01-overview-light.png`, `02-checklist-light.png`, `03-rule-light.png`); the rest show dark.
 
-The light theme uses darker shades of the same status hues, chosen so text meets 4.5:1 contrast and the four statuses still differ in lightness. The classification banner keeps its own fixed colors in both modes. Implemented as a GhostVue theme built with `defineTheme`, so the tokens for both modes live in one file.
+The light theme uses darker shades of the same status hues, chosen so text meets 4.5:1 contrast and the four statuses still differ in lightness. The classification banner keeps its configured colors in both modes. Implemented as a GhostVue theme built with `defineTheme`, so the tokens for both modes live in one file.
 
 ## 5. Concepts and data model
 
