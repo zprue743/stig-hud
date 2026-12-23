@@ -1,9 +1,10 @@
 import { and, asc, count, desc, eq, inArray, lt, sql } from 'drizzle-orm'
-import { reviewDueAt, validateDecision, type Decision, type Role, type Severity, type Status } from '@astra/core'
+import { diffBenchmarks, planUpgrade, reviewDueAt, validateDecision, type Decision, type ItemState, type Role, type Severity, type Status } from '@astra/core'
 import type { Db } from '../db/client'
 import {
   benchmarkVersions, checklistItems, checklists, evidence, itemEvents, repositories, rules, settings, teams, users,
 } from '../db/schema'
+import { getRules } from './catalog'
 import { ConflictError, DecisionInvalidError, ForbiddenError, NotFoundError } from '../utils/errors'
 
 export interface Actor { userId: string; role: Role | null; isAdmin?: boolean }
@@ -203,6 +204,14 @@ export async function defaultReviewInterval(db: Db, itemId: string): Promise<num
   return s?.days ?? null
 }
 
+type Tx = Parameters<Parameters<Db['transaction']>[0]>[0]
+
+/** An archived checklist is a record of what was true before an upgrade. It does not change. */
+async function assertActive(tx: Tx | Db, checklistId: string): Promise<void> {
+  const [c] = await tx.select({ state: checklists.state }).from(checklists).where(eq(checklists.id, checklistId))
+  if (c?.state !== 'active') throw new ConflictError('This checklist is archived and can no longer be changed.')
+}
+
 export interface DecideOptions {
   commit?: string
   /** False when the decision comes from accepting a scan proposal backed by verified citations. Default true. */
@@ -223,6 +232,7 @@ export async function decideItem(db: Db, itemId: string, actor: Actor, d: Omit<D
   await db.transaction(async (tx) => {
     const [cur] = await tx.select().from(checklistItems).where(eq(checklistItems.id, itemId)).for('update')
     if (!cur) throw new NotFoundError('That checklist item was not found.')
+    await assertActive(tx, cur.checklistId)
     if (opts.expectedVersion !== undefined && opts.expectedVersion !== cur.version) {
       throw new ConflictError('Someone else changed this item while you were editing. Reload to see their change.')
     }
@@ -269,8 +279,9 @@ export async function decideItem(db: Db, itemId: string, actor: Actor, d: Omit<D
 
 export async function addEvidence(db: Db, itemId: string, e: NewEvidence, actorId: string): Promise<string> {
   return db.transaction(async (tx) => {
-    const [item] = await tx.select({ id: checklistItems.id }).from(checklistItems).where(eq(checklistItems.id, itemId))
+    const [item] = await tx.select({ id: checklistItems.id, checklistId: checklistItems.checklistId }).from(checklistItems).where(eq(checklistItems.id, itemId))
     if (!item) throw new NotFoundError('That checklist item was not found.')
+    await assertActive(tx, item.checklistId)
     const [row] = await tx.insert(evidence).values({ checklistItemId: itemId, addedBy: actorId, ...e }).returning({ id: evidence.id })
     const { kind } = e
     const label = e.kind === 'link' ? e.url : e.kind === 'file' ? e.fileName : e.kind === 'code' ? `${e.path}:${e.startLine}` : e.note.slice(0, 80)
@@ -331,4 +342,99 @@ export async function listChecklists(db: Db, repositoryId: string) {
     .innerJoin(benchmarkVersions, eq(benchmarkVersions.id, checklists.benchmarkVersionId))
     .where(eq(checklists.repositoryId, repositoryId))
     .orderBy(desc(checklists.createdAt))
+}
+
+/**
+ * Moves a checklist to another version of its benchmark (spec section 6.3). The old checklist is
+ * archived as it stood; the new one carries every answer, with changed rules flagged for re-review.
+ */
+export async function upgradeChecklist(db: Db, checklistId: string, toVersionId: string, actorId: string): Promise<string> {
+  return db.transaction(async (tx) => {
+    const [old] = await tx.select().from(checklists).where(eq(checklists.id, checklistId)).for('update')
+    if (!old) throw new NotFoundError('That checklist was not found.')
+    if (old.state !== 'active') throw new ConflictError('This checklist is archived and can no longer be changed.')
+    if (old.benchmarkVersionId === toVersionId) throw new ConflictError('The checklist is already on that release.')
+    const versions = await tx
+      .select({ id: benchmarkVersions.id, benchmarkId: benchmarkVersions.benchmarkId, version: benchmarkVersions.version, release: benchmarkVersions.release })
+      .from(benchmarkVersions)
+      .where(inArray(benchmarkVersions.id, [old.benchmarkVersionId, toVersionId]))
+    const from = versions.find((v) => v.id === old.benchmarkVersionId)!
+    const to = versions.find((v) => v.id === toVersionId)
+    if (!to) throw new NotFoundError('That STIG release was not found.')
+    if (to.benchmarkId !== from.benchmarkId) throw new ConflictError('A checklist can only move to another release of the same benchmark.')
+
+    const diff = diffBenchmarks(await getRules(tx as unknown as Db, from.id), await getRules(tx as unknown as Db, to.id))
+    const oldItems = await tx.select().from(checklistItems).where(eq(checklistItems.checklistId, checklistId))
+    const byGroup = new Map(oldItems.map((i) => [i.groupId, i]))
+    const plan = planUpgrade(oldItems.map((i): ItemState => ({
+      groupId: i.groupId, status: i.status as Status, findingDetails: i.findingDetails, comments: i.comments,
+      severityOverride: i.severityOverride as Severity | null, overrideJustification: i.overrideJustification, needsRereview: i.needsRereview,
+    })), diff)
+    const flagged = new Set(plan.flagged)
+    const fields = new Map(diff.changed.map((c) => [c.to.groupId, c.fields]))
+
+    await tx.update(checklists).set({ state: 'archived' }).where(eq(checklists.id, checklistId))
+    const [fresh] = await tx
+      .insert(checklists)
+      .values({ repositoryId: old.repositoryId, benchmarkVersionId: toVersionId, target: old.target, upgradedFromId: checklistId })
+      .returning({ id: checklists.id })
+
+    const rows = plan.items.map((it) => {
+      const prev = plan.source[it.groupId] ? byGroup.get(plan.source[it.groupId]!) : undefined
+      return {
+        checklistId: fresh!.id,
+        groupId: it.groupId,
+        status: it.status,
+        findingDetails: it.findingDetails,
+        comments: it.comments,
+        severityOverride: it.severityOverride,
+        overrideJustification: it.overrideJustification,
+        needsRereview: it.needsRereview,
+        rereviewReason: flagged.has(it.groupId) ? 'rule_changed' : (prev?.rereviewReason ?? null),
+        needsDecision: prev?.needsDecision ?? false,
+        decisionReason: prev?.decisionReason ?? '',
+        reviewedBy: prev?.reviewedBy ?? null,
+        reviewedAt: prev?.reviewedAt ?? null,
+        reviewedCommit: prev?.reviewedCommit ?? null,
+        reviewedVersionId: prev && prev.status !== 'not_reviewed' ? (prev.reviewedVersionId ?? from.id) : null,
+        decidedManually: prev?.decidedManually ?? false,
+        reviewIntervalDays: prev?.reviewIntervalDays ?? null,
+        reviewDueAt: prev?.reviewDueAt ?? null,
+        openedAt: prev?.openedAt ?? null,
+        plan: prev?.plan ?? {},
+      }
+    })
+    const created: { id: string; groupId: string }[] = []
+    for (let i = 0; i < rows.length; i += 200) {
+      created.push(...await tx.insert(checklistItems).values(rows.slice(i, i + 200)).returning({ id: checklistItems.id, groupId: checklistItems.groupId }))
+    }
+    const newId = new Map(created.map((c) => [c.groupId, c.id]))
+
+    // Evidence is copied, so the archived checklist keeps its own.
+    const oldToNew = new Map<string, string>()
+    for (const [toGroup, fromGroup] of Object.entries(plan.source)) {
+      const o = byGroup.get(fromGroup)
+      if (o) oldToNew.set(o.id, newId.get(toGroup)!)
+    }
+    if (oldToNew.size) {
+      const ev = await tx.select().from(evidence).where(inArray(evidence.checklistItemId, [...oldToNew.keys()]))
+      const copies = ev.map(({ id: _id, createdAt, updatedAt: _u, proposalId: _p, checklistItemId, ...rest }) => ({ ...rest, createdAt, checklistItemId: oldToNew.get(checklistItemId!)! }))
+      for (let i = 0; i < copies.length; i += 200) await tx.insert(evidence).values(copies.slice(i, i + 200))
+    }
+
+    const added = new Set(plan.added)
+    const base = { fromChecklistId: checklistId, from: `V${from.version}R${from.release}`, to: `V${to.version}R${to.release}` }
+    const events = created.map((c) => ({
+      checklistItemId: c.id,
+      actor: actorId,
+      kind: 'upgraded',
+      payload: added.has(c.groupId)
+        ? { ...base, change: 'added' }
+        : fields.has(c.groupId)
+          ? { ...base, change: 'changed', fields: fields.get(c.groupId), fromGroupId: plan.source[c.groupId] }
+          : { ...base, change: 'unchanged', fromGroupId: plan.source[c.groupId] },
+    }))
+    for (let i = 0; i < events.length; i += 500) await tx.insert(itemEvents).values(events.slice(i, i + 500))
+    return fresh!.id
+  })
 }

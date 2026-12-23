@@ -20,7 +20,7 @@ function rule(groupId: string, o: Partial<ParsedRule> = {}): ParsedRule {
 
 test('identical lists are all unchanged', () => {
   const d = diffBenchmarks([rule('V-1'), rule('V-2')], [rule('V-1'), rule('V-2')])
-  expect(d).toEqual({ unchanged: ['V-1', 'V-2'], changed: [], added: [], removed: [] })
+  expect(d).toEqual({ unchanged: ['V-1', 'V-2'], changed: [], added: [], removed: [], renumbered: [] })
 })
 test('a changed check text is reported with its field', () => {
   const d = diffBenchmarks([rule('V-1')], [rule('V-1', { checkText: 'new check' })])

@@ -3,7 +3,14 @@ import type { ParsedRule } from './types'
 
 export type ChangedField = 'severity' | 'title' | 'discussion' | 'checkText' | 'fixText'
 export interface RuleChange { from: ParsedRule; to: ParsedRule; fields: ChangedField[] }
-export interface BenchmarkDiff { unchanged: string[]; changed: RuleChange[]; added: ParsedRule[]; removed: ParsedRule[] }
+export interface BenchmarkDiff {
+  unchanged: string[]
+  changed: RuleChange[]
+  added: ParsedRule[]
+  removed: ParsedRule[]
+  /** Unchanged rules whose group ID is different in the new version. */
+  renumbered: { from: string; to: string }[]
+}
 
 const FIELDS: ChangedField[] = ['severity', 'title', 'discussion', 'checkText', 'fixText']
 
@@ -37,7 +44,7 @@ export function diffBenchmarks(prev: ParsedRule[], next: ParsedRule[]): Benchmar
     if (take(m)) match.set(n, m!)
   }
 
-  const diff: BenchmarkDiff = { unchanged: [], changed: [], added: [], removed: [...free] }
+  const diff: BenchmarkDiff = { unchanged: [], changed: [], added: [], removed: [...free], renumbered: [] }
   for (const n of next) {
     const p = match.get(n)
     if (!p) {
@@ -45,7 +52,10 @@ export function diffBenchmarks(prev: ParsedRule[], next: ParsedRule[]): Benchmar
       continue
     }
     const fields = FIELDS.filter((f) => normalizeText(p[f]) !== normalizeText(n[f]))
-    if (fields.length === 0) diff.unchanged.push(n.groupId)
+    if (fields.length === 0) {
+      diff.unchanged.push(n.groupId)
+      if (p.groupId !== n.groupId) diff.renumbered.push({ from: p.groupId, to: n.groupId })
+    }
     else diff.changed.push({ from: p, to: n, fields })
   }
   return diff
