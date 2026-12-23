@@ -26,7 +26,7 @@ The UDS Package in `uds/` is optional and is not the main product. For any UDS w
 - Something on a UDS Core cluster is broken and the cause is unknown: `uds-troubleshooting`
 - Installing or upgrading UDS Core: `uds-core-deploy`
 
-Do not answer UDS version, flavor or bundle-format questions from memory; they change every few weeks. If the skills are not installed, say so and ask. Do not copy the public UDS package template into this repository, and do not add release automation for the package without the project owner's say.
+Do not answer UDS version, flavor or bundle-format questions from memory; they change every few weeks. When UDS work here shows that a skill is missing something or is out of date, and you have verified the correct behavior, open a pull request to the `uds-skills` repository with the fix. That repository allows no CI or GitHub Actions. If the skills are not installed, say so and ask. Do not copy the public UDS package template into this repository, and do not add release automation for the package without the project owner's say.
 
 ## Themes
 
