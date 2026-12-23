@@ -14,6 +14,20 @@ The UI is built with GhostVue (`@ghostvue/nuxt`, `@ghostvue/vue`, `@ghostvue/the
 - Only clear the file when the project owner asks.
 - **Stay on the latest GhostVue release.** At the start of each plan milestone, and whenever a Dependabot pull request for `@ghostvue/*` is open, compare the installed version with `npm view @ghostvue/vue version`. When a newer one exists: read the release notes on the GitHub releases page of the GhostVue repository (the `repository` link on the npm page for `@ghostvue/vue`) for every version in between, upgrade all `@ghostvue/*` packages together (including the `@ghostvue/mcp` pin in `.mcp.json`), run lint, type-check and tests, remove any workaround the release makes unnecessary and its entry in `ghostvue_feedback.md`, and summarize what changed in the commit message. If the release notes cannot be read, say so and ask before upgrading.
 
+## UDS
+
+The UDS Package in `uds/` is optional and is not the main product. For any UDS work, load the matching skill from the `uds-skills` repository before answering or editing:
+
+- What something is, or which repository or doc owns it: `uds-ecosystem`
+- `Package` and `Exemption` resources, gateway exposure, network rules, SSO, policy denials: `uds-package-cr`
+- Package layout (`zarf.yaml`, flavors, images, values, `uds run`, tests), packaging a first-party app: `uds-package-authoring`
+- Bundles (`bundle.uds.hcl`, signing, deploy): `uds-bundles`
+- Versioning, signing and publishing: `uds-package-release`
+- Something on a UDS Core cluster is broken and the cause is unknown: `uds-troubleshooting`
+- Installing or upgrading UDS Core: `uds-core-deploy`
+
+Do not answer UDS version, flavor or bundle-format questions from memory; they change every few weeks. If the skills are not installed, say so and ask. Do not copy the public UDS package template into this repository, and do not add release automation for the package without the project owner's say.
+
 ## Themes
 
 Dark and light themes are both required. Never hard-code a color in a component; use theme tokens. Every new screen is checked in both modes.

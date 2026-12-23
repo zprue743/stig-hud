@@ -52,7 +52,7 @@ The difference from Daybreak is the unit of work. Daybreak hunts for vulnerabili
 - One workspace (one team), any number of repositories, GitHub only.
 - ASD STIG scanning. V6R5 is current as of this spec: 286 rules, 34 CAT I, 230 CAT II, 22 CAT III.
 - Import of any XCCDF STIG as a manual checklist.
-- Providers: OpenAI, Anthropic, Google, and any OpenAI-compatible endpoint. Development and testing use OpenAI only.
+- Providers: OpenAI, Anthropic, Google, Amazon Bedrock, and any OpenAI-compatible endpoint. Development and testing use OpenAI only.
 - CKL and CKLB import and export.
 - Automatic detection of new ASD releases, with a diff and a checklist upgrade.
 - Fix drafting and pull requests.
@@ -64,7 +64,7 @@ The difference from Daybreak is the unit of work. Daybreak hunts for vulnerabili
 - Dynamic testing or exploitation of a running system.
 - SCAP or OVAL automated checks. ASD has no automated benchmark content.
 - GitLab, Bitbucket or local folders.
-- Multi-tenant hosting, billing, SSO beyond GitHub sign-in.
+- Multi-tenant hosting, billing, SSO beyond GitHub sign-in and the OIDC mode of section 13A.
 - eMASS upload. The exported CKL or CKLB is uploaded by hand.
 - AI scanning for STIGs other than ASD. The design leaves room (section 6.3).
 
@@ -80,6 +80,7 @@ Each has a default that the plan assumes. Changing one changes the plan as noted
 | D4 | Checklist in the repository | On by default, in `.stig/`, updated only by pull request. | Off. The app database is then the only record. |
 | D5 | UI library | GhostVue 0.7 (`@ghostvue/nuxt`, `@ghostvue/vue`, `@ghostvue/themes`) on Nuxt 4, with a custom theme. It already has the data table, tree, tabs, dialog, drawer, form, code block, stepper, toast, command palette and chat message parts this app needs. | Plain Vue or another kit. No reason to. |
 | D6 | Classification banner | A marking strip on every page with presets for each classification level, their standard colors, and custom text and color (section 4). On by default as Unclassified. | None. |
+| D7 | Kubernetes and UDS | An optional UDS Package and Helm chart in the same repository (section 13A), built as the last milestone. Docker Compose remains the main product. The app gains OIDC sign-in, which UDS requires. | Leave it out. Drop milestone 7; Bedrock support stays. |
 
 ## 4. Screens
 
@@ -372,11 +373,12 @@ This gives the checklist the same version history as the code, and lets an asses
 
 ### 11.1 Interface
 
-Built on the Vercel AI SDK (`ai` 7.x with `@ai-sdk/openai`, `@ai-sdk/anthropic`, `@ai-sdk/google`, `@ai-sdk/openai-compatible`), which already normalizes chat, tool calling, structured output, streaming and usage across these providers. ASTRA adds a thin registry:
+Built on the Vercel AI SDK (`ai` 7.x with `@ai-sdk/openai`, `@ai-sdk/anthropic`, `@ai-sdk/google`, `@ai-sdk/amazon-bedrock`, `@ai-sdk/openai-compatible`), which already normalizes chat, tool calling, structured output, streaming and usage across these providers. ASTRA adds a thin registry:
 
 ```ts
-type ProviderKind = 'openai' | 'anthropic' | 'google' | 'openai_compatible'
-interface ProviderConfig { id: string; kind: ProviderKind; name: string; baseUrl?: string; apiKey?: string }
+type ProviderKind = 'openai' | 'anthropic' | 'google' | 'bedrock' | 'openai_compatible'
+interface ProviderConfig { id: string; kind: ProviderKind; name: string; baseUrl?: string; apiKey?: string; aws?: AwsConfig }
+interface AwsConfig { region: string; auth: 'default_chain' | 'access_key' | 'api_key'; accessKeyId?: string; secretAccessKey?: string; endpoint?: string; fips?: boolean }
 interface ProviderCapabilities { reachable: boolean; models: string[]; toolCalling: boolean; structuredOutput: boolean; error?: string }
 function createModel(config: ProviderConfig, modelId: string): LanguageModel
 function probeProvider(config: ProviderConfig, modelId?: string): Promise<ProviderCapabilities>
@@ -389,6 +391,7 @@ Adding a provider later means one more case in `createModel` and one more `kind`
 - Model IDs are never hard-coded. The list comes from the provider's models endpoint, and the user can type an ID.
 - Four roles (`profile`, `assess`, `verify`, `fix`) each point at a provider and model. One provider and model for all four is a valid setup.
 - "Test connection" calls `probeProvider`: list models, one tool-call round trip, one structured-output round trip. A model without tool calling cannot be assigned to a role. A model without structured output works through a text-JSON fallback with one retry.
+- **Amazon Bedrock** has three ways to authenticate. `default_chain` uses whatever identity the process already has (an IAM role for the pod or instance, or the standard AWS environment variables) and stores nothing; it is the default and what the UDS package uses. `access_key` stores an access key pair, sealed like any other key. `api_key` stores a Bedrock API key. The model list combines foundation models and inference profiles available in the region, because many models can only be called through an inference profile ID; a typed ID is accepted as with other providers. A region is required, and an optional endpoint host and a FIPS switch cover GovCloud and private VPC endpoints.
 - Keys are encrypted with AES-256-GCM using a key derived from the `ASTRA_SECRET` environment variable. The API returns only the last four characters. Keys are never logged.
 - The scan form states plainly which provider will receive source code.
 - Tests use the AI SDK's mock model. One opt-in integration test runs against OpenAI when `OPENAI_API_KEY` is set.
@@ -450,6 +453,92 @@ packs/asd           overlay.yaml, catalog/ (bundled XCCDF), skills/
 
 ASTRA holds source code citations and provider keys, and its users are people who audit this exact list. It should pass its own scan. Concretely: all access requires sign-in; three roles; an allowlist of GitHub logins; CSRF protection on state-changing routes; parameterized queries only; encrypted secrets; an audit log of sign-ins, setting changes, key changes and exports; no secret in logs or error responses; webhook signatures verified; idle and absolute session timeouts; and the marking banner. Milestone 6 ends by scanning ASTRA with itself.
 
+## 13A. Kubernetes and UDS deployment (optional)
+
+Docker Compose stays the main way to run ASTRA. This section adds a second, optional way: a UDS Package for clusters running UDS Core (Defense Unicorns' Unified Defense Stack), built on a Helm chart that also works on plain Kubernetes. Nothing in the main product depends on it.
+
+All UDS work follows the UDS agent skills (`uds-package-authoring`, `uds-package-cr`, `uds-bundles`, `uds-package-release`, `uds-troubleshooting`). UDS versions, flavors and bundle formats change every few weeks, so the plan tells the implementer to load those skills and read the live template instead of pinning details here. The skills were checked against UDS Core 1.19.0 and UDS CLI 0.43.0.
+
+### 13A.1 Shape
+
+Two charts, the shape UDS uses for its own reference app:
+
+```
+deploy/chart/astra/        The app chart. Plain Helm: Deployment, Service, ServiceAccount, ConfigMap. No Ingress,
+                           NetworkPolicy or ServiceMonitor templates. Usable on any Kubernetes cluster.
+uds/zarf.yaml              Root package: metadata, dev.uds.* annotations, package values, the `upstream` flavor and its image
+uds/common/zarf.yaml       The two charts and their value mappings
+uds/chart/                 Config chart: the UDS `Package` resource and the secret that adapts the database credentials
+uds/values/                common-values.yaml (hardening), upstream-values.yaml (image only)
+uds/zarf-values.yaml       What a deployer may set, with zarf-values.schema.json
+uds/bundle/bundle.uds.hcl  Dev and test bundle (Next mode): postgres-operator plus this package
+uds/tasks.yaml, uds/tests/ `uds run` entry points and the journey test
+uds/docs/                  configuration.md and justifications.md, shipped inside the package
+```
+
+One flavor, `upstream`. Postgres is a separate package (the public `postgres-operator` in the dev bundle) or an external database such as RDS, chosen with a `postgres.internal` value. The package never ships its own database or backup job.
+
+### 13A.2 What the app itself must do
+
+These are requirements on the main product, because a UDS cluster rejects or breaks an app that ignores them. Each is also good practice for the Compose deployment.
+
+- **Container**: runs as numeric user `1000:1000`, listens on port 3000, writes only to `/tmp` and the snapshot directory (both volumes), and works with a read-only root filesystem. No downloads at startup: fonts, the bundled STIG catalog and skills are in the image. The image is built for `amd64` and `arm64`.
+- **Sign-in through the platform**: UDS requires end-user access to go through its Keycloak. ASTRA gains a second sign-in mode, `ASTRA_AUTH_MODE=oidc` (default `github`). In OIDC mode the app is a standard OIDC client; roles come from the token's `groups` claim through `ASTRA_OIDC_OWNER_GROUP`, `ASTRA_OIDC_REVIEWER_GROUP` and `ASTRA_OIDC_VIEWER_GROUP`; a user in none of them is refused. The GitHub App is still what reads repositories and opens pull requests; only who signs in changes.
+- **Private certificate authorities**: every outbound TLS call honors `NODE_EXTRA_CA_CERTS`, so the UDS trust bundle can be mounted.
+- **GitHub Enterprise Server**: `ASTRA_GITHUB_URL` (default `https://github.com`) sets the web and API host, since disconnected environments rarely reach github.com.
+- **No route to DISA**: the `disa` STIG source can be turned off with `ASTRA_STIG_SOURCES=bundled,upload`. The library screen then says updates arrive by upload or by upgrading the package.
+- **Health**: `/api/health` is the readiness and liveness probe. ASTRA has no metrics endpoint in the first release, which `justifications.md` records.
+
+### 13A.3 The `Package` resource
+
+- Ambient mesh mode.
+- `expose`: one entry, the app Service on the tenant gateway, host `astra`.
+- `sso`: native OIDC, client name `ASTRA Login`, client ID `uds-astra`, redirect URI `https://astra.<domain>/auth/oidc`, the generated secret named `astra-sso` and mounted by reference. Group names are package values.
+- `allow`, least privilege, every external rule scoped to the app's service account:
+  - Postgres in its namespace (and the matching ingress rule on the database side through the bundle), or the external database host.
+  - The Keycloak issuer through the tenant gateway, because native OIDC is not opened by the operator.
+  - GitHub: `api.github.com`, `github.com` and `codeload.github.com`, or the one GitHub Enterprise host.
+  - The configured AI provider hosts only (see 13A.4). No `Anywhere` rule.
+  - An `additionalNetworkAllow` value so an environment can add rules without forking.
+- Secrets (`ASTRA_SECRET`, the GitHub App private key, the SSO client secret, database credentials) are read from named Secrets, never from values.
+
+### 13A.4 Amazon Bedrock on UDS
+
+The goal is that a deployer sets three values and has working AI with no key to paste:
+
+```yaml
+bedrock:
+  enabled: true
+  region: us-gov-west-1
+  roleArn: arn:aws-us-gov:iam::<account>:role/astra-bedrock   # IAM Roles for Service Accounts
+  fips: true            # use the -fips endpoints
+  endpoint: ""          # optional: a VPC interface endpoint host, for clusters with no internet route
+```
+
+What the package does with them:
+
+- Annotates the service account with `eks.amazonaws.com/role-arn`, so the pod gets short-lived credentials from the cluster. No access key is stored anywhere.
+- Adds egress rules for exactly `bedrock-runtime[-fips].<region>.amazonaws.com`, `bedrock[-fips].<region>.amazonaws.com` (model listing) and `sts.<region>.amazonaws.com`, or the single `endpoint` host when set.
+- Sets `ASTRA_BEDROCK_REGION` (and the endpoint), which makes the app register an "Amazon Bedrock" provider on first start using the default credential chain. An owner then only picks models for the four roles.
+
+`docs/configuration.md` carries the IAM policy the role needs (`bedrock:InvokeModel`, `bedrock:InvokeModelWithResponseStream`, `bedrock:ListFoundationModels`, `bedrock:ListInferenceProfiles`) and the trust policy for the service account. Clusters that are not on EKS can supply an access key through a Secret instead. Other providers still work on UDS: each needs its host added through `additionalNetworkAllow`, and an in-cluster OpenAI-compatible model server needs only a namespace rule.
+
+Endpoint host names and EKS Pod Identity support are to be confirmed against current AWS documentation during the build (plan Task 26); the host name pattern above is the documented one for Bedrock, including GovCloud.
+
+### 13A.5 Build, test and release
+
+- `uds run default` from `uds/` builds the package, starts a local k3d cluster with UDS Core, deploys the dev bundle and runs the tests. `uds run dev` is the fast loop.
+- The journey test signs in through Keycloak as a user in the owner group, opens the STIG library, creates a checklist from the bundled ASD release and sets one status. That touches the gateway, SSO, the database and the image contents. A second test checks that a user in no group is refused.
+- An upgrade test (once a first release exists) creates a checklist on the previous release and checks it is intact after deploying the new build.
+- The work is finished only when the UDS Package requirements checklist has been gone through and each item is reported as pass, fail, documented exception or not checked.
+- Versions follow the app's own version. Publishing (signing, pushing to an OCI registry) is done by hand with the documented commands at first. No GitHub Actions workflow is added for it until the owner asks, in keeping with section 14.
+
+### 13A.6 Things the owner should know
+
+- **License**: the public UDS package template is AGPL-3.0-or-later, and a repository created from it inherits that license text. ASTRA's `uds/` directory is therefore written from the documented layout, not copied from the template, and the shared `uds-common` tasks are referenced by URL, not vendored. The owner should still make the licensing decision knowingly.
+- **Hardened images**: an environment may require an approved base image (for example Iron Bank). The Dockerfile takes the base image as a build argument so a second image set can be built later without changing the app.
+- **Bedrock data handling**: source code excerpts leave the cluster for AWS when Bedrock is used. Whether that is allowed at a given classification level is the deploying organization's decision. The marking banner does not decide it.
+
 ## 14. CI and GitHub Actions
 
 Two workflows, nothing else for now:
@@ -482,13 +571,15 @@ Each ends with something usable.
 | 4 | Scanning | The full scan, live view and proposal review. |
 | 5 | Fixes and upgrades | Fix pull requests, the repository record, webhook-triggered scans, checklist upgrades. |
 | 6 | Agents and release | The MCP server, the installable skills, catalog sync action, deployment docs, self-scan. |
+| 7 | Kubernetes and UDS (optional) | OIDC sign-in, a Helm chart, and a UDS Package that deploys on UDS Core with Amazon Bedrock wired in. |
 
 ## 17. Open questions
 
-1. D1 to D6 in section 3.
+1. D1 to D7 in section 3.
 2. Which target fields (host name, IP, system name, classification) should checklists default to for exports? STIG Viewer has many; the plan includes host name, FQDN, role and a free-text target comment.
 3. Should viewers (assessors) be able to comment on items? Not planned for the first release.
 4. Is `@astra` the npm scope to use for the MCP server?
+5. For the UDS package: which registry will it be published to, does the target environment require a hardened base image, and may source excerpts be sent to Amazon Bedrock at the intended classification level?
 
 ## 18. Sources
 
@@ -497,3 +588,5 @@ Each ends with something usable.
 - [Use Daybreak in the Responses API](https://developers.openai.com/api/docs/guides/daybreak): current OpenAI model names.
 - [Application Security and Development V6R5 on cyber.trackr.live](https://cyber.trackr.live/stig/Application_Security_and_Development/6/5): version, rule count and severity split.
 - npm registry on 2026-12-23 for package versions: Nuxt 4.7.1, `ai` 7.1.18, Drizzle ORM 0.45.4, pg-boss 12.43.0, Vitest 5.1.2, `@modelcontextprotocol/sdk` 1.32.3, Zod 4.6.7, GhostVue 0.7.0.
+- [UDS documentation](https://docs.defenseunicorns.com/) and the UDS agent skills (`uds-package-authoring`, `uds-package-cr`, `uds-bundles`, `uds-package-release`), checked against UDS Core 1.19.0 and UDS CLI 0.43.0: package layout, requirements, `Package` resource fields.
+- [Amazon Bedrock endpoints and region availability](https://docs.aws.amazon.com/bedrock/latest/userguide/endpoints-region-availability.html): endpoint host pattern, to be re-read at build time. npm: `@ai-sdk/amazon-bedrock` 5.0.171 with `ai` 7.1.18 on 2026-12-23.
