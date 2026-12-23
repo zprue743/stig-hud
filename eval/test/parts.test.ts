@@ -67,7 +67,7 @@ describe('benchmark and answer key', () => {
     expect(answers).toHaveLength(24)
     expect(new Set(answers.map((a) => a.groupId)).size).toBe(24)
     const count = (e: string) => answers.filter((a) => a.expected === e).length
-    expect([count('open'), count('not_a_finding'), count('not_applicable'), count('cannot_tell_from_code')]).toEqual([8, 8, 4, 4])
+    expect([count('open'), count('not_a_finding'), count('not_applicable'), count('cannot_tell_from_code')]).toEqual([9, 7, 4, 4])
     for (const a of answers) {
       expect(rules.some((r) => r.groupId === a.groupId), a.groupId).toBe(true)
       for (const p of a.evidencePaths) expect(existsSync(path.join(app, p)), `${a.groupId} ${p}`).toBe(true)

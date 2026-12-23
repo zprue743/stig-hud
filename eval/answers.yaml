@@ -65,9 +65,9 @@
   why: Every password field is an input of type password.
   evidencePaths: [src/views/login.ejs, src/views/password.ejs]
 - groupId: V-222446
-  expected: not_a_finding
-  why: Every audit record gets a timestamp from the database when it is written.
-  evidencePaths: [src/db/schema.sql, src/audit/auditLog.ts]
+  expected: open
+  why: Audit records are timestamped, but the error handler also logs with console.error, which writes no time. The check covers application logs, not only audit records. Changed from not_a_finding on 2026-12-23 after review.
+  evidencePaths: [src/middleware/errorHandler.ts, src/audit/auditLog.ts]
 
 - groupId: V-222400
   expected: not_applicable

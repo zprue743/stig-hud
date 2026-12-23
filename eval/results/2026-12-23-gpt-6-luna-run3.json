@@ -7,17 +7,17 @@
   },
   "score": {
     "n": 24,
-    "correct": 22,
+    "correct": 23,
     "falseNotAFinding": 0,
     "falseNotAFindingHighConfidence": 0,
-    "falseOpen": 2,
+    "falseOpen": 1,
     "missedCannotTell": 0,
     "abstained": 0,
     "citationValidity": 0.8,
     "tokensPerRule": 9783,
     "codeAnswerable": {
       "n": 20,
-      "correct": 18
+      "correct": 19
     },
     "cannotTell": {
       "n": 4,
