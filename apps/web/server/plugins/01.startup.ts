@@ -11,6 +11,8 @@ import { flagDueReviews } from '../repos/checklists'
 import { applyAccessFile } from '../utils/access-file'
 import { refreshAllProviders } from '../repos/providers'
 import { startBus, stopBus } from '../utils/bus'
+import { runScanJob } from '../jobs/scan'
+import { resumeInterruptedScans, SCAN_QUEUE } from '../repos/scans'
 import { configProblems } from '../utils/config'
 
 /**
@@ -52,6 +54,13 @@ export default defineNitroPlugin(async (nitro) => {
     const r = await refreshAllProviders(db)
     if (r.refreshed + r.failed) console.info(`[providers] model lists refreshed for ${r.refreshed} provider(s), ${r.failed} did not answer`)
   })
+  // Scans run here, one at a time per process; each scan runs its own workers in parallel.
+  await boss.createQueue(SCAN_QUEUE)
+  await boss.work<{ scanId: string }>(SCAN_QUEUE, async (jobs) => {
+    for (const job of jobs) await runScanJob(db, job.data.scanId)
+  })
+  const resumed = await resumeInterruptedScans(db)
+  if (resumed) console.info(`[scan] ${resumed} scan(s) were cut off by a restart and have been queued again`)
   nitro.hooks.hook('close', stopBoss)
 
   // The LISTEN connection that feeds the live event streams.

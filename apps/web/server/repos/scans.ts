@@ -1,0 +1,238 @@
+import {
+  loadPack, planRules, runScan as realRunScan,
+  type Model, type ModelRoleName, type Pack, type ScanEvent, type ScanInput, type ScanResult, type ScanScope, type Workspace,
+} from '@astra/ai'
+import { and, desc, eq, inArray, isNotNull, ne, sql } from 'drizzle-orm'
+import type { Db } from '../db/client'
+import { checklistItems, checklists, evidence, itemEvents, proposals, repositories, scanEvents, scans } from '../db/schema'
+import { codeHostFor } from '../codehost'
+import { fetchSnapshot } from '../codehost/snapshot'
+import { getBoss } from '../jobs/boss'
+import { publish } from '../utils/bus'
+import { ConflictError, NotFoundError, RoleNotConfiguredError } from '../utils/errors'
+import { readPackMeta } from '../utils/pack'
+import { getRules, getVersion } from './catalog'
+import { resolveRole } from './providers'
+import { getSettings } from './settings'
+
+export type ScanTrigger = 'manual' | 'push' | 'pull_request' | 'weekly' | 'fix_verification'
+export type ScanRow = typeof scans.$inferSelect
+export type ScanState = 'queued' | 'running' | 'completed' | 'budget_exhausted' | 'stopped' | 'failed'
+/** What is stored for a scan's scope. A changed-files scope is filled in when the job knows what changed. */
+export type StoredScope = { kind: 'full' } | { kind: 'changed' } | { kind: 'rules'; groupIds: string[] }
+
+/** Files no model is ever shown, whatever the installation's own list says (spec 7.1). */
+export const ALWAYS_EXCLUDED = ['.env*', '**/.env*', '**/secrets/**', '**/*.pem', '**/*.key', '**/*.p12', '*.pem', '*.key', '*.p12']
+export const SCAN_QUEUE = 'scan'
+
+export interface RoleModel { model: Model; label: string; providerConfigId?: string; modelId?: string }
+export interface Snapshot { commit: string; workspace: Workspace; /** Null when there is nothing to compare with, or the host could not say. */ changedPaths: string[] | null }
+
+/** Seams for tests, and the place the job's collaborators are wired. */
+export interface ScanDeps {
+  enqueue?: (scanId: string) => Promise<void>
+  pack?: (slug: string) => Promise<Pack>
+  models?: (db: Db, depth: 'standard' | 'deep') => Promise<Record<ModelRoleName, RoleModel>>
+  snapshot?: (db: Db, scan: ScanRow, since: string | null) => Promise<Snapshot>
+  runScan?: (input: ScanInput, onEvent: (e: ScanEvent) => void) => Promise<ScanResult>
+}
+let deps: ScanDeps = {}
+export function setScanDeps(next: ScanDeps): void { deps = next }
+
+const packs = new Map<string, Promise<Pack>>()
+async function defaultPack(slug: string): Promise<Pack> {
+  if (!packs.has(slug)) packs.set(slug, loadPack(readPackMeta(slug).dir))
+  return packs.get(slug)!
+}
+
+async function defaultModels(db: Db, depth: 'standard' | 'deep'): Promise<Record<ModelRoleName, RoleModel>> {
+  const assess = await resolveRole(db, 'assess')
+  // The profile role falls back to the assess model, so one choice is enough to start scanning.
+  const profile = await resolveRole(db, 'profile').catch((e) => { if (e instanceof RoleNotConfiguredError) return assess; throw e })
+  const verify = depth === 'deep' ? await resolveRole(db, 'verify') : assess
+  return { profile, assess, verify }
+}
+
+async function defaultSnapshot(db: Db, scan: ScanRow, since: string | null): Promise<Snapshot> {
+  const [repo] = await db.select().from(repositories).where(eq(repositories.id, scan.repositoryId))
+  if (!repo) throw new NotFoundError()
+  if (!repo.codeHostId) throw new Error('This repository is not connected to a code host, so there is nothing to scan. Connect it under Admin, Code hosts.')
+  const host = await codeHostFor(db, repo.codeHostId)
+  const ref = { codeHostId: repo.codeHostId, externalId: repo.externalId, fullPath: repo.fullPath, installationId: repo.installationId ?? undefined }
+  const commit = await host.resolveRef(ref, scan.ref)
+  const settings = await getSettings(db)
+  const workspace = await fetchSnapshot(host, ref, commit, { exclude: [...ALWAYS_EXCLUDED, ...settings.exclusionGlobs] })
+  let changedPaths: string[] | null = null
+  if (since) {
+    try {
+      changedPaths = since === commit ? [] : (await host.compare(ref, since, commit)).files.map((f) => f.path)
+    } catch {
+      changedPaths = null // The earlier commit may be gone (a force push). Scan everything.
+    }
+  }
+  return { commit, workspace, changedPaths }
+}
+
+export const scanDeps = () => ({
+  enqueue: deps.enqueue ?? (async (scanId: string) => { await getBoss().send(SCAN_QUEUE, { scanId }, { expireInSeconds: 6 * 3600, retryLimit: 0 }) }),
+  pack: deps.pack ?? defaultPack,
+  models: deps.models ?? defaultModels,
+  snapshot: deps.snapshot ?? defaultSnapshot,
+  runScan: deps.runScan ?? realRunScan,
+})
+
+async function teamOf(db: Db, repositoryId: string): Promise<string | null> {
+  const [r] = await db.select({ teamId: repositories.teamId }).from(repositories).where(eq(repositories.id, repositoryId))
+  return r?.teamId ?? null
+}
+export async function announceScan(db: Pick<Db, 'execute' | 'select'>, scan: Pick<ScanRow, 'id' | 'checklistId' | 'repositoryId'>, type: 'scan.progress' | 'scan.finished'): Promise<void> {
+  await publish(db, { type, scanId: scan.id, checklistId: scan.checklistId, teamId: await teamOf(db as Db, scan.repositoryId) })
+}
+
+/** The checklist a repository's scans work on: its newest active one. */
+export async function activeChecklist(db: Db, repositoryId: string) {
+  const [c] = await db.select().from(checklists).where(and(eq(checklists.repositoryId, repositoryId), eq(checklists.state, 'active'))).orderBy(desc(checklists.createdAt)).limit(1)
+  return c ?? null
+}
+
+export interface StartScanRequest {
+  repositoryId: string
+  ref: string
+  /** Everything, what changed since the last completed scan, or these rules (group IDs). */
+  scope: 'full' | 'changed' | string[]
+  depth: 'standard' | 'deep'
+  trigger: ScanTrigger
+  tokenBudget?: number
+}
+
+/**
+ * Queues a scan. Refuses up front what would otherwise fail later: no checklist, a selected rule
+ * a scan cannot assess, or no usable model chosen for scanning.
+ */
+export async function startScan(db: Db, req: StartScanRequest, actorId: string | null): Promise<string> {
+  const checklist = await activeChecklist(db, req.repositoryId)
+  if (!checklist) throw new NotFoundError('This repository has no checklist yet. Create one before scanning.')
+  const d = scanDeps()
+  let scope: StoredScope = req.scope === 'full' ? { kind: 'full' } : req.scope === 'changed' ? { kind: 'changed' } : { kind: 'rules', groupIds: [...new Set(req.scope)] }
+  if (scope.kind === 'rules') {
+    if (scope.groupIds.length === 0) scope = { kind: 'full' }
+    else {
+      const version = await getVersion(db, checklist.benchmarkVersionId)
+      if (!version) throw new NotFoundError()
+      planRules(await getRules(db, version.id), await d.pack(version.slug), scope) // throws NotScannableError
+    }
+  }
+  const models = await d.models(db, req.depth)
+  const settings = await getSettings(db)
+  const labels: Record<string, string> = { profile: models.profile.label, assess: models.assess.label }
+  if (req.depth === 'deep') labels.verify = models.verify.label
+  const [row] = await db.insert(scans).values({
+    repositoryId: req.repositoryId, checklistId: checklist.id, ref: req.ref.trim() || 'HEAD', trigger: req.trigger, scope, depth: req.depth,
+    tokenBudget: req.tokenBudget ?? settings.defaultTokenBudget, models: labels, startedBy: actorId,
+  }).returning()
+  await d.enqueue(row!.id)
+  await announceScan(db, row!, 'scan.progress')
+  return row!.id
+}
+
+/** The scope the pipeline runs: a changed-files scope needs what changed, earlier evidence and the rules never assessed. */
+export async function resolveScope(db: Db, scan: ScanRow, changedPaths: string[] | null): Promise<ScanScope> {
+  const stored = scan.scope as StoredScope
+  if (stored.kind !== 'changed') return stored
+  if (changedPaths === null) return { kind: 'full' }
+  const items = await db.select({ id: checklistItems.id, groupId: checklistItems.groupId, status: checklistItems.status }).from(checklistItems).where(eq(checklistItems.checklistId, scan.checklistId)).orderBy(checklistItems.groupId)
+  const proposed = new Set((await db.selectDistinct({ id: proposals.checklistItemId }).from(proposals).innerJoin(checklistItems, eq(proposals.checklistItemId, checklistItems.id)).where(eq(checklistItems.checklistId, scan.checklistId))).map((p) => p.id))
+  const cited = await db.select({ groupId: checklistItems.groupId, path: evidence.path }).from(evidence).innerJoin(checklistItems, eq(evidence.checklistItemId, checklistItems.id))
+    .where(and(eq(checklistItems.checklistId, scan.checklistId), eq(evidence.kind, 'code'), isNotNull(evidence.path)))
+  const priorEvidencePaths: Record<string, string[]> = {}
+  for (const c of cited) (priorEvidencePaths[c.groupId] ??= []).push(c.path!)
+  return { kind: 'changed', changedPaths, priorEvidencePaths, neverAssessed: items.filter((i) => i.status === 'not_reviewed' && !proposed.has(i.id)).map((i) => i.groupId) }
+}
+
+/** The commit of the newest completed scan of the same checklist, to compare a changed-files scan with. */
+export async function lastCompletedCommit(db: Db, scan: ScanRow): Promise<string | null> {
+  const [last] = await db.select({ commitSha: scans.commitSha }).from(scans)
+    .where(and(eq(scans.checklistId, scan.checklistId), eq(scans.state, 'completed'), ne(scans.id, scan.id), isNotNull(scans.commitSha))).orderBy(desc(scans.finishedAt)).limit(1)
+  return last?.commitSha ?? null
+}
+
+/**
+ * Turns a scan's assessments into proposals for a person to review. A scan never changes an item's
+ * status. A result that agrees with the current answer only notes that it still holds at this commit.
+ */
+export async function recordResults(db: Db, scanId: string, result: ScanResult, commit: string): Promise<{ proposals: number; reconfirmed: number }> {
+  const [scan] = await db.select().from(scans).where(eq(scans.id, scanId))
+  if (!scan) throw new NotFoundError()
+  const teamId = await teamOf(db, scan.repositoryId)
+  const decided = result.assessments.filter((a) => a.status !== 'undetermined')
+  if (decided.length === 0) return { proposals: 0, reconfirmed: 0 }
+  return db.transaction(async (tx) => {
+    const items = new Map((await tx.select().from(checklistItems).where(and(eq(checklistItems.checklistId, scan.checklistId), inArray(checklistItems.groupId, decided.map((a) => a.groupId))))).map((i) => [i.groupId, i]))
+    let created = 0
+    let reconfirmed = 0
+    for (const a of decided) {
+      const item = items.get(a.groupId)
+      if (!item) continue
+      await tx.update(proposals).set({ state: 'superseded', updatedAt: new Date() }).where(and(eq(proposals.checklistItemId, item.id), eq(proposals.state, 'pending')))
+      if (a.status === item.status) {
+        // No version bump: nothing a reviewer is looking at has changed.
+        await tx.update(checklistItems).set({ reviewedCommit: commit }).where(eq(checklistItems.id, item.id))
+        await tx.insert(itemEvents).values({ checklistItemId: item.id, actor: 'scan', kind: 'reconfirmed', payload: { scanId, commit, confidence: a.confidence } })
+        reconfirmed++
+      } else {
+        const [p] = await tx.insert(proposals).values({ scanId, checklistItemId: item.id, status: a.status, confidence: a.confidence, rationale: a.rationale, draftFindingDetails: a.findingDetails }).returning({ id: proposals.id })
+        if (a.citations.length) {
+          await tx.insert(evidence).values(a.citations.map((c) => ({ proposalId: p!.id, kind: 'code', path: c.path, startLine: c.startLine, endLine: c.endLine, commitSha: commit, quote: c.quote, verified: true })))
+        }
+        created++
+      }
+      await publish(tx, { type: 'proposal.changed', checklistId: scan.checklistId, groupId: a.groupId, teamId })
+    }
+    return { proposals: created, reconfirmed }
+  })
+}
+
+// Scans running in this process, so that a stop request can interrupt the model calls.
+const running = new Map<string, AbortController>()
+export const trackRunning = (scanId: string, c: AbortController) => running.set(scanId, c)
+export const untrackRunning = (scanId: string) => running.delete(scanId)
+
+/** Stops a queued or running scan. What a running scan has already assessed is still recorded. */
+export async function stopScan(db: Db, scanId: string): Promise<void> {
+  const [scan] = await db.select().from(scans).where(eq(scans.id, scanId))
+  if (!scan) throw new NotFoundError()
+  if (scan.state !== 'queued' && scan.state !== 'running') throw new ConflictError('This scan has already finished.')
+  const controller = running.get(scanId)
+  if (scan.state === 'running' && controller) {
+    controller.abort() // The job records what it has and marks the scan stopped.
+    return
+  }
+  await db.update(scans).set({ state: 'stopped', finishedAt: new Date(), updatedAt: new Date() }).where(and(eq(scans.id, scanId), inArray(scans.state, ['queued', 'running'])))
+  await announceScan(db, scan, 'scan.finished')
+}
+
+/**
+ * Called when the worker starts: a scan left in `running` was cut off by a restart. It is queued
+ * again and runs from the beginning, since its snapshot and conversation are gone.
+ */
+export async function resumeInterruptedScans(db: Db): Promise<number> {
+  const cut = await db.select().from(scans).where(eq(scans.state, 'running'))
+  for (const scan of cut) {
+    if (running.has(scan.id)) continue
+    await db.delete(scanEvents).where(eq(scanEvents.scanId, scan.id))
+    await db.update(scans).set({ state: 'queued', phase: null, counters: {}, tokensUsed: 0, error: null, updatedAt: new Date() }).where(eq(scans.id, scan.id))
+    await scanDeps().enqueue(scan.id)
+  }
+  return cut.length
+}
+
+export async function getScan(db: Db, scanId: string): Promise<ScanRow | null> {
+  const [scan] = await db.select().from(scans).where(eq(scans.id, scanId))
+  return scan ?? null
+}
+
+/** Scan counts per state, for a quick "is anything running" check. */
+export async function scanStates(db: Db, checklistId: string): Promise<Record<string, number>> {
+  const rows = await db.select({ state: scans.state, n: sql<number>`count(*)::int` }).from(scans).where(eq(scans.checklistId, checklistId)).groupBy(scans.state)
+  return Object.fromEntries(rows.map((r) => [r.state, r.n]))
+}

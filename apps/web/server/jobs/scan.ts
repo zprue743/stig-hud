@@ -1,0 +1,98 @@
+import { FACTS, scrub, type Fact, type FactValue, type ScanEvent } from '@astra/ai'
+import { and, eq } from 'drizzle-orm'
+import type { Db } from '../db/client'
+import { checklists, scanEvents, scans } from '../db/schema'
+import { getRules, getVersion } from '../repos/catalog'
+import { applyScanProfile, getProfile } from '../repos/profiles'
+import { reportModelFailure } from '../repos/providers'
+import { announceScan, lastCompletedCommit, recordResults, resolveScope, scanDeps, trackRunning, untrackRunning, type RoleModel } from '../repos/scans'
+import { getSettings } from '../repos/settings'
+import { NotFoundError } from '../utils/errors'
+
+/** How often, at most, the pages watching a scan are told that something happened. */
+const ANNOUNCE_EVERY_MS = 500
+
+/**
+ * Runs one queued scan from start to finish: fetch the commit, run the pipeline, keep its events,
+ * turn its results into proposals. Every outcome, failure included, ends with the scan in a final
+ * state and the fetched files removed.
+ */
+export async function runScanJob(db: Db, scanId: string): Promise<void> {
+  const [scan] = await db.update(scans).set({ state: 'running', phase: null, error: null, updatedAt: new Date() }).where(and(eq(scans.id, scanId), eq(scans.state, 'queued'))).returning()
+  if (!scan) return // Finished, stopped, or picked up by another worker.
+  const d = scanDeps()
+  const controller = new AbortController()
+  trackRunning(scanId, controller)
+  await announceScan(db, scan, 'scan.progress')
+
+  // Events arrive from several workers at once; they are written one at a time so `seq` is their order.
+  let seq = 0
+  let writes: Promise<unknown> = Promise.resolve()
+  let lastAnnounced = 0
+  const write = (worker: string, kind: string, payload: Record<string, unknown>, update?: Partial<typeof scans.$inferInsert>) => {
+    writes = writes.then(async () => {
+      await db.insert(scanEvents).values({ scanId, seq: ++seq, worker, kind, payload })
+      if (update) await db.update(scans).set({ ...update, updatedAt: new Date() }).where(eq(scans.id, scanId))
+      if (update || Date.now() - lastAnnounced >= ANNOUNCE_EVERY_MS) {
+        lastAnnounced = Date.now()
+        await announceScan(db, scan, 'scan.progress')
+      }
+    }).catch((e: unknown) => console.error('[scan]', scanId, 'could not save an event:', e instanceof Error ? e.message : e))
+  }
+  const onEvent = (e: ScanEvent) => {
+    if (e.kind === 'phase') write('', 'phase', { phase: e.phase }, { phase: e.phase })
+    else if (e.kind === 'worker') write(e.worker, e.event.kind, { name: e.event.name ?? null, summary: e.event.summary })
+    else if (e.kind === 'assessment') write('', 'assessment', { groupId: e.assessment.groupId, status: e.assessment.status, confidence: e.assessment.confidence, dropped: e.dropped })
+    else write('', 'counters', { ...e.counters }, { counters: e.counters, tokensUsed: e.counters.tokens })
+  }
+
+  let workspace: { dispose(): Promise<void> } | undefined
+  try {
+    const version = await getVersion(db, (await checklistVersion(db, scan.checklistId)))
+    if (!version) throw new NotFoundError('The checklist of this scan no longer exists.')
+    const [rules, pack, saved, settings, models] = await Promise.all([getRules(db, version.id), d.pack(version.slug), getProfile(db, scan.repositoryId), getSettings(db), d.models(db, scan.depth as 'standard' | 'deep')])
+    const since = (scan.scope as { kind: string }).kind === 'changed' ? await lastCompletedCommit(db, scan) : null
+    const snap = await d.snapshot(db, scan, since)
+    workspace = snap.workspace
+    await db.update(scans).set({ commitSha: snap.commit }).where(eq(scans.id, scanId))
+
+    const result = await d.runScan({
+      workspace: snap.workspace, rules, pack,
+      profile: { facts: Object.fromEntries(FACTS.map((f) => [f, saved.facts[f].value])) as Record<Fact, FactValue>, locked: FACTS.filter((f: Fact) => saved.facts[f].locked), notes: saved.notes },
+      scope: await resolveScope(db, scan, snap.changedPaths), depth: scan.depth as 'standard' | 'deep',
+      models: { profile: models.profile.model, assess: models.assess.model, verify: models.verify.model },
+      budget: { limit: scan.tokenBudget, used: 0 }, workerCount: settings.workerCount, signal: controller.signal,
+    }, onEvent)
+    await writes
+
+    const recorded = await recordResults(db, scanId, result, snap.commit)
+    await applyScanProfile(db, scan.repositoryId, result.profileFacts, result.profileNotes)
+    for (const f of result.modelFailures) {
+      const m: RoleModel = models[f.role]
+      if (m.providerConfigId && m.modelId) await reportModelFailure(db, m.providerConfigId, m.modelId, Object.assign(new Error(f.error), { statusCode: f.status }))
+    }
+    const state = controller.signal.aborted ? 'stopped' : result.state
+    write('', 'finished', { state, ...recorded, undetermined: result.undetermined, reasons: result.reasons, modelFailures: result.modelFailures.map((f) => ({ role: f.role, error: f.error })) })
+    await writes
+    await db.update(scans).set({
+      state, phase: 'record', tokensUsed: result.tokens, finishedAt: new Date(), updatedAt: new Date(),
+      profileSnapshot: { facts: result.profileFacts, notes: result.profileNotes || saved.notes },
+      error: result.modelFailures.length && result.undetermined.length ? `The AI provider failed during the scan: ${result.modelFailures[0]!.error}` : null,
+    }).where(eq(scans.id, scanId))
+  } catch (err) {
+    await writes
+    const message = scrub(err instanceof Error ? err.message : String(err))
+    console.error('[scan]', scanId, 'failed:', message)
+    await db.update(scans).set({ state: controller.signal.aborted ? 'stopped' : 'failed', error: controller.signal.aborted ? null : message, finishedAt: new Date(), updatedAt: new Date() }).where(eq(scans.id, scanId))
+  } finally {
+    untrackRunning(scanId)
+    await workspace?.dispose().catch(() => {})
+    await announceScan(db, scan, 'scan.finished').catch(() => {})
+  }
+}
+
+async function checklistVersion(db: Db, checklistId: string): Promise<string> {
+  const [c] = await db.select({ versionId: checklists.benchmarkVersionId }).from(checklists).where(eq(checklists.id, checklistId))
+  if (!c) throw new NotFoundError('The checklist of this scan no longer exists.')
+  return c.versionId
+}
