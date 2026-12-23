@@ -1,4 +1,6 @@
-# STIG HUD design spec
+# ASTRA design spec
+
+ASTRA stands for Application Security Tracking, Remediation and Audit. The repository keeps its original name, `stig-hud`.
 
 Date: 2026-12-23. Status: draft for the owner's review. No code is written until this is approved.
 
@@ -6,7 +8,7 @@ Companion files: the [implementation plan](../plans/2026-12-23-stig-hud.md) and 
 
 ## 1. What this is
 
-STIG HUD is a web app that reviews a GitHub repository against the DISA Application Security and Development (ASD) STIG, keeps the STIG checklist for that repository up to date, and helps the team fix what it finds.
+ASTRA is a web app that reviews a GitHub repository against the DISA Application Security and Development (ASD) STIG, keeps the STIG checklist for that repository up to date, and helps the team fix what it finds.
 
 It does three jobs:
 
@@ -29,9 +31,9 @@ It does three jobs:
 
 ### What it borrows from OpenAI's Daybreak
 
-Daybreak's Defense Factory is the model for the workflow and the feel: an overview of open findings by severity, a findings list, a finding page with evidence and a proposed fix, scan history, a live scan view, and a diff to review before a pull request. Its loop is scan, triage, validate, patch, verify, record. STIG HUD maps that loop onto a compliance checklist:
+Daybreak's Defense Factory is the model for the workflow and the feel: an overview of open findings by severity, a findings list, a finding page with evidence and a proposed fix, scan history, a live scan view, and a diff to review before a pull request. Its loop is scan, triage, validate, patch, verify, record. ASTRA maps that loop onto a compliance checklist:
 
-| Daybreak step | STIG HUD equivalent |
+| Daybreak step | ASTRA equivalent |
 | --- | --- |
 | Threat model for the repository | **System profile**: what the application is, how users sign in, what it stores, what it does not have (SOAP, mobile code, and so on). Drives applicability. |
 | Scan | **Scan**: profile, applicability, assess, verify, record. |
@@ -41,7 +43,7 @@ Daybreak's Defense Factory is the model for the workflow and the feel: an overvi
 | Verify | The rule is re-assessed on the fix branch, and again on the merge commit. |
 | Record in `AGENTS.md` and `SECURITY.md` | **Repository record** in `.stig/`: the checklist (CKLB) and the system profile, updated by pull request. |
 
-The difference from Daybreak is the unit of work. Daybreak hunts for vulnerabilities, and its list is whatever it finds. STIG HUD works a fixed list of 286 requirements, and every one must end with a defensible answer.
+The difference from Daybreak is the unit of work. Daybreak hunts for vulnerabilities, and its list is whatever it finds. ASTRA works a fixed list of 286 requirements, and every one must end with a defensible answer.
 
 ## 2. Scope
 
@@ -120,7 +122,7 @@ The light theme uses darker shades of the same status hues, chosen so text meets
 - **Benchmark**: a STIG, for example "Application Security and Development". Identified by a slug (`asd`).
 - **Benchmark version**: one release, for example V6R5. Immutable once imported.
 - **Rule**: one requirement in one version. Carries the group ID (`V-222607`), rule ID (`SV-222607r1043185_rule`), STIG ID (`APSC-DV-002540`), severity, title, discussion, check text, fix text and CCIs.
-- **Rule pack**: STIG HUD's own data that makes a benchmark scannable. For each rule: how it is checked, which family it belongs to, applicability hints. Plus the skills (assessment procedures) for each family.
+- **Rule pack**: ASTRA's own data that makes a benchmark scannable. For each rule: how it is checked, which family it belongs to, applicability hints. Plus the skills (assessment procedures) for each family.
 - **Checklist**: one repository's answers for one benchmark version.
 - **Checklist item**: one rule's answer: status, finding details, comments, optional severity override.
 - **Status**: `not_reviewed`, `open`, `not_a_finding`, `not_applicable`. These are the four STIG Viewer statuses and the only ones.
@@ -193,7 +195,7 @@ DISA publishes each STIG as a zip containing an XCCDF 1.1 XML file (`*_Manual-xc
 DISA releases STIG updates roughly quarterly. Three sources implement one interface, tried in order:
 
 1. **`disa`**: DISA's public download host. DISA has no public index or API, and its site is a JavaScript application, so discovery is by probing predictable file names. For the tracked benchmark at VxRy the source requests `U_ASD_V{x}R{y+1}_STIG.zip` and `U_ASD_V{x+1}R1_STIG.zip` under `https://dl.dod.cyber.mil/wp-content/uploads/stigs/zip/`. A 200 response with a zip containing a parsable XCCDF whose version is newer is a new release.
-2. **`bundled`**: XCCDF files committed under `packs/asd/catalog/` in the STIG HUD repository. A weekly GitHub Action runs the same probe and opens a pull request when it finds a release. A self-hosted instance with no route to DISA gets new releases by updating the app.
+2. **`bundled`**: XCCDF files committed under `packs/asd/catalog/` in the ASTRA repository. A weekly GitHub Action runs the same probe and opens a pull request when it finds a release. A self-hosted instance with no route to DISA gets new releases by updating the app.
 3. **`upload`**: the user uploads a STIG zip or XCCDF file in the library screen. Always available, and the only route for air-gapped installs.
 
 The app runs the check nightly at 02:00 server time and on demand. A new version is imported, diffed against the version in use, and announced on the overview. Nothing changes in any checklist until the user upgrades it.
@@ -356,7 +358,7 @@ This gives the checklist the same version history as the code, and lets an asses
 
 ### 11.1 Interface
 
-Built on the Vercel AI SDK (`ai` 7.x with `@ai-sdk/openai`, `@ai-sdk/anthropic`, `@ai-sdk/google`, `@ai-sdk/openai-compatible`), which already normalizes chat, tool calling, structured output, streaming and usage across these providers. STIG HUD adds a thin registry:
+Built on the Vercel AI SDK (`ai` 7.x with `@ai-sdk/openai`, `@ai-sdk/anthropic`, `@ai-sdk/google`, `@ai-sdk/openai-compatible`), which already normalizes chat, tool calling, structured output, streaming and usage across these providers. ASTRA adds a thin registry:
 
 ```ts
 type ProviderKind = 'openai' | 'anthropic' | 'google' | 'openai_compatible'
@@ -373,7 +375,7 @@ Adding a provider later means one more case in `createModel` and one more `kind`
 - Model IDs are never hard-coded. The list comes from the provider's models endpoint, and the user can type an ID.
 - Four roles (`profile`, `assess`, `verify`, `fix`) each point at a provider and model. One provider and model for all four is a valid setup.
 - "Test connection" calls `probeProvider`: list models, one tool-call round trip, one structured-output round trip. A model without tool calling cannot be assigned to a role. A model without structured output works through a text-JSON fallback with one retry.
-- Keys are encrypted with AES-256-GCM using a key derived from the `STIG_HUD_SECRET` environment variable. The API returns only the last four characters. Keys are never logged.
+- Keys are encrypted with AES-256-GCM using a key derived from the `ASTRA_SECRET` environment variable. The API returns only the last four characters. Keys are never logged.
 - The scan form states plainly which provider will receive source code.
 - Tests use the AI SDK's mock model. One opt-in integration test runs against OpenAI when `OPENAI_API_KEY` is set.
 
@@ -389,9 +391,9 @@ A skill is a directory with a `SKILL.md` in the Agent Skills format (front matte
 
 The scan loads the family skill as the worker's instructions. The same directory is installable into Claude Code, Codex or any agent that reads skills, so a developer's own agent assesses and fixes the same way the app does.
 
-### 12.2 STIG HUD's MCP server
+### 12.2 ASTRA's MCP server
 
-`packages/mcp`, published as `@stig-hud/mcp`. It runs over stdio and talks to a STIG HUD instance with a personal API token. Tools:
+`packages/mcp`, published as `@astra/mcp`. It runs over stdio and talks to a ASTRA instance with a personal API token. Tools:
 
 | Tool | Purpose |
 | --- | --- |
@@ -405,7 +407,7 @@ The scan loads the family skill as the worker's instructions. The same directory
 
 There is no tool that sets a status directly. An outside agent has the same authority as a scan: it can propose.
 
-### 12.3 For building STIG HUD itself
+### 12.3 For building ASTRA itself
 
 GhostVue is kept on its latest release: Dependabot opens weekly pull requests for the `@ghostvue/*` packages, and release notes are read before each upgrade. Anything GhostVue lacks or makes awkward is recorded in `ghostvue_feedback.md` at the repository root for the project owner to pass to the GhostVue team, including every workaround built in this repository. `CLAUDE.md` carries both rules for coding agents.
 
@@ -428,11 +430,11 @@ packs/asd           overlay.yaml, catalog/ (bundled XCCDF), skills/
 - **GitHub**: one GitHub App for sign-in (OAuth user tokens), repository access (installation tokens), webhooks and pull requests, through Octokit.
 - **Sessions**: `nuxt-auth-utils` sealed cookies, `HttpOnly`, `Secure`, `SameSite=Lax`, idle timeout 15 minutes by default.
 - **Validation**: Zod 4 at every API boundary and for every model output.
-- **Deployment**: a `Dockerfile` and a `docker-compose.yml` with the app and Postgres. Required environment: `DATABASE_URL`, `STIG_HUD_SECRET`, `NUXT_PUBLIC_BASE_URL`.
+- **Deployment**: a `Dockerfile` and a `docker-compose.yml` with the app and Postgres. Required environment: `DATABASE_URL`, `ASTRA_SECRET`, `NUXT_PUBLIC_BASE_URL`.
 
 ### Security of the app itself
 
-STIG HUD holds source code citations and provider keys, and its users are people who audit this exact list. It should pass its own scan. Concretely: all access requires sign-in; three roles; an allowlist of GitHub logins; CSRF protection on state-changing routes; parameterized queries only; encrypted secrets; an audit log of sign-ins, setting changes, key changes and exports; no secret in logs or error responses; webhook signatures verified; idle and absolute session timeouts; and the marking banner. Milestone 6 ends by scanning STIG HUD with itself.
+ASTRA holds source code citations and provider keys, and its users are people who audit this exact list. It should pass its own scan. Concretely: all access requires sign-in; three roles; an allowlist of GitHub logins; CSRF protection on state-changing routes; parameterized queries only; encrypted secrets; an audit log of sign-ins, setting changes, key changes and exports; no secret in logs or error responses; webhook signatures verified; idle and absolute session timeouts; and the marking banner. Milestone 6 ends by scanning ASTRA with itself.
 
 ## 14. CI and GitHub Actions
 
@@ -472,7 +474,7 @@ Each ends with something usable.
 1. D1 to D6 in section 3.
 2. Which target fields (host name, IP, system name, classification) should checklists default to for exports? STIG Viewer has many; the plan includes host name, FQDN, role and a free-text target comment.
 3. Should viewers (assessors) be able to comment on items? Not planned for the first release.
-4. Is `@stig-hud` the npm scope to use for the MCP server?
+4. Is `@astra` the npm scope to use for the MCP server?
 
 ## 18. Sources
 

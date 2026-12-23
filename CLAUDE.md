@@ -1,4 +1,6 @@
-# STIG HUD: instructions for coding agents
+# ASTRA: instructions for coding agents
+
+ASTRA stands for Application Security Tracking, Remediation and Audit. The repository keeps its original name, `stig-hud`.
 
 Read `docs/superpowers/specs/2026-12-23-stig-hud-design.md` and `docs/superpowers/plans/2026-12-23-stig-hud.md` before changing anything.
 
