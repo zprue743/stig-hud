@@ -56,6 +56,9 @@ importers:
       '@ghostvue/vue':
         specifier: 0.7.0
         version: 0.7.0(vue@3.5.48(typescript@5.9.3))
+      ai:
+        specifier: 7.1.20
+        version: 7.1.20(zod@4.6.7)
       diff:
         specifier: ^9.0.0
         version: 9.0.0

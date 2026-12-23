@@ -1,0 +1,191 @@
+import { createModel, listModels, open, probeProvider, ProviderConfigError, seal, type Model, type ProviderConfig, type ProviderKind } from '@astra/ai'
+import { asc, eq } from 'drizzle-orm'
+import type { Db } from '../db/client'
+import { modelRoles, providerConfigs } from '../db/schema'
+import { appSecret } from '../utils/config'
+import { ConflictError, NotFoundError, ProviderRuleError, RoleNotConfiguredError } from '../utils/errors'
+
+export const ROLES = ['profile', 'assess', 'verify', 'fix'] as const
+export type ModelRole = (typeof ROLES)[number]
+export const KIND_NAME: Record<ProviderKind, string> = { openai: 'OpenAI', anthropic: 'Anthropic', google: 'Google', openai_compatible: 'OpenAI-compatible' }
+
+/** Seams for tests: a fetch for the model list and a factory for the model that is probed or used. */
+export interface ProviderDeps { fetchImpl?: typeof fetch; model?: (config: ProviderConfig, modelId: string) => Model }
+let deps: ProviderDeps = {}
+export function setProviderDeps(next: ProviderDeps): void { deps = next }
+
+interface Tested { toolCalling: boolean; structuredOutput: boolean }
+/** What the last tests learned. `models` is the provider's own list for the saved key. */
+interface Stored { reachable?: boolean; models?: string[]; tested?: Record<string, Tested>; error?: string }
+type Row = typeof providerConfigs.$inferSelect
+
+export interface ProviderView {
+  id: string; kind: ProviderKind; name: string; baseUrl: string | null; hasKey: boolean; keyLast4: string | null
+  reachable: boolean | null; models: string[]; tested: Record<string, Tested>; error: string | null; lastTestedAt: Date | null
+}
+/** The only shape of a provider that leaves the server: no key and no ciphertext. */
+export function view(row: Row): ProviderView {
+  const c = row.capabilities as Stored
+  return {
+    id: row.id, kind: row.kind as ProviderKind, name: row.name, baseUrl: row.baseUrl, hasKey: !!row.keyCiphertext, keyLast4: row.keyLast4,
+    reachable: c.reachable ?? null, models: c.models ?? [], tested: c.tested ?? {}, error: c.error ?? null, lastTestedAt: row.lastTestedAt,
+  }
+}
+
+function configOf(row: Row): ProviderConfig {
+  return {
+    id: row.id, kind: row.kind as ProviderKind, name: row.name,
+    ...(row.baseUrl ? { baseUrl: row.baseUrl } : {}),
+    ...(row.keyCiphertext ? { apiKey: open(row.keyCiphertext, appSecret()) } : {}),
+  }
+}
+const modelFor = (config: ProviderConfig, modelId: string): Model => (deps.model ?? createModel)(config, modelId)
+const last4 = (key: string) => key.slice(-4)
+
+async function rowOf(db: Db, id: string): Promise<Row> {
+  const [row] = await db.select().from(providerConfigs).where(eq(providerConfigs.id, id))
+  if (!row) throw new NotFoundError()
+  return row
+}
+
+export async function listProviders(db: Db): Promise<ProviderView[]> {
+  return (await db.select().from(providerConfigs).orderBy(asc(providerConfigs.createdAt))).map(view)
+}
+
+export interface ProviderInput { kind: ProviderKind; name?: string; baseUrl?: string; apiKey?: string }
+/** Checks the settings the way the model factory will, so a bad one is refused when saved. */
+function check(config: ProviderConfig): void {
+  createModel(config, 'check')
+}
+
+export async function addProvider(db: Db, input: ProviderInput): Promise<ProviderView> {
+  const name = input.name?.trim() || KIND_NAME[input.kind]
+  const apiKey = input.apiKey?.trim() || undefined
+  const baseUrl = input.baseUrl?.trim().replace(/\/+$/, '') || undefined
+  check({ id: 'new', kind: input.kind, name, baseUrl, apiKey })
+  if (input.kind !== 'openai_compatible') {
+    const [existing] = await db.select({ id: providerConfigs.id }).from(providerConfigs).where(eq(providerConfigs.kind, input.kind))
+    if (existing) throw new ConflictError(`${KIND_NAME[input.kind]} is already set up. Replace its key instead.`, { id: existing.id })
+  }
+  const [row] = await db.insert(providerConfigs).values({
+    kind: input.kind, name, baseUrl: baseUrl ?? null,
+    keyCiphertext: apiKey ? seal(apiKey, appSecret()) : null, keyLast4: apiKey ? last4(apiKey) : null,
+  }).returning()
+  return view(row!)
+}
+
+/** Changes a provider. A new key or address drops what was learned, because the models may differ. */
+export async function updateProvider(db: Db, id: string, patch: { name?: string; baseUrl?: string; apiKey?: string | null }): Promise<{ provider: ProviderView; keyChanged: boolean }> {
+  const row = await rowOf(db, id)
+  const current = configOf(row)
+  const name = patch.name?.trim() || row.name
+  const baseUrl = patch.baseUrl === undefined ? row.baseUrl : patch.baseUrl.trim().replace(/\/+$/, '') || null
+  const apiKey = patch.apiKey === undefined ? current.apiKey : patch.apiKey?.trim() || undefined
+  check({ id, kind: current.kind, name, baseUrl: baseUrl ?? undefined, apiKey })
+  const keyChanged = patch.apiKey !== undefined && apiKey !== current.apiKey
+  const reset = keyChanged || baseUrl !== row.baseUrl
+  const [next] = await db.update(providerConfigs).set({
+    name, baseUrl,
+    ...(keyChanged ? { keyCiphertext: apiKey ? seal(apiKey, appSecret()) : null, keyLast4: apiKey ? last4(apiKey) : null } : {}),
+    ...(reset ? { capabilities: {}, lastTestedAt: null } : {}),
+  }).where(eq(providerConfigs.id, id)).returning()
+  return { provider: view(next!), keyChanged }
+}
+
+export async function removeProvider(db: Db, id: string): Promise<ProviderView> {
+  const row = await rowOf(db, id)
+  await db.delete(providerConfigs).where(eq(providerConfigs.id, id))
+  return view(row)
+}
+
+async function remember(db: Db, row: Row, patch: Stored): Promise<void> {
+  const before = row.capabilities as Stored
+  await db.update(providerConfigs).set({ capabilities: { ...before, ...patch, tested: { ...before.tested, ...patch.tested } }, lastTestedAt: new Date() }).where(eq(providerConfigs.id, row.id))
+}
+
+/** Asks the provider which models the saved key can use, and stores the answer. */
+export async function refreshModels(db: Db, id: string): Promise<string[]> {
+  const row = await rowOf(db, id)
+  const models = await listModels(configOf(row), deps.fetchImpl)
+  await remember(db, row, { reachable: true, models, error: undefined })
+  return models
+}
+
+export interface TestResult { reachable: boolean; models: string[]; toolCalling?: boolean; structuredOutput?: boolean; error?: string }
+/**
+ * Tests a provider. With no model it only reads the model list, which costs nothing.
+ * With a model it also makes two very small calls to learn whether tools and structured output work.
+ */
+export async function testProvider(db: Db, id: string, modelId?: string): Promise<TestResult> {
+  const row = await rowOf(db, id)
+  const config = configOf(row)
+  if (!modelId) {
+    try {
+      const models = await listModels(config, deps.fetchImpl)
+      await remember(db, row, { reachable: true, models, error: undefined })
+      return { reachable: true, models }
+    } catch (e) {
+      const error = (e as Error).message
+      await remember(db, row, { reachable: false, error })
+      return { reachable: false, models: [], error }
+    }
+  }
+  const result = await probeProvider(config, modelId, { fetchImpl: deps.fetchImpl, model: modelFor(config, modelId) })
+  const listed = result.models.includes(modelId)
+  await remember(db, row, {
+    reachable: result.reachable, error: result.error,
+    ...(result.reachable ? { models: result.models } : {}),
+    ...(listed ? { tested: { [modelId]: { toolCalling: result.toolCalling, structuredOutput: result.structuredOutput } } } : {}),
+  })
+  return result
+}
+
+export interface RoleView { role: ModelRole; providerConfigId: string | null; modelId: string | null; label: string | null; structuredOutput: boolean | null }
+export async function listRoles(db: Db): Promise<RoleView[]> {
+  const rows = await db.select({ role: modelRoles.role, providerConfigId: modelRoles.providerConfigId, modelId: modelRoles.modelId, name: providerConfigs.name, capabilities: providerConfigs.capabilities })
+    .from(modelRoles).innerJoin(providerConfigs, eq(providerConfigs.id, modelRoles.providerConfigId))
+  return ROLES.map((role) => {
+    const r = rows.find((x) => x.role === role)
+    if (!r) return { role, providerConfigId: null, modelId: null, label: null, structuredOutput: null }
+    return { role, providerConfigId: r.providerConfigId, modelId: r.modelId, label: `${r.name}, ${r.modelId}`, structuredOutput: (r.capabilities as Stored).tested?.[r.modelId]?.structuredOutput ?? null }
+  })
+}
+
+/**
+ * Gives a job to a model. The model must be one the saved key can use and must call tools;
+ * a model that has not been tested yet is tested first.
+ */
+export async function setRole(db: Db, role: ModelRole, providerConfigId: string | null, modelId?: string): Promise<void> {
+  if (!providerConfigId) {
+    await db.delete(modelRoles).where(eq(modelRoles.role, role))
+    return
+  }
+  if (!modelId) throw new ProviderRuleError('Choose a model.')
+  let row = await rowOf(db, providerConfigId)
+  if (!(row.capabilities as Stored).tested?.[modelId]) {
+    const result = await testProvider(db, providerConfigId, modelId)
+    if (!result.reachable) throw new ProviderRuleError(`${row.name} could not be reached: ${result.error ?? 'no answer'}`)
+    if (!result.models.includes(modelId)) throw new ProviderRuleError(result.error ?? `The saved key cannot use ${modelId}.`)
+    row = await rowOf(db, providerConfigId)
+  }
+  const stored = row.capabilities as Stored
+  if (!stored.models?.includes(modelId)) throw new ProviderRuleError(`The saved key cannot use ${modelId}.`)
+  if (!stored.tested?.[modelId]?.toolCalling) throw new ProviderRuleError(`${modelId} did not call a tool when tested. Scans need tool calling, so it cannot be given a job.`)
+  await db.insert(modelRoles).values({ role, providerConfigId, modelId })
+    .onConflictDoUpdate({ target: modelRoles.role, set: { providerConfigId, modelId } })
+}
+
+/** The model that does a job. Throws RoleNotConfiguredError when no model is chosen. */
+export async function resolveRole(db: Db, role: ModelRole): Promise<{ model: Model; label: string; structuredOutput: boolean; providerConfigId: string; modelId: string }> {
+  const [r] = await db.select().from(modelRoles).where(eq(modelRoles.role, role))
+  if (!r) throw new RoleNotConfiguredError(role)
+  const row = await rowOf(db, r.providerConfigId)
+  return {
+    model: modelFor(configOf(row), r.modelId),
+    label: `${row.name}, ${r.modelId}`,
+    structuredOutput: (row.capabilities as Stored).tested?.[r.modelId]?.structuredOutput ?? false,
+    providerConfigId: row.id, modelId: r.modelId,
+  }
+}
+
+export { ProviderConfigError, ProviderRuleError, RoleNotConfiguredError }

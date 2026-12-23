@@ -14,6 +14,9 @@ export default definePolicy('installation.manage', async (_event, { db }) => {
     sessionIdleMinutes: s.sessionIdleMinutes,
     reviewIntervalDays: s.reviewIntervalDays,
     poamDueDays: s.poamDueDays as { high: number; medium: number; low: number },
+    defaultTokenBudget: s.defaultTokenBudget,
+    workerCount: s.workerCount,
+    exclusionGlobs: s.exclusionGlobs,
     authMode: authMode(),
     stigSources: enabledSources(),
   }

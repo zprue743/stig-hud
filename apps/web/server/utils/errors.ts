@@ -13,3 +13,17 @@ export class ConflictError extends Error {
 export class DecisionInvalidError extends Error {
   constructor(public readonly errors: DecisionError[]) { super('The decision is missing required details.'); this.name = 'DecisionInvalidError' }
 }
+
+export class RoleNotConfiguredError extends Error {
+  constructor(public role: string) {
+    super(`No model is chosen for the ${role} job. An admin can choose one under AI providers.`)
+    this.name = 'RoleNotConfiguredError'
+  }
+}
+/** A request the provider settings cannot satisfy: answered with 422. */
+export class ProviderRuleError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'ProviderRuleError'
+  }
+}

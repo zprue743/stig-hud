@@ -12,6 +12,7 @@ const pages = (): { name: string; path: string; primary?: { role: 'button' | 'li
   { name: 'library', path: '/library' },
   { name: 'admin', path: '/admin' },
   { name: 'admin people', path: '/admin/people' },
+  { name: 'AI providers', path: '/admin/providers', primary: { role: 'button', name: 'Save limits' } },
   { name: 'admin settings', path: '/admin/settings', primary: { role: 'button', name: 'Save banner' } },
 ]
 

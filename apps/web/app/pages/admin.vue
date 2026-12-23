@@ -6,6 +6,7 @@ const links = [
   { to: '/admin/mappings', label: 'Group mappings' },
   { to: '/admin/repositories', label: 'Repositories' },
   { to: '/admin/access', label: 'Who can see what' },
+  { to: '/admin/providers', label: 'AI providers' },
   { to: '/admin/settings', label: 'Installation settings' },
   { to: '/admin/audit', label: 'Audit log' },
 ]

@@ -21,6 +21,7 @@
     "@ghostvue/nuxt": "0.7.0",
     "@ghostvue/themes": "0.7.0",
     "@ghostvue/vue": "0.7.0",
+    "ai": "7.1.20",
     "diff": "^9.0.0",
     "drizzle-orm": "^0.45.4",
     "fflate": "^0.8.4",

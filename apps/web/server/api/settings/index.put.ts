@@ -19,6 +19,9 @@ const Body = z.object({
   marking: Marking.optional(),
   sessionIdleMinutes: z.number().int().min(1).max(720).optional(),
   reviewIntervalDays: z.number().int().min(1).max(730).nullable().optional(),
+  defaultTokenBudget: z.number().int().min(10_000).max(100_000_000).optional(),
+  workerCount: z.number().int().min(1).max(16).optional(),
+  exclusionGlobs: z.array(z.string().trim().min(1).max(200)).max(100).optional(),
   poamDueDays: z.object({ high: z.number().int().min(1).max(3650), medium: z.number().int().min(1).max(3650), low: z.number().int().min(1).max(3650) }).optional(),
 })
 
@@ -45,5 +48,8 @@ export default definePolicy('installation.manage', async (event, { db, user }) =
     sessionIdleMinutes: row.sessionIdleMinutes,
     reviewIntervalDays: row.reviewIntervalDays,
     poamDueDays: row.poamDueDays as { high: number; medium: number; low: number },
+    defaultTokenBudget: row.defaultTokenBudget,
+    workerCount: row.workerCount,
+    exclusionGlobs: row.exclusionGlobs,
   }
 })
