@@ -1,11 +1,11 @@
 import {
-  loadPack, planRules, runScan as realRunScan,
+  loadPack, overlayFor, planRules, runScan as realRunScan, scannable,
   type Model, type ModelRoleName, type Pack, type ScanEvent, type ScanInput, type ScanResult, type ScanScope, type Workspace,
 } from '@astra/ai'
 import { isCatI, MANUAL_REVIEW_TEXT, needsCloserLook, offerFor } from '@astra/core'
-import { and, desc, eq, inArray, isNotNull, ne, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, gt, inArray, isNotNull, ne, sql } from 'drizzle-orm'
 import type { Db } from '../db/client'
-import { checklistItems, checklists, evidence, itemEvents, proposals, repositories, scanEvents, scans } from '../db/schema'
+import { checklistItems, checklists, evidence, itemEvents, proposals, repositories, scanEvents, scans, users } from '../db/schema'
 import { codeHostFor } from '../codehost'
 import { fetchSnapshot } from '../codehost/snapshot'
 import { getBoss } from '../jobs/boss'
@@ -262,4 +262,65 @@ export async function getScan(db: Db, scanId: string): Promise<ScanRow | null> {
 export async function scanStates(db: Db, checklistId: string): Promise<Record<string, number>> {
   const rows = await db.select({ state: scans.state, n: sql<number>`count(*)::int` }).from(scans).where(eq(scans.checklistId, checklistId)).groupBy(scans.state)
   return Object.fromEntries(rows.map((r) => [r.state, r.n]))
+}
+
+export type ScanView = ScanRow & { startedByName: string | null }
+const withStarter = (db: Db) => db.select({ scan: scans, startedByName: users.name }).from(scans).leftJoin(users, eq(users.id, scans.startedBy))
+
+/** A repository's scans, newest first. */
+export async function listScans(db: Db, repositoryId: string, limit = 50): Promise<ScanView[]> {
+  return (await withStarter(db).where(eq(scans.repositoryId, repositoryId)).orderBy(desc(scans.createdAt)).limit(limit)).map((r) => ({ ...r.scan, startedByName: r.startedByName }))
+}
+
+/** One scan with what it led to: the proposals it made and, once finished, its closing summary. */
+export async function scanView(db: Db, scanId: string) {
+  const [r] = await withStarter(db).where(eq(scans.id, scanId))
+  if (!r) throw new NotFoundError()
+  const made = await db.select({ id: proposals.id, groupId: checklistItems.groupId, status: proposals.status, confidence: proposals.confidence, state: proposals.state, flags: proposals.flags })
+    .from(proposals).innerJoin(checklistItems, eq(checklistItems.id, proposals.checklistItemId)).where(eq(proposals.scanId, scanId)).orderBy(asc(checklistItems.groupId))
+  const [finished] = await db.select({ payload: scanEvents.payload }).from(scanEvents).where(and(eq(scanEvents.scanId, scanId), eq(scanEvents.kind, 'finished'))).orderBy(desc(scanEvents.seq)).limit(1)
+  return { ...r.scan, startedByName: r.startedByName, proposals: made, summary: (finished?.payload ?? null) as Record<string, unknown> | null }
+}
+
+/** A scan's events after `after`, in order. A reader that reconnects passes the last `seq` it saw. */
+export async function listScanEvents(db: Db, scanId: string, after = 0, limit = 1000) {
+  const events = await db.select({ seq: scanEvents.seq, at: scanEvents.at, worker: scanEvents.worker, kind: scanEvents.kind, payload: scanEvents.payload })
+    .from(scanEvents).where(and(eq(scanEvents.scanId, scanId), gt(scanEvents.seq, after))).orderBy(asc(scanEvents.seq)).limit(limit)
+  return { events, last: events.at(-1)?.seq ?? after }
+}
+
+/** What the new-scan form needs: where code will be sent, what can be scanned, and the defaults. */
+export async function scanOptions(db: Db, repositoryId: string) {
+  const [repo] = await db.select().from(repositories).where(eq(repositories.id, repositoryId))
+  if (!repo) throw new NotFoundError()
+  const d = scanDeps()
+  const settings = await getSettings(db)
+  const checklist = await activeChecklist(db, repositoryId)
+  let models: Record<string, string> | null = null
+  let notReadyReason: string | null = null
+  try {
+    const m = await d.models(db, 'standard')
+    models = { profile: m.profile.label, assess: m.assess.label, verify: m.verify.label }
+  } catch (e) {
+    if (!(e instanceof RoleNotConfiguredError) && !(e instanceof Error && e.name === 'ModelUnavailableError')) throw e
+    notReadyReason = e instanceof RoleNotConfiguredError ? 'No model has been chosen for scanning yet. An admin chooses one under Admin, AI providers.' : e.message
+  }
+  if (!checklist) notReadyReason = 'This repository has no checklist yet.'
+  else if (!repo.codeHostId) notReadyReason ??= 'This repository is not connected to a code host, so there is no code to scan. An admin connects it under Admin, Code hosts.'
+  let rules: { groupId: string; stigId: string; title: string; severity: string; family: string; scannable: boolean }[] = []
+  if (checklist) {
+    const version = await getVersion(db, checklist.benchmarkVersionId)
+    if (version) {
+      const pack = await d.pack(version.slug)
+      rules = (await getRules(db, version.id)).map((r) => {
+        const o = overlayFor(r, pack)
+        return { groupId: r.groupId, stigId: r.stigId, title: r.title, severity: r.severity, family: o.family, scannable: scannable(o) }
+      })
+    }
+  }
+  const [last] = checklist ? await db.select({ id: scans.id, finishedAt: scans.finishedAt, commitSha: scans.commitSha }).from(scans).where(and(eq(scans.checklistId, checklist.id), eq(scans.state, 'completed'))).orderBy(desc(scans.finishedAt)).limit(1) : []
+  return {
+    checklistId: checklist?.id ?? null, defaultBranch: repo.defaultBranch, defaultTokenBudget: settings.defaultTokenBudget, workerCount: settings.workerCount,
+    models, ready: notReadyReason === null, notReadyReason, total: rules.length, scannable: rules.filter((r) => r.scannable).length, rules, lastCompleted: last ?? null,
+  }
 }

@@ -35,3 +35,11 @@ export class ModelUnavailableError extends Error {
     this.name = 'ModelUnavailableError'
   }
 }
+
+/** The step needs the person to say yes to something specific first. `groupIds` are the rules it is about. */
+export class ConfirmationRequiredError extends Error {
+  constructor(message: string, public groupIds: string[]) {
+    super(message)
+    this.name = 'ConfirmationRequiredError'
+  }
+}

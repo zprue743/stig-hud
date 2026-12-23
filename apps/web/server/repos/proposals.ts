@@ -1,18 +1,12 @@
 import { isCatI, type Confidence, type Severity, type Status } from '@astra/core'
-import { and, eq } from 'drizzle-orm'
+import { and, asc, eq, inArray } from 'drizzle-orm'
 import type { Db } from '../db/client'
 import { checklistItems, checklists, evidence, itemEvents, proposals, repositories, rules, scans } from '../db/schema'
 import { publish } from '../utils/bus'
-import { ConflictError, DecisionInvalidError, ForbiddenError, NotFoundError } from '../utils/errors'
+import { ConfirmationRequiredError, ConflictError, DecisionInvalidError, ForbiddenError, NotFoundError } from '../utils/errors'
 import { canDecide, decideItem, type Actor } from './checklists'
 
-/** The step needs the person to say yes to something specific first. `groupIds` are the rules it is about. */
-export class ConfirmationRequiredError extends Error {
-  constructor(message: string, public groupIds: string[]) {
-    super(message)
-    this.name = 'ConfirmationRequiredError'
-  }
-}
+export { ConfirmationRequiredError }
 
 export interface PendingProposal {
   id: string
@@ -45,6 +39,33 @@ const joined = (db: Pick<Db, 'select'>) => db.select(selection).from(proposals)
 /** The proposals of a checklist that wait for a person, oldest rule first. */
 export async function pendingProposals(db: Db, checklistId: string): Promise<PendingProposal[]> {
   return (await joined(db).where(and(eq(checklistItems.checklistId, checklistId), eq(proposals.state, 'pending'))).orderBy(checklistItems.groupId)) as PendingProposal[]
+}
+
+export interface ProposalEvidence { path: string; startLine: number; endLine: number; commitSha: string | null; quote: string }
+export type ProposalWithEvidence = PendingProposal & { evidence: ProposalEvidence[] }
+
+async function withEvidence(db: Db, list: PendingProposal[]): Promise<ProposalWithEvidence[]> {
+  if (list.length === 0) return []
+  const rows = await db.select({ proposalId: evidence.proposalId, path: evidence.path, startLine: evidence.startLine, endLine: evidence.endLine, commitSha: evidence.commitSha, quote: evidence.quote })
+    .from(evidence).where(inArray(evidence.proposalId, list.map((p) => p.id))).orderBy(asc(evidence.createdAt), asc(evidence.id))
+  return list.map((p) => ({ ...p, evidence: rows.filter((r) => r.proposalId === p.id).map((r) => ({ path: r.path ?? '', startLine: r.startLine ?? 1, endLine: r.endLine ?? 1, commitSha: r.commitSha, quote: r.quote ?? '' })) }))
+}
+
+/** A checklist's pending proposals with the code each one cites. */
+export async function pendingWithEvidence(db: Db, checklistId: string): Promise<ProposalWithEvidence[]> {
+  return withEvidence(db, await pendingProposals(db, checklistId))
+}
+
+/** The proposal waiting on one item, if there is one. */
+export async function pendingForItem(db: Db, itemId: string): Promise<ProposalWithEvidence | null> {
+  const rows = (await joined(db).where(and(eq(proposals.checklistItemId, itemId), eq(proposals.state, 'pending')))) as PendingProposal[]
+  return (await withEvidence(db, rows))[0] ?? null
+}
+
+/** The team a proposal belongs to, through its item. */
+export async function proposalItem(db: Db, proposalId: string): Promise<string | null> {
+  const [p] = await db.select({ itemId: proposals.checklistItemId }).from(proposals).where(eq(proposals.id, proposalId))
+  return p?.itemId ?? null
 }
 
 const guarded = (p: PendingProposal) => p.status === 'not_a_finding' && isCatI({ severity: p.severity }, { severityOverride: p.severityOverride })

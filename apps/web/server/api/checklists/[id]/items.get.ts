@@ -2,6 +2,7 @@ import { SEVERITIES, STATUSES, reviewState, type Severity, type Status } from '@
 import { getValidatedQuery } from 'h3'
 import { z } from 'zod'
 import { listItems } from '../../../repos/checklists'
+import { pendingProposals } from '../../../repos/proposals'
 import { definePolicy } from '../../../utils/access'
 import { checklistScope, idParam } from '../../../utils/scope'
 
@@ -24,5 +25,6 @@ export default definePolicy('team.read', async (event, ctx) => {
     status: q.status, severity: q.severity, q: q.q, now,
     ...(q.review === 'flagged' ? { needsRereview: true } : q.review ? { review: q.review } : {}),
   })
-  return rows.map((r) => ({ ...r, reviewState: r.status === 'not_a_finding' ? reviewState(r.reviewDueAt, now) : 'none' }))
+  const proposed = new Map((await pendingProposals(ctx.db, id)).map((p) => [p.groupId, { id: p.id, status: p.status, confidence: p.confidence, flags: p.flags }]))
+  return rows.map((r) => ({ ...r, reviewState: r.status === 'not_a_finding' ? reviewState(r.reviewDueAt, now) : 'none', proposal: proposed.get(r.groupId) ?? null }))
 })

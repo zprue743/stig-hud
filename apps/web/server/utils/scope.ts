@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm'
 import type { Action } from '@astra/core'
 import { createError, getRouterParam, readMultipartFormData, type H3Event } from 'h3'
 import { z } from 'zod'
-import { checklistItems, checklists, evidence, repositories } from '../db/schema'
+import { checklistItems, checklists, evidence, proposals, repositories, scans } from '../db/schema'
 import type { Actor } from '../repos/checklists'
 import type { PolicyContext } from './access'
 import { NotFoundError } from './errors'
@@ -51,6 +51,20 @@ export async function evidenceScope(ctx: PolicyContext, evidenceId: string, acti
   if (!e?.itemId) throw new NotFoundError()
   const { teamId } = await itemScope(ctx, e.itemId, action)
   return { teamId, itemId: e.itemId }
+}
+
+export async function scanScope(ctx: PolicyContext, scanId: string, action?: Action): Promise<{ teamId: string; repositoryId: string; checklistId: string }> {
+  const [s] = await ctx.db.select({ teamId: repositories.teamId, repositoryId: scans.repositoryId, checklistId: scans.checklistId }).from(scans).innerJoin(repositories, eq(repositories.id, scans.repositoryId)).where(eq(scans.id, scanId))
+  if (!s) throw new NotFoundError()
+  ctx.requireTeam(s.teamId, action)
+  return s
+}
+
+export async function proposalScope(ctx: PolicyContext, proposalId: string, action?: Action): Promise<{ teamId: string; itemId: string }> {
+  const [p] = await ctx.db.select({ itemId: proposals.checklistItemId }).from(proposals).where(eq(proposals.id, proposalId))
+  if (!p) throw new NotFoundError()
+  const { teamId } = await itemScope(ctx, p.itemId, action)
+  return { teamId, itemId: p.itemId }
 }
 
 /** The caller as the checklist rules see them, for one team. */
