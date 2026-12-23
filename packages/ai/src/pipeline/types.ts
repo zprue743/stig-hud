@@ -1,0 +1,62 @@
+import type { Assessment, ParsedRule } from '@astra/core'
+import type { LanguageModel } from 'ai'
+import type { AgentEvent, Budget } from '../agent'
+import type { Fact, FactValue, Pack } from '../pack'
+import type { Workspace } from '../workspace'
+
+export type ScanScope =
+  | { kind: 'full' }
+  /** Rules whose accepted evidence or path hints touch a changed file, and rules never assessed. */
+  | { kind: 'changed'; changedPaths: string[]; priorEvidencePaths: Record<string, string[]>; neverAssessed: string[] }
+  | { kind: 'rules'; groupIds: string[] }
+
+export type ModelRoleName = 'profile' | 'assess' | 'verify'
+export interface ScanProfile { facts: Record<Fact, FactValue>; locked: Fact[]; notes: string }
+
+export interface ScanInput {
+  workspace: Workspace
+  /** Every rule of the checklist's benchmark version. */
+  rules: ParsedRule[]
+  pack: Pack
+  profile: ScanProfile
+  scope: ScanScope
+  depth: 'standard' | 'deep'
+  models: Record<ModelRoleName, LanguageModel>
+  /** Shared by every model call of the scan. */
+  budget: Budget
+  workerCount: number
+  signal?: AbortSignal
+  /** Steps one worker may take. */
+  maxSteps?: number
+  /** The wait before a provider retry. Replaced in tests. */
+  sleep?: (ms: number) => Promise<void>
+}
+
+export type Phase = 'profile' | 'applicability' | 'assess' | 'verify' | 'record'
+export interface Counters { planned: number; assessed: number; open: number; notAFinding: number; notApplicable: number; undetermined: number; tokens: number }
+
+export type ScanEvent =
+  | { kind: 'phase'; phase: Phase }
+  | { kind: 'worker'; worker: string; event: AgentEvent }
+  | { kind: 'assessment'; assessment: Assessment; dropped: number }
+  | { kind: 'counters'; counters: Counters }
+
+/** Why a rule could not be decided. */
+export type UndeterminedReason = 'model' | 'no_evidence' | 'no_answer' | 'malformed_reply' | 'provider_error' | 'budget' | 'step_limit' | 'stopped'
+
+export interface ModelFailure { role: ModelRoleName; error: string; status?: number }
+
+export interface ScanResult {
+  state: 'completed' | 'budget_exhausted' | 'stopped' | 'failed'
+  profileFacts: Record<Fact, FactValue>
+  /** The profile model's description of the system; empty when the phase did not run. */
+  profileNotes: string
+  /** One per planned rule, those that could not be decided included. */
+  assessments: Assessment[]
+  /** Group IDs of the rules that could not be decided. */
+  undetermined: string[]
+  reasons: Record<string, UndeterminedReason>
+  /** Provider failures, for marking a model as unusable. */
+  modelFailures: ModelFailure[]
+  tokens: number
+}
