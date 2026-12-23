@@ -47,7 +47,7 @@ nav { display: grid; gap: 2px; }
 .nav-link:hover, .nav-link.router-link-active { background: var(--astra-hover); }
 .nav-link.router-link-active { font-weight: 600; }
 .count { color: var(--astra-muted); font-variant-numeric: tabular-nums; }
-.rail-foot { margin-top: auto; display: grid; gap: 14px; border-top: 1px solid var(--astra-line); padding-top: 14px; }
+.rail-foot { margin-top: auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; border-top: 1px solid var(--astra-line); padding-top: 14px; }
 .theme { display: grid; gap: 6px; padding: 0 10px; }
 .content { padding: 24px 28px 48px; min-width: 0; }
 /* On a narrow screen the rail stacks above the content. */

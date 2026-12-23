@@ -7,7 +7,7 @@ import { getSettings } from '../repos/settings'
 import { audit } from './audit'
 import { oidcSignIn, type AuthMode } from './config'
 import { ForbiddenError } from './errors'
-import { getSession } from './session'
+import { appSession } from './session'
 
 export interface SessionUser { id: string; login: string; name: string; email: string; isAdmin: boolean }
 export interface Auth { user: SessionUser; access: Access; csrf: string }
@@ -32,7 +32,7 @@ export async function loadAccess(db: Db, userId: string): Promise<{ user: Sessio
 /** The signed-in person for this request, or null. Ends a session that sat idle too long. */
 export async function loadAuth(event: H3Event, db: Db, now = Date.now()): Promise<Auth | null> {
   if (event.context.auth !== undefined) return event.context.auth as Auth | null
-  const session = await getSession(event)
+  const session = await appSession(event)
   const { userId, csrf, seenAt } = session.data
   let auth: Auth | null = null
   if (userId && csrf) {

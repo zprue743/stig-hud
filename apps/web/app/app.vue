@@ -3,6 +3,8 @@ import '@fontsource-variable/public-sans'
 import '@fontsource/ibm-plex-mono/400.css'
 import '@fontsource/ibm-plex-mono/500.css'
 import './theme/astra.generated.css'
+import '@ghostvue/themes/recipes/select.css'
+import '@ghostvue/themes/recipes/dialog.css'
 import './theme/astra.css'
 
 useHead({ titleTemplate: (t) => (t ? `${t} · ASTRA` : 'ASTRA') })

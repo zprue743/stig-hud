@@ -5,7 +5,7 @@ import { definePublic } from '../../utils/access'
 import { signIn } from '../../utils/auth'
 import { authMode, baseUrl, oidcSignIn } from '../../utils/config'
 import { ForbiddenError } from '../../utils/errors'
-import { getSession, startSession } from '../../utils/session'
+import { appSession, startSession } from '../../utils/session'
 
 interface Discovery { issuer: string; authorization_endpoint: string; token_endpoint: string; jwks_uri: string }
 
@@ -28,7 +28,7 @@ export default definePublic(async (event, db) => {
   const cfg = oidcSignIn()
   if (!cfg) throw createError({ statusCode: 503, statusMessage: 'OIDC sign-in is not set up. Set ASTRA_OIDC_ISSUER and ASTRA_OIDC_CLIENT_ID.' })
   const q = getQuery(event)
-  const session = await getSession(event)
+  const session = await appSession(event)
   const redirectUri = `${baseUrl()}/auth/oidc`
   const d = await discover(cfg.issuer)
 

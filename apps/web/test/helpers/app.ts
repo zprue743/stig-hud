@@ -83,11 +83,11 @@ export const anonymous = {
 
 /** Seals a real session cookie for a user, the same way sign-in does. */
 export async function sessionFor(userId: string, seenAt = Date.now()): Promise<{ cookie: string; csrf: string }> {
-  const { getSession, startSession } = await import('../../server/utils/session')
+  const { appSession, startSession } = await import('../../server/utils/session')
   const app = createApp()
   app.use(defineEventHandler(async (event) => {
     await startSession(event, userId, seenAt)
-    return { csrf: (await getSession(event)).data.csrf }
+    return { csrf: (await appSession(event)).data.csrf }
   }))
   const res = await toWebHandler(app)(new Request('http://localhost/'))
   const cookie = res.headers.getSetCookie().map((c) => c.split(';')[0]).filter((c) => !c.endsWith('=')).at(-1)!

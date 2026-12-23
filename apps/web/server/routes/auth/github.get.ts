@@ -3,7 +3,7 @@ import { createError, getQuery, sendRedirect } from 'h3'
 import { definePublic } from '../../utils/access'
 import { signIn } from '../../utils/auth'
 import { authMode, baseUrl, githubSignIn } from '../../utils/config'
-import { getSession, startSession } from '../../utils/session'
+import { appSession, startSession } from '../../utils/session'
 
 /**
  * Sign-in with GitHub or GitHub Enterprise Server. Without `code` it sends the browser to GitHub;
@@ -14,7 +14,7 @@ export default definePublic(async (event, db) => {
   const gh = githubSignIn()
   if (!gh) throw createError({ statusCode: 503, statusMessage: 'GitHub sign-in is not set up. Set GITHUB_APP_CLIENT_ID and GITHUB_APP_CLIENT_SECRET.' })
   const q = getQuery(event)
-  const session = await getSession(event)
+  const session = await appSession(event)
   const redirectUri = `${baseUrl()}/auth/github`
 
   if (typeof q.code !== 'string') {

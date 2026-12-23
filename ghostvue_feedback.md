@@ -8,12 +8,26 @@ Last cleared: 2026-12-23.
 
 ## Open
 
-### startThemeTransition cannot return to "follow the system", and is only exported from the package root
+### startThemeTransition cannot return to "follow the system"
 
 - **Version:** 0.7.0. **Doing:** a three-way Light, Dark, System toggle.
-- **In the way:** `startThemeTransition(element, mode)` accepts only `'light' | 'dark'`. System mode means removing `data-ghost-mode`, which the helper cannot do, so one of the three switches would not cross-fade. It is also exported only from `@ghostvue/themes`, and importing the root loads every component recipe, which is a lot of CSS for an app that uses the headless layer.
+- **In the way:** `startThemeTransition(element, mode)` accepts only `'light' | 'dark'`. System mode means removing `data-ghost-mode`, which the helper cannot do, so one of the three switches would not cross-fade.
 - **Did instead:** a few lines around `document.startViewTransition` in `apps/web/app/composables/useThemeMode.ts`.
-- **Would help:** accept `'system'` (or `null`) to clear the attribute, and export the helper from a small subpath such as `@ghostvue/themes/start-theme-transition`.
+- **Would help:** accept `'system'` (or `null`) to clear the attribute.
+
+### With the Nuxt module's unstyled components, a recipe stylesheet silently does nothing
+
+- **Version:** 0.7.0. **Doing:** using the unstyled layer everywhere, then importing `@ghostvue/themes/recipes/select.css` and `dialog.css` for the two components whose popups are not worth restyling by hand.
+- **In the way:** the recipes select `.ghost-select-trigger` and friends, and only the themed wrappers add those classes; the unstyled parts carry `data-part` only. Nothing warns, the trigger just renders as a bare button. The fix (import the parts from `@ghostvue/themes/components`) is in a code comment in `components.js`, not in the docs page for recipes.
+- **Did instead:** `apps/web/app/components/AppSelect.vue` and `ConfirmDialog.vue` import their parts from `@ghostvue/themes/components` explicitly, which shadows the module's auto-import for those files.
+- **Would help:** a line in the recipes docs saying which import the recipes need, or recipes that also match `[data-part]` under a `.ghost-theme` root, or a module option to auto-import the themed wrapper for chosen components.
+
+### `@ghostvue/themes/components` cannot be loaded by Node during server rendering
+
+- **Version:** 0.7.0. **Doing:** importing themed parts from `@ghostvue/themes/components` in a Nuxt page rendered on the server.
+- **In the way:** the built server failed with `ERR_MODULE_NOT_FOUND: .../@ghostvue/themes/dist/generated/tokens`. The package's built files import siblings without a file extension (`from './generated/tokens'`), which Node's ES module loader rejects, and Nitro leaves the package external by default.
+- **Did instead:** `build: { transpile: ['@ghostvue/themes'] }` in `apps/web/nuxt.config.ts`, so the package is bundled.
+- **Would help:** emit `.js` extensions in relative imports, or have `@ghostvue/nuxt` add the package to `build.transpile`.
 
 ### defineTheme cannot set exact surface, text or border colors
 

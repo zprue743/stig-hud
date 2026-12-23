@@ -21,14 +21,14 @@ export function sessionConfig(): SessionConfig {
   }
 }
 
-export const getSession = (event: H3Event) => useSession<SessionData>(event, sessionConfig())
+export const appSession = (event: H3Event) => useSession<SessionData>(event, sessionConfig())
 
 export async function startSession(event: H3Event, userId: string, now = Date.now()): Promise<void> {
-  const s = await getSession(event)
+  const s = await appSession(event)
   await s.clear()
-  await (await getSession(event)).update({ userId, csrf: randomBytes(24).toString('base64url'), seenAt: now })
+  await (await appSession(event)).update({ userId, csrf: randomBytes(24).toString('base64url'), seenAt: now })
 }
 
 export async function endSession(event: H3Event): Promise<void> {
-  await (await getSession(event)).clear()
+  await (await appSession(event)).clear()
 }

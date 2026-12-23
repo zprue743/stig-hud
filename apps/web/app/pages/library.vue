@@ -4,6 +4,9 @@ import { CAT_LABEL, fieldLabel, timeAgo } from '../utils/labels'
 
 useHead({ title: 'STIG library' })
 
+const api = useApi()
+const { allowed } = useSession()
+const isAdmin = computed(() => allowed('installation.manage'))
 const { data, refresh } = await useFetch('/api/library')
 type Version = NonNullable<typeof data.value>['versions'][number]
 
@@ -37,7 +40,7 @@ async function checkNow() {
   busy.value = true
   message.value = null
   try {
-    const r = await $fetch('/api/library/check', { method: 'POST' })
+    const r = await api<{ result: string; versionIds: string[] }>('/api/library/check', { method: 'POST' })
     message.value = r.result === 'new_version'
       ? { tone: 'ok', text: `Found and imported ${r.versionIds.length} new release${r.versionIds.length === 1 ? '' : 's'}.` }
       : r.result === 'error'
@@ -61,7 +64,7 @@ async function upload(next: File[]) {
   try {
     const body = new FormData()
     body.append('file', file)
-    const r = await $fetch('/api/library/upload', { method: 'POST', body })
+    const r = await api<{ created: boolean; version: number; release: number; ruleCount: number }>('/api/library/upload', { method: 'POST', body })
     message.value = r.created
       ? { tone: 'ok', text: `Imported V${r.version}R${r.release} with ${r.ruleCount} rules.` }
       : { tone: 'ok', text: `V${r.version}R${r.release} is already in the library. Nothing changed.` }
@@ -75,10 +78,6 @@ async function upload(next: File[]) {
 }
 function onReject(rejections: { message: string }[]) {
   message.value = { tone: 'error', text: rejections.map((r) => r.message).join(' ') }
-}
-function errorText(e: unknown): string {
-  const err = e as { statusMessage?: string; data?: { statusMessage?: string }; message?: string }
-  return err.data?.statusMessage ?? err.statusMessage ?? err.message ?? 'Something went wrong.'
 }
 
 // Compare two releases of the same benchmark. Defaults to the newest two of the first benchmark that has two.
@@ -118,7 +117,7 @@ const current = computed(() => diff.value?.changed.find((c) => c.groupId === sel
         <h1>STIG library</h1>
         <p class="lede">{{ checkSummary }}</p>
       </div>
-      <div class="actions">
+      <div v-if="isAdmin" class="actions">
         <GhostFileUpload
           v-if="uploadOn"
           :model-value="files"
