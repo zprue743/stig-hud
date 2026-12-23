@@ -1,0 +1,206 @@
+<script setup lang="ts">
+import { CAT_LABEL } from '~/utils/labels'
+import type { Severity } from '@astra/core'
+import { SCAN_STATE_LABEL, compact, scopeLabel, type ScanRow, type SystemProfile } from '~/utils/scans'
+
+const { repo, repoId, active, base, canRead, canScan, canDecide } = await useRepoChecklist()
+useHead({ title: () => `${repo.value.fullPath} scans` })
+if (!canRead) await navigateTo(base, { replace: true })
+const api = useApi()
+const route = useRoute()
+const { when } = useWhen()
+
+interface Options {
+  checklistId: string | null; defaultBranch: string; defaultTokenBudget: number; workerCount: number
+  models: { profile: string; assess: string; verify: string } | null; ready: boolean; notReadyReason: string | null
+  total: number; scannable: number
+  rules: { groupId: string; stigId: string; title: string; severity: Severity; family: string; scannable: boolean }[]
+  lastCompleted: { id: string; finishedAt: string; commitSha: string | null } | null
+}
+const scansReq = useFetch<ScanRow[]>('/api/scans', { query: { repositoryId: repoId }, key: `scans-${repoId}`, default: () => [] })
+const optionsReq = useFetch<Options>('/api/scans/options', { query: { repositoryId: repoId }, key: `scan-options-${repoId}` })
+const profileReq = useFetch<SystemProfile>(`/api/repositories/${repoId}/profile`, { key: `profile-${repoId}` })
+await Promise.all([scansReq, optionsReq, profileReq])
+const { data: scans, refresh } = scansReq
+const { data: options, refresh: refreshOptions } = optionsReq
+const { data: profile } = profileReq
+
+const reload = useBatched(() => refresh())
+useLive(['scan.progress', 'scan.finished', 'settings.changed', 'checklist.changed'], (e) => {
+  if (e.type === 'settings.changed' || e.type === 'checklist.changed') void refreshOptions()
+  else if (e.type === 'resync' || ('checklistId' in e && e.checklistId === active.value?.id)) reload()
+})
+
+const fromQuery = typeof route.query.rules === 'string' ? route.query.rules.split(',').filter((g) => /^V-\d+$/.test(g)) : []
+const form = reactive({ ref: '', scope: fromQuery.length ? 'rules' : 'full', depth: 'standard', budget: options.value?.defaultTokenBudget ?? 0 })
+const picked = ref<Set<string>>(new Set(fromQuery))
+const search = ref('')
+const pickable = computed(() => (options.value?.rules ?? []).filter((r) => r.scannable))
+const shown = computed(() => {
+  const q = search.value.trim().toLowerCase()
+  return q ? pickable.value.filter((r) => `${r.groupId} ${r.stigId} ${r.title}`.toLowerCase().includes(q)) : pickable.value
+})
+function toggle(groupId: string, on: boolean) {
+  const next = new Set(picked.value)
+  if (on) next.add(groupId)
+  else next.delete(groupId)
+  picked.value = next
+}
+
+const starting = ref(false)
+const error = ref('')
+const canStart = computed(() => !!options.value?.ready && (form.scope !== 'rules' || picked.value.size > 0))
+async function start() {
+  starting.value = true
+  error.value = ''
+  try {
+    const { id } = await api<{ id: string }>('/api/scans', {
+      method: 'POST',
+      body: {
+        repositoryId: repoId, ...(form.ref.trim() ? { ref: form.ref.trim() } : {}),
+        scope: form.scope === 'rules' ? [...picked.value] : form.scope, depth: form.depth, ...(form.budget ? { tokenBudget: Number(form.budget) } : {}),
+      },
+    })
+    await navigateTo(`${base}/scans/${id}`)
+  } catch (e) {
+    error.value = errorText(e)
+  } finally {
+    starting.value = false
+  }
+}
+
+function result(s: ScanRow): string {
+  const c = s.counters
+  if (s.state === 'running') return c.planned ? `Running, ${c.answered ?? c.assessed ?? 0} of ${c.planned} rules` : 'Running'
+  if (s.state === 'completed') return `${c.open ?? 0} open, ${c.notAFinding ?? 0} not a finding, ${c.notApplicable ?? 0} not applicable`
+  return SCAN_STATE_LABEL[s.state] ?? s.state
+}
+const known = computed(() => Object.entries(profile.value?.facts ?? {}).filter(([, f]) => f.value !== 'unknown').length)
+const factCount = computed(() => Object.keys(profile.value?.facts ?? {}).length)
+</script>
+
+<template>
+  <div>
+    <div class="page-head">
+      <div>
+        <h1>Scans</h1>
+        <p class="lede">A scan reads the repository, proposes a status for each rule it can check, and waits for your review. It never changes a status itself.</p>
+      </div>
+    </div>
+
+    <div class="layout">
+      <section class="panel" aria-labelledby="history-h">
+        <h2 id="history-h">History</h2>
+        <p v-if="scans.length === 0" class="muted">No scans yet.{{ canScan ? ' Start the first one from the form on this page.' : '' }}</p>
+        <div v-else class="table-scroll">
+          <table class="plain">
+            <thead><tr><th>Started</th><th>Started by</th><th>Commit</th><th>Scope</th><th>Model</th><th class="right">Tokens</th><th>Result</th></tr></thead>
+            <tbody>
+              <tr v-for="s in scans" :key="s.id">
+                <td><NuxtLink :to="`${base}/scans/${s.id}`">{{ when(s.createdAt) }}</NuxtLink></td>
+                <td>{{ s.startedByName ?? (s.trigger === 'manual' ? 'Someone who has left' : s.trigger) }}</td>
+                <td class="mono">{{ s.commitSha ? s.commitSha.slice(0, 7) : s.ref }}</td>
+                <td>{{ scopeLabel(s.scope) }}<span v-if="s.depth === 'deep'" class="tag">Deep</span></td>
+                <td class="mono model">{{ s.models.assess ?? '' }}</td>
+                <td class="right tokens">{{ compact(s.tokensUsed) }}</td>
+                <td><span class="state" :data-state="s.state"><span class="mark" aria-hidden="true" />{{ result(s) }}</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <form v-if="canScan && options" class="panel stack" aria-labelledby="new-h" @submit.prevent="start">
+        <h2 id="new-h">New scan</h2>
+        <p v-if="!options.ready" class="notice" role="status">{{ options.notReadyReason }}</p>
+
+        <GhostField class="field">
+          <GhostFieldLabel>Branch, tag or commit</GhostFieldLabel>
+          <GhostFieldControl v-slot="f"><input v-bind="f" v-model="form.ref" class="input mono" :placeholder="options.defaultBranch" autocomplete="off" spellcheck="false"></GhostFieldControl>
+          <GhostFieldDescription>Leave empty for {{ options.defaultBranch }}.</GhostFieldDescription>
+        </GhostField>
+
+        <div class="field">
+          <span id="scope-l" class="lbl">Scope</span>
+          <GhostSegmentedControl v-model="form.scope" aria-labelledby="scope-l" class="choices">
+            <GhostSegmentedControlItem value="full" class="btn">Every rule</GhostSegmentedControlItem>
+            <GhostSegmentedControlItem value="changed" class="btn" :disabled="!options.lastCompleted">Files changed since the last scan</GhostSegmentedControlItem>
+            <GhostSegmentedControlItem value="rules" class="btn">Selected rules</GhostSegmentedControlItem>
+          </GhostSegmentedControl>
+          <p v-if="!options.lastCompleted" class="muted hint">Scanning only what changed needs one completed scan first.</p>
+        </div>
+
+        <fieldset v-if="form.scope === 'rules'" class="picker">
+          <legend>{{ picked.size }} of {{ pickable.length }} rules selected</legend>
+          <input v-model="search" class="input" type="search" placeholder="Search by rule ID, STIG ID or title" aria-label="Search rules to scan">
+          <ul>
+            <li v-for="r in shown" :key="r.groupId">
+              <label>
+                <GhostCheckbox :model-value="picked.has(r.groupId)" @update:model-value="(v) => toggle(r.groupId, v === true)" />
+                <span class="mono">{{ r.groupId }}</span><span class="muted cat">{{ CAT_LABEL[r.severity] }}</span><span class="pick-title">{{ r.title }}</span>
+              </label>
+            </li>
+            <li v-if="shown.length === 0" class="muted">No scannable rule matches.</li>
+          </ul>
+          <GhostButton v-if="picked.size" class="btn" data-size="sm" @click="picked = new Set()">Clear the selection</GhostButton>
+        </fieldset>
+
+        <div class="field">
+          <span id="depth-l" class="lbl">Depth</span>
+          <GhostSegmentedControl v-model="form.depth" aria-labelledby="depth-l" class="choices">
+            <GhostSegmentedControlItem value="standard" class="btn">Standard</GhostSegmentedControlItem>
+            <GhostSegmentedControlItem value="deep" class="btn">Deep, with a second review of every result</GhostSegmentedControlItem>
+          </GhostSegmentedControl>
+        </div>
+
+        <GhostField class="field">
+          <GhostFieldLabel>Stop when the scan has used this many tokens</GhostFieldLabel>
+          <GhostFieldControl v-slot="f"><input v-bind="f" v-model.number="form.budget" class="input" type="number" min="10000" step="10000" inputmode="numeric"></GhostFieldControl>
+        </GhostField>
+
+        <div class="profile">
+          <h3>System profile</h3>
+          <p class="muted">{{ profile?.notes ? profile.notes.slice(0, 220) + (profile.notes.length > 220 ? '…' : '') : 'Not described yet. The first scan fills it in.' }}</p>
+          <p class="muted">{{ known }} of {{ factCount }} questions answered.</p>
+          <NuxtLink :to="`${base}/profile`">{{ canDecide ? 'Edit the profile' : 'See the profile' }}</NuxtLink>
+        </div>
+
+        <p v-if="options.models" class="muted sends">
+          Code from this repository is sent to <strong>{{ options.models.assess }}</strong><template v-if="options.models.verify !== options.models.assess">, and to <strong>{{ options.models.verify }}</strong> for the second review</template>.
+          {{ options.scannable }} of {{ options.total }} rules can be checked from code and configuration. The other {{ options.total - options.scannable }} need your evidence.
+        </p>
+        <p v-if="error" class="error-text" role="alert">{{ error }}</p>
+        <div class="actions"><GhostButton type="submit" class="btn" data-variant="primary" :loading="starting" :disabled="!canStart">Start scan</GhostButton></div>
+      </form>
+      <p v-else-if="!canScan" class="panel muted">Your role can read scans. A reviewer or team lead starts them.</p>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.layout { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(300px, 1fr); gap: 20px; align-items: start; }
+.layout > .panel + .panel { margin-top: 0; }
+@media (max-width: 1100px) { .layout { grid-template-columns: minmax(0, 1fr); } }
+.model { overflow-wrap: anywhere; }
+.tokens { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.state { display: inline-flex; gap: 6px; align-items: baseline; }
+.state .mark { width: 9px; height: 9px; flex: none; border: 1.5px solid var(--astra-nr); border-radius: 2px; }
+.state[data-state='running'] .mark, .state[data-state='queued'] .mark { border-color: var(--astra-accent); border-radius: 50%; }
+.state[data-state='completed'] .mark { background: var(--astra-naf); border-color: var(--astra-naf); border-radius: 50%; }
+.state[data-state='failed'], .state[data-state='budget_exhausted'] { color: var(--astra-open-text); }
+.state[data-state='failed'] .mark, .state[data-state='budget_exhausted'] .mark { background: var(--astra-open); border-color: var(--astra-open); }
+.lbl { font-weight: 500; }
+.choices { display: flex; flex-wrap: wrap; gap: 6px; }
+.choices .btn { height: auto; min-height: var(--astra-control-h); white-space: normal; text-align: left; padding-block: 4px; }
+.hint { margin: 4px 0 0; font-size: 13px; }
+.picker { border: 1px solid var(--astra-line); border-radius: var(--astra-radius-panel); padding: 10px 12px; margin: 0; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.picker legend { padding: 0 6px; font-weight: 500; }
+.picker ul { list-style: none; margin: 0; padding: 0; max-height: 280px; overflow: auto; display: grid; gap: 2px; }
+.picker label { display: flex; gap: 8px; align-items: baseline; padding: 4px 2px; cursor: pointer; min-height: var(--astra-control-h-sm); }
+.picker .cat { font-size: 12px; white-space: nowrap; }
+.pick-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.profile { border: 1px solid var(--astra-line); border-radius: var(--astra-radius-panel); padding: 12px 14px; }
+.profile h3 { margin: 0 0 4px; font-size: 15px; }
+.profile p { margin: 0 0 6px; }
+.sends { margin: 0; }
+</style>

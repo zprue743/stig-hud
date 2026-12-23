@@ -142,9 +142,11 @@ button, input, select, textarea { font-family: inherit; }
 .tag[data-tone='warn'] { background: var(--astra-notice-bg); border-color: var(--astra-notice-line); }
 
 /* A finger needs a larger target than a mouse: every control grows to 44 pixels on a touch screen. */
+.crumbs { margin-bottom: 10px; }
 @media (pointer: coarse) {
   :root { --astra-control-h: 44px; --astra-control-h-sm: 44px; --astra-input-h: 44px; }
   .btn { min-width: 44px; }
+  .crumbs a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
   .subnav-link { display: inline-flex; align-items: center; min-height: 44px; box-sizing: border-box; }
   table.plain th button { min-height: 44px; min-width: 44px; text-align: left; }
 }

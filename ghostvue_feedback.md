@@ -87,3 +87,27 @@ Controls take their height from `--ghost-control-size-*-min`, which is fine, but
 Workaround: `apps/web/app/theme/astra.css` raises the control height tokens inside `@media (pointer: coarse)`.
 
 Would help: a theme option, or documentation of the tokens to override for touch.
+
+## Code block cannot start at a given line or mark lines
+
+Scan evidence is a quote from a file: it has to show the file's own line numbers (starting at, say, line 40) and mark the quoted lines. Checked `GhostCodeBlock`: it takes the raw `code`, a title, a language label, copy and fold options, but has no option for the first line number and none for marked lines.
+
+Workaround: `apps/web/app/components/EvidenceCode.vue` renders the lines itself, with the number column, the mark and a screen-reader label for quoted lines.
+
+Would help: `startLine` and `highlightLines` (or a per-line slot) on `GhostCodeBlock`.
+
+## Stepper is for moving between steps, not for showing progress
+
+A running scan goes through five phases that nobody can click. Checked `GhostStepper`: it renders each step as a button for navigation ("lets people move between steps"), and `disabled` keeps the buttons. There is no read-only progress variant.
+
+Workaround: the phase list in `apps/web/app/pages/repos/[repo]/scans/[id].vue` is an ordered list with `aria-current="step"` and hidden status text.
+
+Would help: a display-only mode on `GhostStepper` that renders list items instead of buttons.
+
+## Headless progress bar has no fill element
+
+`GhostProgress` from `@ghostvue/vue` gives the progressbar semantics but renders nothing inside the track, so the filled part has to be drawn by the app. The themed one draws it, but this app styles the headless parts with its own tokens.
+
+Workaround: `apps/web/app/pages/repos/[repo]/scans/[id].vue` passes the percentage as a `--p` custom property and draws the fill with `::before`.
+
+Would help: the headless component exposing the percentage as a CSS custom property (or a child element) so a fill can be styled without computing it again.

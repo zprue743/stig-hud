@@ -3,8 +3,9 @@ import type { Severity, Status } from '@astra/core'
 import { DECISION_ERROR_TEXT, type DecisionError } from '@astra/core'
 import { CAT_LABEL, SEVERITIES, STATUS_LABEL } from '~/utils/labels'
 import { describeEvent } from '~/utils/events'
+import type { Proposal } from '~/utils/scans'
 
-const { repo, active, base, canRead, canDecide } = await useRepoChecklist()
+const { repo, repoId, active, base, canRead, canDecide, canScan } = await useRepoChecklist()
 const route = useRoute()
 const groupId = String(route.params.groupId)
 useHead({ title: `${groupId} ${repo.value.fullPath}` })
@@ -19,6 +20,7 @@ interface Detail {
   needsRereview: boolean; rereviewReason: string | null; reviewDueAt: string | null; reviewedAt: string | null; reviewedByName: string | null
   reviewIntervalDays: number | null; defaultReviewIntervalDays: number | null; reviewState: string; version: number
   rule: { ruleId: string; discussion: string; checkText: string; fixText: string; ccis: string[] }
+  needsDecision: boolean; decisionReason: string; proposal: Proposal | null
   evidence: Evidence[]
   events: { id: string; kind: string; payload: unknown; actor: string; actorName: string | null; at: string }[]
 }
@@ -60,8 +62,9 @@ const onLive = useBatched(async () => {
   if (dirty.value) changedElsewhere.value = true
   else await takeTheirs()
 })
-useLive(['item.changed', 'checklist.changed'], (e) => {
+useLive(['item.changed', 'checklist.changed', 'proposal.changed'], (e) => {
   if (e.type === 'resync' || e.type === 'checklist.changed') return onLive()
+  if (e.type === 'proposal.changed' && e.checklistId === active.value?.id && e.groupId === groupId) return onLive()
   if (e.type === 'item.changed' && e.checklistId === active.value?.id && e.groupId === groupId && e.version !== item.value?.version) onLive()
 })
 const statusChoices: Status[] = ['open', 'not_a_finding', 'not_applicable', 'not_reviewed']
@@ -106,6 +109,22 @@ async function save() {
     errors.value = codes?.length ? codes.map((c) => DECISION_ERROR_TEXT[c]) : [errorText(e)]
   } finally {
     saving.value = false
+  }
+}
+
+// A scan of just this rule. The result comes back as a proposal on this page.
+const scanBusy = ref(false)
+const scanError = ref('')
+async function scanThis() {
+  scanBusy.value = true
+  scanError.value = ''
+  try {
+    const { id } = await api<{ id: string }>('/api/scans', { method: 'POST', body: { repositoryId: repoId, scope: [groupId] } })
+    await navigateTo(`${base}/scans/${id}`)
+  } catch (e) {
+    scanError.value = errorText(e)
+  } finally {
+    scanBusy.value = false
   }
 }
 
@@ -184,8 +203,16 @@ const history = computed(() => [...(item.value?.events ?? [])].reverse())
 
       <div class="main">
         <section class="panel" aria-labelledby="found-h">
-          <h2 id="found-h">What the scan found</h2>
-          <p class="muted">No scans yet. Add an AI provider to start scanning.</p>
+          <div class="found-head">
+            <h2 id="found-h">What the scan found</h2>
+            <GhostButton v-if="canScan" class="btn" data-size="sm" :loading="scanBusy" @click="scanThis">Scan this rule</GhostButton>
+          </div>
+          <p v-if="scanError" class="error-text" role="alert">{{ scanError }}</p>
+          <p v-if="item.needsDecision" class="notice" role="status">
+            <strong>This CAT I rule needs your decision.</strong> {{ item.decisionReason }}
+          </p>
+          <ProposalCard v-if="item.proposal" :proposal="item.proposal" :can-decide="canDecide" @changed="takeTheirs" />
+          <p v-else-if="!item.needsDecision" class="muted">No proposal is waiting for this rule.</p>
         </section>
 
         <form class="panel stack" aria-labelledby="decision-h" @submit.prevent="save">
@@ -267,8 +294,8 @@ const history = computed(() => [...(item.value?.events ?? [])].reverse())
 </template>
 
 <style scoped>
-.crumbs { margin-bottom: 12px; }
-@media (pointer: coarse) { .crumbs a { display: inline-flex; align-items: center; min-height: 44px; } }
+.found-head { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.found-head h2 { margin: 0; }
 .elsewhere { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: space-between; }
 .ids { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin-bottom: 8px; }
 .cols { display: grid; grid-template-columns: minmax(260px, 5fr) minmax(320px, 7fr) minmax(240px, 4fr); gap: 20px; align-items: start; }

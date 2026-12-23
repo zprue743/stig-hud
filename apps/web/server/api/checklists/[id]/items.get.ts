@@ -14,6 +14,8 @@ const Query = z.object({
   q: z.string().max(200).optional(),
   /** `flagged` is anything marked for another look; the other two are the timed re-review of manual answers. */
   review: z.enum(['overdue', 'due_soon', 'flagged']).optional(),
+  /** `1` keeps only what a scan left for a person: a pending proposal, or a rule flagged for a decision. */
+  proposed: z.enum(['1']).optional(),
 })
 
 export default definePolicy('team.read', async (event, ctx) => {
@@ -26,5 +28,5 @@ export default definePolicy('team.read', async (event, ctx) => {
     ...(q.review === 'flagged' ? { needsRereview: true } : q.review ? { review: q.review } : {}),
   })
   const proposed = new Map((await pendingProposals(ctx.db, id)).map((p) => [p.groupId, { id: p.id, status: p.status, confidence: p.confidence, flags: p.flags }]))
-  return rows.map((r) => ({ ...r, reviewState: r.status === 'not_a_finding' ? reviewState(r.reviewDueAt, now) : 'none', proposal: proposed.get(r.groupId) ?? null }))
+  return rows.filter((r) => !q.proposed || proposed.has(r.groupId) || r.needsDecision).map((r) => ({ ...r, reviewState: r.status === 'not_a_finding' ? reviewState(r.reviewDueAt, now) : 'none', proposal: proposed.get(r.groupId) ?? null }))
 })

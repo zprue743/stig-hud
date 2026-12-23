@@ -146,6 +146,18 @@ describe('runScan', () => {
     expect(last.counters).toMatchObject({ planned: 4, open: 3, notApplicable: 1, undetermined: 0 })
   })
 
+  it('reports how many rules have an answer as each worker finishes, before the results are checked', async () => {
+    const c = collect()
+    await runScan(input({ workerCount: 1 }), c.on)
+    const during = c.events.slice(c.events.findIndex((e) => e.kind === 'phase' && e.phase === 'assess'), c.events.findIndex((e) => e.kind === 'phase' && e.phase === 'verify'))
+    const answered = during.flatMap((e) => (e.kind === 'counters' ? [e.counters.answered] : []))
+    expect(answered.length).toBeGreaterThan(1)
+    expect(answered).toEqual([...answered].sort((a, b) => a - b))
+    expect(answered.at(-1)).toBe(4)
+    expect(during.flatMap((e) => (e.kind === 'counters' ? [e.counters.tokens] : [])).at(-1)).toBeGreaterThan(0)
+    expect(c.events.filter((e) => e.kind === 'counters').at(-1)!.counters).toMatchObject({ answered: 4, assessed: 4 })
+  })
+
   it('gives each worker its family skill, the profile and the rule text as labelled reference data', async () => {
     const track = { now: 0, peak: 0, prompts: [] as string[], systems: [] as string[] }
     await runScan(input({ models: { profile: profileModel().model, assess: assessModel({}, track), verify: never() } }), () => {})

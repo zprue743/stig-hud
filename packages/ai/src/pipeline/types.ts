@@ -35,7 +35,8 @@ export interface ScanInput {
 }
 
 export type Phase = 'profile' | 'applicability' | 'assess' | 'verify' | 'record'
-export interface Counters { planned: number; assessed: number; open: number; notAFinding: number; notApplicable: number; undetermined: number; tokens: number }
+/** `answered` counts rules a worker has answered or the profile settled; `assessed` counts the ones whose result has been checked and is final. */
+export interface Counters { planned: number; answered: number; assessed: number; open: number; notAFinding: number; notApplicable: number; undetermined: number; tokens: number }
 
 export type ScanEvent =
   | { kind: 'phase'; phase: Phase }

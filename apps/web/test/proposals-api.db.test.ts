@@ -115,6 +115,14 @@ test('pending proposals are listed with their evidence, and shown on the checkli
   expect((await s.outsider.get(`/api/checklists/${s.checklistId}/proposals`)).status).toBe(404)
 })
 
+test('the checklist can be narrowed to the rules a scan left for a person: a proposal, or a CAT I rule that needs a decision', async () => {
+  const s = await setup()
+  await s.record([a(COOKIE, { status: 'open', confidence: 'medium' }), a(CAT1, { status: 'not_a_finding', confidence: 'medium' })])
+  const rows = (await s.viewer.get(`/api/checklists/${s.checklistId}/items?proposed=1`)).body as { groupId: string; proposal: unknown; needsDecision: boolean }[]
+  expect(rows.map((r) => r.groupId).sort()).toEqual([CAT1, COOKIE].sort())
+  expect(rows.find((r) => r.groupId === CAT1)).toMatchObject({ proposal: null, needsDecision: true })
+})
+
 test('accepting a proposal sets the status and writes it to the history; a viewer and another team cannot', async () => {
   const s = await setup()
   await s.record([a(COOKIE, { status: 'open' })])

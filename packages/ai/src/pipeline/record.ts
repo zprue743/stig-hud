@@ -2,10 +2,11 @@ import type { Assessment } from '@astra/core'
 import type { Counters } from './types'
 
 /** The running totals shown while a scan is in progress. */
-export function countersOf(planned: number, assessments: Iterable<Assessment>, tokens: number): Counters {
-  const c: Counters = { planned, assessed: 0, open: 0, notAFinding: 0, notApplicable: 0, undetermined: 0, tokens }
+export function countersOf(planned: number, assessments: Iterable<Assessment>, tokens: number, waiting = 0): Counters {
+  const c: Counters = { planned, answered: waiting, assessed: 0, open: 0, notAFinding: 0, notApplicable: 0, undetermined: 0, tokens }
   for (const a of assessments) {
     c.assessed++
+    c.answered++
     if (a.status === 'open') c.open++
     else if (a.status === 'not_a_finding') c.notAFinding++
     else if (a.status === 'not_applicable') c.notApplicable++

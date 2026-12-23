@@ -34,7 +34,9 @@ export async function runScan(input: ScanInput, onEvent: (e: ScanEvent) => void)
   const modelFailures: ModelFailure[] = []
   const verify: ScanResult['verify'] = {}
   const catI = new Set(input.treatAsCatI ?? [])
-  const counters = () => onEvent({ kind: 'counters', counters: countersOf(planned.length, decided.values(), spent()) })
+  // Answers that wait for their check count as answered, not yet as assessed.
+  const raw = new Map<string, Assessment>()
+  const counters = () => onEvent({ kind: 'counters', counters: countersOf(planned.length, decided.values(), spent(), [...raw.keys()].filter((g) => !decided.has(g)).length) })
 
   // 1. Profile
   onEvent({ kind: 'phase', phase: 'profile' })
@@ -59,12 +61,12 @@ export async function runScan(input: ScanInput, onEvent: (e: ScanEvent) => void)
   // 3. Assess
   onEvent({ kind: 'phase', phase: 'assess' })
   const toAssess = plan.map((p) => ({ family: p.family, rules: p.rules.filter((r) => !decided.has(r.groupId)) })).filter((p) => p.rules.length)
-  const raw = new Map<string, Assessment>()
   await runPool(planWorkers(toAssess), input.workerCount, async (worker) => {
     const out = await runWorker(input, worker, profile, (event) => onEvent({ kind: 'worker', worker: worker.name, event }))
     for (const [g, a] of out.assessments) raw.set(g, a)
     for (const [g, why] of out.reasons) reasons.set(g, why)
     if (out.failure) modelFailures.push(out.failure)
+    counters()
   })
 
   // 4. Verify

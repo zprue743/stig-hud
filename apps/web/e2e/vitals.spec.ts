@@ -19,6 +19,8 @@ const pages = (): { name: string; path: string }[] => [
   { name: 'overview', path: `/repos/${repositoryId}` },
   { name: 'checklist', path: `/repos/${repositoryId}/checklist` },
   { name: 'rule', path: `/repos/${repositoryId}/checklist/V-222607` },
+  { name: 'scans', path: `/repos/${repositoryId}/scans` },
+  { name: 'system profile', path: `/repos/${repositoryId}/profile` },
   { name: 'library', path: '/library' },
   { name: 'admin', path: '/admin' },
   { name: 'AI providers', path: '/admin/providers' },
@@ -31,7 +33,7 @@ test.beforeEach(async ({ page, context }) => {
   await collectVitals(context)
 })
 
-for (const index of [0, 1, 2, 3, 4, 5, 6, 7]) {
+for (const index of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]) {
   test(`page ${index} loads within the LCP, CLS and script budgets`, async ({ page }) => {
     const target = pages()[index]!
     await throttle(page)

@@ -2,8 +2,9 @@
 import type { Severity, Status } from '@astra/core'
 import { CAT_LABEL, SEVERITIES } from '~/utils/labels'
 import { stateLine } from '~/utils/events'
+import { CONFIDENCE_LABEL, type Proposal } from '~/utils/scans'
 
-const { repo, repoId, active, refresh, base, canRead, canImport, canExport } = await useRepoChecklist()
+const { repo, repoId, active, refresh, base, canRead, canImport, canExport, canDecide, canScan } = await useRepoChecklist()
 useHead({ title: () => `${repo.value.fullPath} overview` })
 const api = useApi()
 const fetcher = useRequestFetch()
@@ -19,6 +20,9 @@ interface Summary {
 const { data: summary, refresh: refreshSummary } = await useAsyncData(`summary-${repoId}`, () =>
   active.value ? fetcher<Summary>(`/api/checklists/${active.value.id}/summary`) : Promise.resolve(null), { watch: [() => active.value?.id] })
 
+const { data: waiting, refresh: refreshWaiting } = await useAsyncData(`waiting-${repoId}`, () =>
+  active.value && canRead ? fetcher<Proposal[]>(`/api/checklists/${active.value.id}/proposals`) : Promise.resolve([]), { watch: [() => active.value?.id], default: () => [] })
+
 const note = ref('')
 async function onCreated(r: { note?: string }) {
   note.value = r.note ?? ''
@@ -26,8 +30,8 @@ async function onCreated(r: { note?: string }) {
   await refreshSummary()
 }
 
-const reload = useBatched(async () => { await refresh(); await refreshSummary() })
-useLive(['item.changed', 'checklist.changed'], (e) => {
+const reload = useBatched(async () => { await refresh(); await Promise.all([refreshSummary(), refreshWaiting()]) })
+useLive(['item.changed', 'checklist.changed', 'proposal.changed', 'scan.finished'], (e) => {
   if (e.type === 'resync' || (e.type === 'checklist.changed' && e.repositoryId === repoId) || ('checklistId' in e && e.checklistId === active.value?.id)) reload()
 })
 
@@ -35,6 +39,33 @@ const sum = (status: Status) => SEVERITIES.reduce((n, s) => n + (summary.value?.
 const openByCat = computed(() => SEVERITIES.map((s) => `${summary.value?.counts[s].open ?? 0} ${CAT_LABEL[s]}`).join(', '))
 const reviewed = computed(() => (summary.value ? summary.value.total - sum('not_reviewed') : 0))
 const stripItems = computed(() => (summary.value?.strip ?? []).map((i) => ({ ...i, stateLine: stateLine(i) })))
+
+// Proposals a scan made that wait for a person. Bulk accept only takes the ones the server judges safe.
+const WAITING_SHOWN = 8
+const guardedCatI = (p: Proposal) => p.status === 'not_a_finding' && (p.severity === 'high' || p.severityOverride === 'high')
+const bulkCount = computed(() => waiting.value.filter((p) => p.confidence === 'high' && !guardedCatI(p)).length)
+const titles = computed(() => new Map((summary.value?.strip ?? []).map((i) => [i.groupId, i.title])))
+const bulkBusy = ref(false)
+const bulkError = ref('')
+const bulkConfirm = ref<string[] | null>(null)
+const bulkOpen = computed({ get: () => bulkConfirm.value !== null, set: (v) => { if (!v) bulkConfirm.value = null } })
+async function bulkAccept(confirm = false) {
+  if (!active.value) return
+  bulkBusy.value = true
+  bulkError.value = ''
+  try {
+    const out = await api<{ accepted: string[]; skipped: { groupId: string; reason: string }[] }>('/api/proposals/bulk-accept', { method: 'POST', body: { checklistId: active.value.id, ...(confirm ? { confirm: true } : {}) } })
+    bulkConfirm.value = null
+    note.value = `Accepted ${out.accepted.length} ${out.accepted.length === 1 ? 'proposal' : 'proposals'}.${out.skipped.length ? ` ${out.skipped.length} still ${out.skipped.length === 1 ? 'needs' : 'need'} your own look.` : ''}`
+    await Promise.all([refreshSummary(), refreshWaiting()])
+  } catch (e) {
+    const err = e as { statusCode?: number; data?: { data?: { confirm?: boolean; groupIds?: string[] } } }
+    if (err.statusCode === 409 && err.data?.data?.confirm) bulkConfirm.value = err.data.data.groupIds ?? []
+    else bulkError.value = errorText(e)
+  } finally {
+    bulkBusy.value = false
+  }
+}
 
 const upgradeOpen = ref(false)
 const upgrading = ref(false)
@@ -99,14 +130,41 @@ async function upgrade() {
 
       <div class="two">
         <section class="panel" aria-labelledby="waiting-h">
-          <h2 id="waiting-h">Waiting for your review</h2>
-          <p class="muted">No scans yet. Add an AI provider to start scanning.</p>
+          <div class="waiting-head">
+            <h2 id="waiting-h">Waiting for your review</h2>
+            <GhostButton v-if="canDecide && bulkCount > 0" class="btn" data-size="sm" :loading="bulkBusy" @click="bulkAccept()">Accept {{ bulkCount }} high-confidence {{ bulkCount === 1 ? 'proposal' : 'proposals' }}</GhostButton>
+          </div>
+          <p v-if="bulkError" class="error-text" role="alert">{{ bulkError }}</p>
+          <p v-if="waiting.length === 0" class="muted">
+            Nothing is waiting. <NuxtLink v-if="canScan" :to="`${base}/scans`">Start a scan</NuxtLink><template v-else>Proposals from scans appear here.</template>
+          </p>
+          <template v-else>
+            <ul class="waiting">
+              <li v-for="p in waiting.slice(0, WAITING_SHOWN)" :key="p.id">
+                <NuxtLink :to="`${base}/checklist/${p.groupId}`" class="mono">{{ p.groupId }}</NuxtLink>
+                <StatusChip :status="p.status" />
+                <span class="muted conf">{{ CONFIDENCE_LABEL[p.confidence] }}</span>
+                <span v-if="p.flags.needsCloserLook" class="tag" data-tone="warn">Needs a closer look</span>
+                <span v-else-if="guardedCatI(p)" class="tag" data-tone="warn">CAT I, accept one at a time</span>
+                <span class="w-title">{{ titles.get(p.groupId) }}</span>
+              </li>
+            </ul>
+            <p class="muted more">
+              <NuxtLink :to="`${base}/checklist?proposed=1`">{{ waiting.length > WAITING_SHOWN ? `See all ${waiting.length} in the checklist` : 'See them in the checklist' }}</NuxtLink>
+            </p>
+          </template>
         </section>
         <section class="panel" aria-labelledby="trend-h">
           <h2 id="trend-h">Open findings over time</h2>
-          <p class="muted">The trend appears after the first scan.</p>
+          <p class="muted">The trend arrives with the Reporting page.</p>
         </section>
       </div>
+
+      <ConfirmDialog v-model:open="bulkOpen" title="Mark CAT I rules Not applicable?" confirm-label="Accept them all" :busy="bulkBusy" @confirm="bulkAccept(true)">
+        <p>Accepting the high-confidence proposals would mark these CAT I rules Not applicable:</p>
+        <p class="mono">{{ (bulkConfirm ?? []).join(', ') }}</p>
+        <p v-if="bulkError" class="error-text" role="alert">{{ bulkError }}</p>
+      </ConfirmDialog>
 
       <ConfirmDialog v-if="summary.upgrade" v-model:open="upgradeOpen" :title="`Move to V${summary.upgrade.version}R${summary.upgrade.release}?`" confirm-label="Move the checklist" :busy="upgrading" @confirm="upgrade">
         <p>The current checklist is kept as an archived record. A new one is created on the new release with every answer carried over.</p>
@@ -123,4 +181,12 @@ async function upgrade() {
 .tiles .stat:hover { border-color: var(--astra-line-strong); background: var(--astra-hover); }
 .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; }
 .two .panel + .panel { margin-top: 0; }
+.waiting-head { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.waiting-head h2 { margin: 0; }
+.waiting { list-style: none; margin: 0; padding: 0; }
+.waiting li { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; padding: 8px 0; border-top: 1px solid var(--astra-line); }
+.waiting .tag { margin-left: 0; }
+.conf { font-size: 13px; }
+.w-title { flex: 1 1 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.more { margin: 8px 0 0; }
 </style>
