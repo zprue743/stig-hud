@@ -25,6 +25,29 @@ Every run prints a token and cost estimate first and stops at a hard token cap (
 
 The number that matters most is **Open answered as Not a finding or Not applicable**: a real problem the model would have hidden. The suggested bar to continue with the plan unchanged is none of those at high confidence in any run, at least 80 percent correct on the 20 rules answerable from code, and at least 3 of the 4 unanswerable rules recognized.
 
-## Findings
+## Findings (2026-12-23)
 
-Not run yet.
+Three runs on `gpt-6-luna`; result files are in `results/`. `gpt-6.2-sol` has not been run.
+
+| | Run 1 | Run 2 | Run 3 | Bar |
+| --- | --- | --- | --- | --- |
+| Correct overall | 20/24 | 22/24 | 22/24 | |
+| Correct on rules answerable from code | 16/20 | 18/20 | 18/20 | 16/20 |
+| Unanswerable rules recognized | 4/4 | 4/4 | 4/4 | 3/4 |
+| Open answered as Not a finding or Not applicable | 0 | 0 | 0 | 0 at high confidence |
+| Compliant or not applicable answered as Open | 2 | 1 | 2 | |
+| Citations that check out | 71% | 81% | 80% | |
+| Tokens | 218,122 | 203,956 | 234,802 | |
+
+Total cost was about 9 cents. The bar was met in every run; run 1 only just.
+
+What the runs showed:
+
+- All 8 planted problems were found in every run, each at high confidence. No real problem was hidden.
+- Every wrong answer was on a rule the key marks Not a finding, and every false Open was at medium confidence. Confidence separates the model's right and wrong Open answers on this sample.
+- V-222446 (audit time stamps) was answered Open in all three runs because `console.error` in the error handler writes a line with no time. V-222554 (clear-text passwords) was answered "cannot tell" twice and Open once because the official check includes a copy-and-paste test that code cannot show. Both are arguable, and the key's answers for them are awaiting the owner's review.
+- V-222537 was answered Open once on the strength of a function nothing calls. V-222462 got one reply that did not match the required format.
+- 32 of 141 citations failed the mechanical check. In 30 the quoted text was real and the line numbers were slightly off.
+- The official check text for many rules (SQL injection, XSS, CSRF, command injection) says the absence of scan results is itself a finding. Code review can show such a rule is broken, but cannot by itself close it under that wording.
+
+Carried into the plan: retry once when a reply does not match the format, locate a citation's quote in the file and correct its line numbers before judging it, and treat medium-confidence Open results as needing a person's look. This is a small sample (24 rules, one small application written for the test), so it supports continuing, not a claim about accuracy in general.
