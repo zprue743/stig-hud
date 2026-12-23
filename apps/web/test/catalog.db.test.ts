@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { parseXccdf } from '@astra/core'
 import { expect, test } from 'vitest'
-import { getRules, importBenchmark, latestVersion, listVersions } from '../server/repos/catalog'
+import { getRules, importBenchmark, latestVersion, listVersions, slugForTitle } from '../server/repos/catalog'
 import { useTestDb } from './helpers/db'
 
 const db = useTestDb()
@@ -46,4 +46,11 @@ test('listVersions reports the rule count and filters by slug', async () => {
   const asd = await listVersions(db(), 'asd')
   expect(asd).toHaveLength(1)
   expect(asd[0]).toMatchObject({ ruleCount: 3, version: 6, release: 5, releaseDate: '2025-10-01', source: 'bundled', slug: 'asd' })
+})
+
+test('an uploaded release joins the benchmark that already has its title', async () => {
+  const parsed = parseXccdf(mini)
+  await importBenchmark(db(), { slug: 'asd', parsed, xccdf: mini, source: 'bundled' })
+  expect(await slugForTitle(db(), `  ${parsed.title.toUpperCase()} `)).toBe('asd')
+  expect(await slugForTitle(db(), 'Some Other STIG')).toBeNull()
 })

@@ -9,14 +9,18 @@
     "preview": "nuxt preview",
     "postinstall": "nuxt prepare",
     "typecheck": "nuxt typecheck",
-    "test": "vitest run"
+    "test": "vitest run",
+    "theme": "node --experimental-strip-types scripts/build-theme.ts"
   },
   "dependencies": {
     "@astra/ai": "workspace:*",
     "@astra/core": "workspace:*",
+    "@fontsource-variable/public-sans": "^5.3.1",
+    "@fontsource/ibm-plex-mono": "^5.3.2",
     "@ghostvue/nuxt": "0.7.0",
     "@ghostvue/themes": "0.7.0",
     "@ghostvue/vue": "0.7.0",
+    "diff": "^9.0.0",
     "drizzle-orm": "^0.45.4",
     "fflate": "^0.8.4",
     "nuxt": "^4.7.1",
@@ -31,7 +35,10 @@
   "devDependencies": {
     "@types/node": "^22.0.0",
     "@types/pg": "^8.23.1",
+    "@vitejs/plugin-vue": "^6.1.2",
+    "@vue/test-utils": "^2.6.0",
     "drizzle-kit": "^0.31.11",
+    "happy-dom": "^21.0.4",
     "vitest": "^5.1.2",
     "vue-tsc": "^3.0.0"
   }

@@ -126,3 +126,10 @@ export async function getRule(db: Db, versionId: string, groupId: string): Promi
   const [row] = await db.select().from(rules).where(and(eq(rules.benchmarkVersionId, versionId), eq(rules.groupId, groupId)))
   return row ? toParsedRule(row) : null
 }
+
+/** The slug of the benchmark already stored under this title, so another release of it joins that benchmark. */
+export async function slugForTitle(db: Db, title: string): Promise<string | null> {
+  const want = title.trim().toLowerCase()
+  const rows = await db.select({ slug: benchmarks.slug, title: benchmarks.title }).from(benchmarks)
+  return rows.find((r) => r.title.trim().toLowerCase() === want)?.slug ?? null
+}

@@ -1,3 +1,15 @@
+<script setup lang="ts">
+import '@fontsource-variable/public-sans'
+import '@fontsource/ibm-plex-mono/400.css'
+import '@fontsource/ibm-plex-mono/500.css'
+import './theme/astra.generated.css'
+import './theme/astra.css'
+
+useHead({ titleTemplate: (t) => (t ? `${t} · ASTRA` : 'ASTRA') })
+</script>
+
 <template>
-  <NuxtPage />
+  <NuxtLayout>
+    <NuxtPage />
+  </NuxtLayout>
 </template>

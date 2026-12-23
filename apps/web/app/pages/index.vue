@@ -1,5 +1,7 @@
+<script setup lang="ts">
+await navigateTo('/library', { replace: true })
+</script>
+
 <template>
-  <main>
-    <h1>ASTRA</h1>
-  </main>
+  <div />
 </template>

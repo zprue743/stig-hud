@@ -1,0 +1,1883 @@
+/*
+ * Generated from packages/themes/tokens. Do not edit.
+ * Semantic custom properties use --ghost-<role>-<part>-<state>.
+ * Theme host: astra. Unset data-ghost-mode follows prefers-color-scheme
+ * on screen and prints light; data-ghost-mode overrides on any subtree,
+ * including nested theme hosts, in every medium. Print drops shadow tokens.
+ * Unset data-ghost-density is compact under this theme, comfortable globally for default; data-ghost-density and
+ * --ghost-roundness nest the same way. Rules below a host stop at the next
+ * nested host, so each element follows its nearest theme host whatever order
+ * the theme sheets load in. Token hosts exclude .ghost-themed-scope so nested
+ * data-ghost-theme values inherit into themed wrappers.
+ * No JavaScript is required to pick the initial mode, so SSR does not
+ * flash the opposite palette.
+ */
+@layer ghostvue-theme {
+  :where([data-ghost-theme='astra']) {
+    --_ghost-progress-intensity-baseline: 1;
+    --ghost-action-disabled-opacity: 0.55;
+    --ghost-action-gap: 0.5rem;
+    --ghost-action-icon-size: 1.1em;
+    --ghost-action-label-family: "Public Sans Variable", "Public Sans", system-ui, sans-serif;
+    --ghost-action-label-letter: 0em;
+    --ghost-action-label-line: 1.2;
+    --ghost-action-label-size: 0.875rem;
+    --ghost-action-label-weight: 500;
+    --ghost-action-shadow-press: 0px 0px 0px 0px transparent;
+    --ghost-action-spinner-opacity: 0.35;
+    --ghost-action-spinner-size: 1.1em;
+    --ghost-action-spinner-width: 2px;
+    --ghost-border-hairline-width: 1px;
+    --ghost-control-size-lg-font: 0.9375rem;
+    --ghost-control-size-lg-min: 2.5rem;
+    --ghost-control-size-lg-padding-block: 0.5rem;
+    --ghost-control-size-lg-padding-inline: 1rem;
+    --ghost-control-size-md-font: 0.875rem;
+    --ghost-control-size-md-min: 2.25rem;
+    --ghost-control-size-md-padding-block: 0.375rem;
+    --ghost-control-size-md-padding-inline: 0.75rem;
+    --ghost-control-size-sm-font: 0.8125rem;
+    --ghost-control-size-sm-min: 2rem;
+    --ghost-control-size-sm-padding-block: 0.25rem;
+    --ghost-control-size-sm-padding-inline: 0.625rem;
+    --ghost-control-touch-min: 2.75rem;
+    --ghost-elevation-0-border: transparent;
+    --ghost-elevation-0-highlight: inset 0px 0.5px 0px 0px transparent;
+    --ghost-elevation-0-shadow: 0px 0px 0px 0px transparent;
+    --ghost-focus-ring-offset: 2px;
+    --ghost-focus-ring-width: 2px;
+    --ghost-interactive-leave-spring: linear(0, 0.0043 0.8264%, 0.036 2.4793%, 0.1271 4.9587%, 0.6578 14.876%, 0.8392 19.0083%, 0.9867 23.9669%, 1.0328 26.4463%, 1.063 28.9256%, 1.0832 32.2314%, 1.0853 36.3636%, 1.0164 52.8926%, 0.9952 62.8099%, 1);
+    --ghost-interactive-spotlight-opacity: 0;
+    --ghost-interactive-spotlight-size: 0px;
+    --ghost-material-glass-blur: 1.25rem;
+    --ghost-material-glass-noise: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20160%20160%22%3E%3Cfilter%20id%3D%22n%22%3E%3CfeTurbulence%20type%3D%22fractalNoise%22%20baseFrequency%3D%220.8%22%20numOctaves%3D%224%22%20seed%3D%222%22%20stitchTiles%3D%22stitch%22%2F%3E%3C%2Ffilter%3E%3Crect%20width%3D%22100%25%22%20height%3D%22100%25%22%20filter%3D%22url(%23n)%22%2F%3E%3C%2Fsvg%3E");
+    --ghost-material-glass-noise-opacity: 0.04;
+    --ghost-material-glass-saturate: 1.45;
+    --ghost-material-grain-noise: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20160%20160%22%3E%3Cfilter%20id%3D%22n%22%3E%3CfeTurbulence%20type%3D%22fractalNoise%22%20baseFrequency%3D%220.8%22%20numOctaves%3D%224%22%20seed%3D%222%22%20stitchTiles%3D%22stitch%22%2F%3E%3C%2Ffilter%3E%3Crect%20width%3D%22100%25%22%20height%3D%22100%25%22%20filter%3D%22url(%23n)%22%2F%3E%3C%2Fsvg%3E");
+    --ghost-material-grain-noise-opacity: 0.08;
+    --ghost-motion-easing-accelerate: cubic-bezier(0.3, 0, 1, 1);
+    --ghost-motion-easing-decelerate: cubic-bezier(0, 0, 0, 1);
+    --ghost-motion-easing-standard: cubic-bezier(0.2, 0, 0, 1);
+    --ghost-motion-enter-easing: cubic-bezier(0, 0, 0, 1);
+    --ghost-motion-exit-easing: cubic-bezier(0.3, 0, 1, 1);
+    --ghost-motion-intensity: 0.6;
+    --ghost-motion-press-scale: 0.98;
+    --ghost-motion-scale: 0.96;
+    --ghost-motion-spring-bouncy: linear(0, 0.0336 1.3841%, 0.1536 3.1142%, 1.0771 11.7647%, 1.2198 14.1869%, 1.2801 16.609%, 1.2822 17.9931%, 1.259 19.7232%, 0.9889 28.7197%, 0.9437 31.1419%, 0.9209 33.91%, 0.9278 37.3702%, 1.0023 46.0208%, 1.0219 50.8651%, 1.0207 54.6713%, 0.9938 68.1661%, 1.0016 84.7751%, 1);
+    --ghost-motion-spring-gentle: linear(0, 0.0191 2.1429%, 0.0866 5%, 0.4534 15.7143%, 0.6359 22.1429%, 0.767 28.5714%, 0.8204 32.1429%, 0.8698 36.4286%, 0.9065 40.7143%, 0.9369 45.7143%, 0.9751 57.1429%, 0.9934 72.8571%, 1);
+    --ghost-motion-spring-snappy: linear(0, 0.0043 0.8264%, 0.036 2.4793%, 0.1271 4.9587%, 0.6578 14.876%, 0.8392 19.0083%, 0.9867 23.9669%, 1.0328 26.4463%, 1.063 28.9256%, 1.0832 32.2314%, 1.0853 36.3636%, 1.0164 52.8926%, 0.9952 62.8099%, 1);
+    --ghost-motion-translate: 0.5rem;
+    --ghost-roundness: 0.25;
+    --ghost-space-gap-lg: 1rem;
+    --ghost-space-gap-md: 0.75rem;
+    --ghost-space-gap-sm: 0.5rem;
+    --ghost-space-gap-xs: 0.25rem;
+    --ghost-space-inset-2xs: 0.25rem;
+    --ghost-space-inset-lg: 1.25rem;
+    --ghost-space-inset-md: 1rem;
+    --ghost-space-inset-scrollbar: 1rem;
+    --ghost-space-inset-sm: 0.75rem;
+    --ghost-space-inset-xs: 0.5rem;
+    --ghost-space-stack-lg: 1.5rem;
+    --ghost-space-stack-md: 1rem;
+    --ghost-space-stack-sm: 0.5rem;
+    --ghost-state-layer-dragged: 0.16;
+    --ghost-state-layer-hover: 0.08;
+    --ghost-state-layer-press: 0.12;
+    --ghost-state-layer-selected: 0.1;
+    --ghost-state-mix-border: 0.4;
+    --ghost-state-mix-soft: 0.12;
+    --ghost-track-target: 1.5rem;
+    --ghost-track-thickness-lg: 0.5rem;
+    --ghost-track-thickness-md: 0.375rem;
+    --ghost-track-thickness-sm: 0.25rem;
+    --ghost-track-thumb-lg: 1.25rem;
+    --ghost-track-thumb-md: 1rem;
+    --ghost-track-thumb-sm: 0.75rem;
+    --ghost-type-family-mono: "IBM Plex Mono", ui-monospace, monospace;
+    --ghost-type-family-sans: "Public Sans Variable", "Public Sans", system-ui, sans-serif;
+    --ghost-type-feature-default: "kern" 1, "liga" 1, "calt" 1;
+    --ghost-type-feature-tabular: "tnum" 1, "kern" 1, "liga" 1;
+    --ghost-type-letter-normal: 0em;
+    --ghost-type-letter-tight: -0.02em;
+    --ghost-type-letter-wide: 0.04em;
+    --ghost-type-line-normal: 1.5;
+    --ghost-type-line-snug: 1.375;
+    --ghost-type-line-tight: 1.2;
+    --ghost-type-numeric-proportional: proportional-nums;
+    --ghost-type-numeric-tabular: tabular-nums;
+    --ghost-type-size-2xl: clamp(1.5rem, 1.3333rem + 0.8333vw, 2rem);
+    --ghost-type-size-3xl: clamp(1.875rem, 1.6667rem + 1.0417vw, 2.5rem);
+    --ghost-type-size-lg: 0.9375rem;
+    --ghost-type-size-md: 0.875rem;
+    --ghost-type-size-sm: 0.8125rem;
+    --ghost-type-size-xl: clamp(1.25rem, 1.1667rem + 0.4167vw, 1.5rem);
+    --ghost-type-size-xs: 0.75rem;
+    --ghost-type-weight-bold: 700;
+    --ghost-type-weight-medium: 500;
+    --ghost-type-weight-regular: 400;
+    --ghost-type-weight-semibold: 600;
+    --ghost-action-duration: calc(120ms * var(--ghost-motion-intensity, 1));
+    --ghost-action-spinner-duration: calc(700ms * var(--ghost-motion-intensity, 1) / var(--_ghost-progress-intensity-baseline, 1));
+    --ghost-focus-ring-duration: calc(120ms * var(--ghost-motion-intensity, 1));
+    --ghost-interactive-leave-spring-duration: calc(504ms * var(--ghost-motion-intensity, 1));
+    --ghost-motion-duration-expressive: calc(700ms * var(--ghost-motion-intensity, 1));
+    --ghost-motion-duration-fast: calc(120ms * var(--ghost-motion-intensity, 1) / var(--_ghost-progress-update-baseline, 1));
+    --ghost-motion-duration-instant: calc(0ms * var(--ghost-motion-intensity, 1));
+    --ghost-motion-duration-moderate: calc(250ms * var(--ghost-motion-intensity, 1));
+    --ghost-motion-duration-slow: calc(400ms * var(--ghost-motion-intensity, 1));
+    --ghost-motion-enter-duration: calc(250ms * var(--ghost-motion-intensity, 1));
+    --ghost-motion-exit-duration: calc(120ms * var(--ghost-motion-intensity, 1));
+    --ghost-motion-fade-duration: calc(120ms * var(--ghost-motion-intensity, 1));
+    --ghost-motion-spring-bouncy-duration: calc(1204ms * var(--ghost-motion-intensity, 1));
+    --ghost-motion-spring-gentle-duration: calc(583ms * var(--ghost-motion-intensity, 1));
+    --ghost-motion-spring-snappy-duration: calc(504ms * var(--ghost-motion-intensity, 1));
+    --ghost-motion-stagger: calc(40ms * var(--ghost-motion-intensity, 1));
+    --ghost-action-radius: calc(0.375rem * var(--ghost-roundness, 1));
+    --ghost-radius-lg: calc(0.5rem * var(--ghost-roundness, 1));
+    --ghost-radius-md: calc(0.375rem * var(--ghost-roundness, 1));
+    --ghost-radius-none: calc(0px * var(--ghost-roundness, 1));
+    --ghost-radius-pill: calc(999px * var(--ghost-roundness, 1));
+    --ghost-radius-sm: calc(0.25rem * var(--ghost-roundness, 1));
+    --ghost-radius-xl: calc(0.75rem * var(--ghost-roundness, 1));
+  }
+
+  @scope (:where([data-ghost-theme='astra'])) to (.ghost-theme, [data-ghost-theme]) {
+    :where(*) {
+      --ghost-action-duration: calc(120ms * var(--ghost-motion-intensity, 1));
+      --ghost-action-spinner-duration: calc(700ms * var(--ghost-motion-intensity, 1) / var(--_ghost-progress-intensity-baseline, 1));
+      --ghost-focus-ring-duration: calc(120ms * var(--ghost-motion-intensity, 1));
+      --ghost-interactive-leave-spring-duration: calc(504ms * var(--ghost-motion-intensity, 1));
+      --ghost-motion-duration-expressive: calc(700ms * var(--ghost-motion-intensity, 1));
+      --ghost-motion-duration-fast: calc(120ms * var(--ghost-motion-intensity, 1) / var(--_ghost-progress-update-baseline, 1));
+      --ghost-motion-duration-instant: calc(0ms * var(--ghost-motion-intensity, 1));
+      --ghost-motion-duration-moderate: calc(250ms * var(--ghost-motion-intensity, 1));
+      --ghost-motion-duration-slow: calc(400ms * var(--ghost-motion-intensity, 1));
+      --ghost-motion-enter-duration: calc(250ms * var(--ghost-motion-intensity, 1));
+      --ghost-motion-exit-duration: calc(120ms * var(--ghost-motion-intensity, 1));
+      --ghost-motion-fade-duration: calc(120ms * var(--ghost-motion-intensity, 1));
+      --ghost-motion-spring-bouncy-duration: calc(1204ms * var(--ghost-motion-intensity, 1));
+      --ghost-motion-spring-gentle-duration: calc(583ms * var(--ghost-motion-intensity, 1));
+      --ghost-motion-spring-snappy-duration: calc(504ms * var(--ghost-motion-intensity, 1));
+      --ghost-motion-stagger: calc(40ms * var(--ghost-motion-intensity, 1));
+      --ghost-action-radius: calc(0.375rem * var(--ghost-roundness, 1));
+      --ghost-radius-lg: calc(0.5rem * var(--ghost-roundness, 1));
+      --ghost-radius-md: calc(0.375rem * var(--ghost-roundness, 1));
+      --ghost-radius-none: calc(0px * var(--ghost-roundness, 1));
+      --ghost-radius-pill: calc(999px * var(--ghost-roundness, 1));
+      --ghost-radius-sm: calc(0.25rem * var(--ghost-roundness, 1));
+      --ghost-radius-xl: calc(0.75rem * var(--ghost-roundness, 1));
+    }
+  }
+
+  :where(:where([data-ghost-theme='astra']):not([data-ghost-mode]):not(:where([data-ghost-mode] *))) {
+    --ghost-action-danger-bg: #b91c1c;
+    --ghost-action-danger-bg-active: #640004;
+    --ghost-action-danger-bg-hover: #900009;
+    --ghost-action-danger-border: #b91c1c;
+    --ghost-action-danger-fg: #ffffff;
+    --ghost-action-danger-gradient-from: #b91c1c;
+    --ghost-action-danger-gradient-to: #900009;
+    --ghost-action-disabled-bg: #e5e5e1;
+    --ghost-action-disabled-border: #d1d2cb;
+    --ghost-action-disabled-fg: #0b0c08;
+    --ghost-action-highlight: inset 0px 0.5px 0px 0px oklch(1 0.008 114.182887/ 0.16);
+    --ghost-action-info-bg: #0369a1;
+    --ghost-action-info-bg-active: #003454;
+    --ghost-action-info-bg-hover: #004e7a;
+    --ghost-action-info-border: #0369a1;
+    --ghost-action-info-fg: #ffffff;
+    --ghost-action-neutral-bg: #6b6d60;
+    --ghost-action-neutral-bg-active: #34362d;
+    --ghost-action-neutral-bg-hover: #4f5045;
+    --ghost-action-neutral-border: #6b6d60;
+    --ghost-action-neutral-fg: #ffffff;
+    --ghost-action-neutral-gradient-from: #6b6d60;
+    --ghost-action-neutral-gradient-to: #4f5045;
+    --ghost-action-primary-bg: #5e5a1e;
+    --ghost-action-primary-bg-active: #302e05;
+    --ghost-action-primary-bg-hover: #47430c;
+    --ghost-action-primary-border: #5e5a1e;
+    --ghost-action-primary-fg: #ffffff;
+    --ghost-action-primary-gradient-from: #5e5a1e;
+    --ghost-action-primary-gradient-to: #47430c;
+    --ghost-action-shadow: 0px 0.5px 1px 0px oklch(0.254 0.028 114.182887/ 0.08), 0px 0.5px 1.5px 0px oklch(0.254 0.028 114.182887/ 0.14);
+    --ghost-action-success-bg: #15803d;
+    --ghost-action-success-bg-active: #004019;
+    --ghost-action-success-bg-hover: #006029;
+    --ghost-action-success-border: #15803d;
+    --ghost-action-success-fg: #ffffff;
+    --ghost-action-warning-bg: #b45309;
+    --ghost-action-warning-bg-active: #5b2600;
+    --ghost-action-warning-bg-hover: #873b00;
+    --ghost-action-warning-border: #b45309;
+    --ghost-action-warning-fg: #ffffff;
+    --ghost-border-danger: #b91c1c;
+    --ghost-border-default: #d1d2cb;
+    --ghost-border-focus: #0f172a;
+    --ghost-border-hairline: oklch(0.254 0.028 114.182887/ 0.18);
+    --ghost-border-info: #0369a1;
+    --ghost-border-muted: #e5e5e1;
+    --ghost-border-primary: #5e5a1e;
+    --ghost-border-strong: #9b9d91;
+    --ghost-border-success: #15803d;
+    --ghost-border-warning: #b45309;
+    --ghost-elevation-0-bg: #ffffff;
+    --ghost-elevation-1-bg: #ffffff;
+    --ghost-elevation-1-border: oklch(0.254 0.028 114.182887/ 0.18);
+    --ghost-elevation-1-highlight: inset 0px 0.5px 0px 0px transparent;
+    --ghost-elevation-1-shadow: 0px 0.5px 1px 0px oklch(0.254 0.028 114.182887/ 0.08), 0px 0.5px 1.5px 0px oklch(0.254 0.028 114.182887/ 0.14);
+    --ghost-elevation-2-bg: #ffffff;
+    --ghost-elevation-2-border: oklch(0.254 0.028 114.182887/ 0.18);
+    --ghost-elevation-2-highlight: inset 0px 0.5px 0px 0px transparent;
+    --ghost-elevation-2-shadow: 0px 1px 2px 0px oklch(0.254 0.028 114.182887/ 0.08), 0px 2px 5px 0px oklch(0.254 0.028 114.182887/ 0.14);
+    --ghost-elevation-3-bg: #ffffff;
+    --ghost-elevation-3-border: oklch(0.254 0.028 114.182887/ 0.18);
+    --ghost-elevation-3-highlight: inset 0px 0.5px 0px 0px transparent;
+    --ghost-elevation-3-shadow: 0px 2px 4px 0px oklch(0.254 0.028 114.182887/ 0.08), 0px 4px 10px 0px oklch(0.254 0.028 114.182887/ 0.14);
+    --ghost-elevation-4-bg: #ffffff;
+    --ghost-elevation-4-border: oklch(0.254 0.028 114.182887/ 0.18);
+    --ghost-elevation-4-highlight: inset 0px 0.5px 0px 0px transparent;
+    --ghost-elevation-4-shadow: 0px 4px 8px 0px oklch(0.254 0.028 114.182887/ 0.08), 0px 8px 16px 0px oklch(0.254 0.028 114.182887/ 0.14);
+    --ghost-elevation-5-bg: #ffffff;
+    --ghost-elevation-5-border: oklch(0.254 0.028 114.182887/ 0.18);
+    --ghost-elevation-5-highlight: inset 0px 0.5px 0px 0px transparent;
+    --ghost-elevation-5-shadow: 0px 6px 12px 0px oklch(0.254 0.028 114.182887/ 0.08), 0px 12px 24px 0px oklch(0.254 0.028 114.182887/ 0.14);
+    --ghost-focus-ring-color: #0f172a;
+    --ghost-focus-ring-contrast: #ffffff;
+    --ghost-gradient-accent: linear-gradient(135deg in oklch, #5e5a1e 0%, #5e5a1e 100%);
+    --ghost-gradient-action-danger: linear-gradient(135deg in oklch, #b91c1c 0%, #b91c1c 100%);
+    --ghost-gradient-action-neutral: linear-gradient(135deg in oklch, #6b6d60 0%, #6b6d60 100%);
+    --ghost-gradient-action-primary: linear-gradient(135deg in oklch, #5e5a1e 0%, #5e5a1e 100%);
+    --ghost-gradient-aurora: linear-gradient(135deg in oklch, #ffffff 0%, #ffffff 100%);
+    --ghost-gradient-border: linear-gradient(135deg in oklch, #5e5a1e 0%, #5e5a1e 100%);
+    --ghost-interactive-spotlight-color: #5e5a1e;
+    --ghost-material-glass-bg: oklch(1 0 0 / 0.64);
+    --ghost-material-glass-border: oklch(0.254 0.028 114.182887/ 0.18);
+    --ghost-material-glass-fallback-bg: #ffffff;
+    --ghost-material-grain-bg: #ffffff;
+    --ghost-material-solid-bg: #ffffff;
+    --ghost-scrim: color-mix(in srgb, #0b0c08 60%, transparent);
+    --ghost-status-danger-bg: #fff8f7;
+    --ghost-status-danger-border: #ffdad5;
+    --ghost-status-danger-fg: #900009;
+    --ghost-status-info-bg: #f6fbff;
+    --ghost-status-info-border: #cfe7fc;
+    --ghost-status-info-fg: #004e7a;
+    --ghost-status-success-bg: #f5fcf6;
+    --ghost-status-success-border: #d1eed6;
+    --ghost-status-success-fg: #006029;
+    --ghost-status-warning-bg: #fff9f5;
+    --ghost-status-warning-border: #ffdfce;
+    --ghost-status-warning-fg: #873b00;
+    --ghost-surface-bg: #ffffff;
+    --ghost-surface-fg: #0f172a;
+    --ghost-surface-inverse-bg: #0f172a;
+    --ghost-surface-inverse-fg: #ffffff;
+    --ghost-surface-muted-bg: #f1f2ef;
+    --ghost-surface-subtle-bg: #fafaf9;
+    --ghost-text-danger: #b91c1c;
+    --ghost-text-default: #0f172a;
+    --ghost-text-info: #0369a1;
+    --ghost-text-inverse: #ffffff;
+    --ghost-text-muted: #6b6d60;
+    --ghost-text-primary: #5e5a1e;
+    --ghost-text-subtle: #0b0c08;
+    --ghost-text-success: #15803d;
+    --ghost-text-warning: #b45309;
+  }
+
+  @media screen and (prefers-color-scheme: dark) {
+    :where(:where([data-ghost-theme='astra']):not([data-ghost-mode]):not(:where([data-ghost-mode] *))) {
+      --ghost-action-danger-bg: #f87171;
+      --ghost-action-danger-bg-active: #ffb4b0;
+      --ghost-action-danger-bg-hover: #ff908d;
+      --ghost-action-danger-border: #f87171;
+      --ghost-action-danger-fg: #0f172a;
+      --ghost-action-danger-gradient-from: #f87171;
+      --ghost-action-danger-gradient-to: #ff908d;
+      --ghost-action-disabled-bg: #4a4b44;
+      --ghost-action-disabled-border: #65675d;
+      --ghost-action-disabled-fg: #daddd0;
+      --ghost-action-highlight: inset 0px 0.5px 0px 0px oklch(1 0.005 114.182887/ 0.12);
+      --ghost-action-info-bg: #38bdf8;
+      --ghost-action-info-bg-active: #99dbff;
+      --ghost-action-info-bg-hover: #65ccff;
+      --ghost-action-info-border: #38bdf8;
+      --ghost-action-info-fg: #0f172a;
+      --ghost-action-neutral-bg: #d3d6c7;
+      --ghost-action-neutral-bg-active: #e3e5db;
+      --ghost-action-neutral-bg-hover: #daddd0;
+      --ghost-action-neutral-border: #d3d6c7;
+      --ghost-action-neutral-fg: #0f172a;
+      --ghost-action-neutral-gradient-from: #d3d6c7;
+      --ghost-action-neutral-gradient-to: #daddd0;
+      --ghost-action-primary-bg: #a9a66a;
+      --ghost-action-primary-bg-active: #cfcda8;
+      --ghost-action-primary-bg-hover: #bbb884;
+      --ghost-action-primary-border: #a9a66a;
+      --ghost-action-primary-fg: #0f172a;
+      --ghost-action-primary-gradient-from: #a9a66a;
+      --ghost-action-primary-gradient-to: #bbb884;
+      --ghost-action-shadow: 0px 0.5px 1px 0px oklch(0.08 0.02 258 / 0.28), 0px 0.5px 1px 0px oklch(0.08 0.02 258 / 0.16);
+      --ghost-action-success-bg: #4ade80;
+      --ghost-action-success-bg-active: #9feeb3;
+      --ghost-action-success-bg-hover: #6ee794;
+      --ghost-action-success-border: #4ade80;
+      --ghost-action-success-fg: #0f172a;
+      --ghost-action-warning-bg: #fbbf24;
+      --ghost-action-warning-bg-active: #fed98e;
+      --ghost-action-warning-bg-hover: #ffcb56;
+      --ghost-action-warning-border: #fbbf24;
+      --ghost-action-warning-fg: #0f172a;
+      --ghost-border-danger: #f87171;
+      --ghost-border-default: #65675d;
+      --ghost-border-focus: #ffffff;
+      --ghost-border-hairline: oklch(0.96 0.005 250 / 0.16);
+      --ghost-border-info: #38bdf8;
+      --ghost-border-muted: #4a4b44;
+      --ghost-border-primary: #a9a66a;
+      --ghost-border-strong: #abaea0;
+      --ghost-border-success: #4ade80;
+      --ghost-border-warning: #fbbf24;
+      --ghost-elevation-0-bg: #11130a;
+      --ghost-elevation-1-bg: #202119;
+      --ghost-elevation-1-border: oklch(0.96 0.005 250 / 0.16);
+      --ghost-elevation-1-highlight: inset 0px 0.5px 0px 0px oklch(1 0.005 114.182887/ 0.12);
+      --ghost-elevation-1-shadow: 0px 0.5px 1px 0px oklch(0.08 0.02 258 / 0.28), 0px 0.5px 1px 0px oklch(0.08 0.02 258 / 0.16);
+      --ghost-elevation-2-bg: #272920;
+      --ghost-elevation-2-border: oklch(0.96 0.005 250 / 0.16);
+      --ghost-elevation-2-highlight: inset 0px 0.5px 0px 0px oklch(1 0.005 114.182887/ 0.12);
+      --ghost-elevation-2-shadow: 0px 1px 2px 0px oklch(0.08 0.02 258 / 0.3), 0px 1.5px 4px 0px oklch(0.08 0.02 258 / 0.18);
+      --ghost-elevation-3-bg: #2f3127;
+      --ghost-elevation-3-border: oklch(0.96 0.005 250 / 0.16);
+      --ghost-elevation-3-highlight: inset 0px 0.5px 0px 0px oklch(1 0.005 114.182887/ 0.12);
+      --ghost-elevation-3-shadow: 0px 2px 4px 0px oklch(0.08 0.02 258 / 0.32), 0px 3px 8px 0px oklch(0.08 0.02 258 / 0.2);
+      --ghost-elevation-4-bg: #37392f;
+      --ghost-elevation-4-border: oklch(0.96 0.005 250 / 0.16);
+      --ghost-elevation-4-highlight: inset 0px 0.5px 0px 0px oklch(1 0.005 114.182887/ 0.12);
+      --ghost-elevation-4-shadow: 0px 3px 6px 0px oklch(0.08 0.02 258 / 0.34), 0px 5px 12px 0px oklch(0.08 0.02 258 / 0.22);
+      --ghost-elevation-5-bg: #3f4137;
+      --ghost-elevation-5-border: oklch(0.96 0.005 250 / 0.16);
+      --ghost-elevation-5-highlight: inset 0px 0.5px 0px 0px oklch(1 0.005 114.182887/ 0.12);
+      --ghost-elevation-5-shadow: 0px 4px 8px 0px oklch(0.08 0.02 258 / 0.36), 0px 7px 16px 0px oklch(0.08 0.02 258 / 0.24);
+      --ghost-focus-ring-color: #ffffff;
+      --ghost-focus-ring-contrast: #0f172a;
+      --ghost-gradient-accent: linear-gradient(135deg in oklch, #a9a66a 0%, #a9a66a 100%);
+      --ghost-gradient-action-danger: linear-gradient(135deg in oklch, #f87171 0%, #f87171 100%);
+      --ghost-gradient-action-neutral: linear-gradient(135deg in oklch, #d3d6c7 0%, #d3d6c7 100%);
+      --ghost-gradient-action-primary: linear-gradient(135deg in oklch, #a9a66a 0%, #a9a66a 100%);
+      --ghost-gradient-aurora: linear-gradient(135deg in oklch, #11130a 0%, #11130a 100%);
+      --ghost-gradient-border: linear-gradient(135deg in oklch, #a9a66a 0%, #a9a66a 100%);
+      --ghost-interactive-spotlight-color: #a9a66a;
+      --ghost-material-glass-bg: oklch(0.27 0.018 258 / 0.55);
+      --ghost-material-glass-border: oklch(0.96 0.005 250 / 0.16);
+      --ghost-material-glass-fallback-bg: #272920;
+      --ghost-material-grain-bg: #11130a;
+      --ghost-material-solid-bg: #11130a;
+      --ghost-scrim: color-mix(in srgb, #0d0d0c 60%, transparent);
+      --ghost-status-danger-bg: #2b0f0f;
+      --ghost-status-danger-border: #632425;
+      --ghost-status-danger-fg: #ffb4b0;
+      --ghost-status-info-bg: #041d29;
+      --ghost-status-info-border: #004661;
+      --ghost-status-info-fg: #99dbff;
+      --ghost-status-success-bg: #05220f;
+      --ghost-status-success-border: #045227;
+      --ghost-status-success-fg: #9feeb3;
+      --ghost-status-warning-bg: #261a00;
+      --ghost-status-warning-border: #5c4300;
+      --ghost-status-warning-fg: #fed98e;
+      --ghost-surface-bg: #11130a;
+      --ghost-surface-fg: #f8fafc;
+      --ghost-surface-inverse-bg: #f8fafc;
+      --ghost-surface-inverse-fg: #0f172a;
+      --ghost-surface-muted-bg: #2b2d24;
+      --ghost-surface-subtle-bg: #181a11;
+      --ghost-text-danger: #f87171;
+      --ghost-text-default: #f8fafc;
+      --ghost-text-info: #38bdf8;
+      --ghost-text-inverse: #0f172a;
+      --ghost-text-muted: #daddd0;
+      --ghost-text-primary: #a9a66a;
+      --ghost-text-subtle: #d3d6c7;
+      --ghost-text-success: #4ade80;
+      --ghost-text-warning: #fbbf24;
+    }
+  }
+
+  :where(:where([data-ghost-theme='astra']):where([data-ghost-mode='light'])) {
+    color-scheme: light;
+    --ghost-action-danger-bg: #b91c1c;
+    --ghost-action-danger-bg-active: #640004;
+    --ghost-action-danger-bg-hover: #900009;
+    --ghost-action-danger-border: #b91c1c;
+    --ghost-action-danger-fg: #ffffff;
+    --ghost-action-danger-gradient-from: #b91c1c;
+    --ghost-action-danger-gradient-to: #900009;
+    --ghost-action-disabled-bg: #e5e5e1;
+    --ghost-action-disabled-border: #d1d2cb;
+    --ghost-action-disabled-fg: #0b0c08;
+    --ghost-action-highlight: inset 0px 0.5px 0px 0px oklch(1 0.008 114.182887/ 0.16);
+    --ghost-action-info-bg: #0369a1;
+    --ghost-action-info-bg-active: #003454;
+    --ghost-action-info-bg-hover: #004e7a;
+    --ghost-action-info-border: #0369a1;
+    --ghost-action-info-fg: #ffffff;
+    --ghost-action-neutral-bg: #6b6d60;
+    --ghost-action-neutral-bg-active: #34362d;
+    --ghost-action-neutral-bg-hover: #4f5045;
+    --ghost-action-neutral-border: #6b6d60;
+    --ghost-action-neutral-fg: #ffffff;
+    --ghost-action-neutral-gradient-from: #6b6d60;
+    --ghost-action-neutral-gradient-to: #4f5045;
+    --ghost-action-primary-bg: #5e5a1e;
+    --ghost-action-primary-bg-active: #302e05;
+    --ghost-action-primary-bg-hover: #47430c;
+    --ghost-action-primary-border: #5e5a1e;
+    --ghost-action-primary-fg: #ffffff;
+    --ghost-action-primary-gradient-from: #5e5a1e;
+    --ghost-action-primary-gradient-to: #47430c;
+    --ghost-action-shadow: 0px 0.5px 1px 0px oklch(0.254 0.028 114.182887/ 0.08), 0px 0.5px 1.5px 0px oklch(0.254 0.028 114.182887/ 0.14);
+    --ghost-action-success-bg: #15803d;
+    --ghost-action-success-bg-active: #004019;
+    --ghost-action-success-bg-hover: #006029;
+    --ghost-action-success-border: #15803d;
+    --ghost-action-success-fg: #ffffff;
+    --ghost-action-warning-bg: #b45309;
+    --ghost-action-warning-bg-active: #5b2600;
+    --ghost-action-warning-bg-hover: #873b00;
+    --ghost-action-warning-border: #b45309;
+    --ghost-action-warning-fg: #ffffff;
+    --ghost-border-danger: #b91c1c;
+    --ghost-border-default: #d1d2cb;
+    --ghost-border-focus: #0f172a;
+    --ghost-border-hairline: oklch(0.254 0.028 114.182887/ 0.18);
+    --ghost-border-info: #0369a1;
+    --ghost-border-muted: #e5e5e1;
+    --ghost-border-primary: #5e5a1e;
+    --ghost-border-strong: #9b9d91;
+    --ghost-border-success: #15803d;
+    --ghost-border-warning: #b45309;
+    --ghost-elevation-0-bg: #ffffff;
+    --ghost-elevation-1-bg: #ffffff;
+    --ghost-elevation-1-border: oklch(0.254 0.028 114.182887/ 0.18);
+    --ghost-elevation-1-highlight: inset 0px 0.5px 0px 0px transparent;
+    --ghost-elevation-1-shadow: 0px 0.5px 1px 0px oklch(0.254 0.028 114.182887/ 0.08), 0px 0.5px 1.5px 0px oklch(0.254 0.028 114.182887/ 0.14);
+    --ghost-elevation-2-bg: #ffffff;
+    --ghost-elevation-2-border: oklch(0.254 0.028 114.182887/ 0.18);
+    --ghost-elevation-2-highlight: inset 0px 0.5px 0px 0px transparent;
+    --ghost-elevation-2-shadow: 0px 1px 2px 0px oklch(0.254 0.028 114.182887/ 0.08), 0px 2px 5px 0px oklch(0.254 0.028 114.182887/ 0.14);
+    --ghost-elevation-3-bg: #ffffff;
+    --ghost-elevation-3-border: oklch(0.254 0.028 114.182887/ 0.18);
+    --ghost-elevation-3-highlight: inset 0px 0.5px 0px 0px transparent;
+    --ghost-elevation-3-shadow: 0px 2px 4px 0px oklch(0.254 0.028 114.182887/ 0.08), 0px 4px 10px 0px oklch(0.254 0.028 114.182887/ 0.14);
+    --ghost-elevation-4-bg: #ffffff;
+    --ghost-elevation-4-border: oklch(0.254 0.028 114.182887/ 0.18);
+    --ghost-elevation-4-highlight: inset 0px 0.5px 0px 0px transparent;
+    --ghost-elevation-4-shadow: 0px 4px 8px 0px oklch(0.254 0.028 114.182887/ 0.08), 0px 8px 16px 0px oklch(0.254 0.028 114.182887/ 0.14);
+    --ghost-elevation-5-bg: #ffffff;
+    --ghost-elevation-5-border: oklch(0.254 0.028 114.182887/ 0.18);
+    --ghost-elevation-5-highlight: inset 0px 0.5px 0px 0px transparent;
+    --ghost-elevation-5-shadow: 0px 6px 12px 0px oklch(0.254 0.028 114.182887/ 0.08), 0px 12px 24px 0px oklch(0.254 0.028 114.182887/ 0.14);
+    --ghost-focus-ring-color: #0f172a;
+    --ghost-focus-ring-contrast: #ffffff;
+    --ghost-gradient-accent: linear-gradient(135deg in oklch, #5e5a1e 0%, #5e5a1e 100%);
+    --ghost-gradient-action-danger: linear-gradient(135deg in oklch, #b91c1c 0%, #b91c1c 100%);
+    --ghost-gradient-action-neutral: linear-gradient(135deg in oklch, #6b6d60 0%, #6b6d60 100%);
+    --ghost-gradient-action-primary: linear-gradient(135deg in oklch, #5e5a1e 0%, #5e5a1e 100%);
+    --ghost-gradient-aurora: linear-gradient(135deg in oklch, #ffffff 0%, #ffffff 100%);
+    --ghost-gradient-border: linear-gradient(135deg in oklch, #5e5a1e 0%, #5e5a1e 100%);
+    --ghost-interactive-spotlight-color: #5e5a1e;
+    --ghost-material-glass-bg: oklch(1 0 0 / 0.64);
+    --ghost-material-glass-border: oklch(0.254 0.028 114.182887/ 0.18);
+    --ghost-material-glass-fallback-bg: #ffffff;
+    --ghost-material-grain-bg: #ffffff;
+    --ghost-material-solid-bg: #ffffff;
+    --ghost-scrim: color-mix(in srgb, #0b0c08 60%, transparent);
+    --ghost-status-danger-bg: #fff8f7;
+    --ghost-status-danger-border: #ffdad5;
+    --ghost-status-danger-fg: #900009;
+    --ghost-status-info-bg: #f6fbff;
+    --ghost-status-info-border: #cfe7fc;
+    --ghost-status-info-fg: #004e7a;
+    --ghost-status-success-bg: #f5fcf6;
+    --ghost-status-success-border: #d1eed6;
+    --ghost-status-success-fg: #006029;
+    --ghost-status-warning-bg: #fff9f5;
+    --ghost-status-warning-border: #ffdfce;
+    --ghost-status-warning-fg: #873b00;
+    --ghost-surface-bg: #ffffff;
+    --ghost-surface-fg: #0f172a;
+    --ghost-surface-inverse-bg: #0f172a;
+    --ghost-surface-inverse-fg: #ffffff;
+    --ghost-surface-muted-bg: #f1f2ef;
+    --ghost-surface-subtle-bg: #fafaf9;
+    --ghost-text-danger: #b91c1c;
+    --ghost-text-default: #0f172a;
+    --ghost-text-info: #0369a1;
+    --ghost-text-inverse: #ffffff;
+    --ghost-text-muted: #6b6d60;
+    --ghost-text-primary: #5e5a1e;
+    --ghost-text-subtle: #0b0c08;
+    --ghost-text-success: #15803d;
+    --ghost-text-warning: #b45309;
+  }
+
+  @scope (:where([data-ghost-theme='astra'])) to (.ghost-theme, [data-ghost-theme]) {
+    :where([data-ghost-mode='light']) {
+      color-scheme: light;
+      --ghost-action-danger-bg: #b91c1c;
+      --ghost-action-danger-bg-active: #640004;
+      --ghost-action-danger-bg-hover: #900009;
+      --ghost-action-danger-border: #b91c1c;
+      --ghost-action-danger-fg: #ffffff;
+      --ghost-action-danger-gradient-from: #b91c1c;
+      --ghost-action-danger-gradient-to: #900009;
+      --ghost-action-disabled-bg: #e5e5e1;
+      --ghost-action-disabled-border: #d1d2cb;
+      --ghost-action-disabled-fg: #0b0c08;
+      --ghost-action-highlight: inset 0px 0.5px 0px 0px oklch(1 0.008 114.182887/ 0.16);
+      --ghost-action-info-bg: #0369a1;
+      --ghost-action-info-bg-active: #003454;
+      --ghost-action-info-bg-hover: #004e7a;
+      --ghost-action-info-border: #0369a1;
+      --ghost-action-info-fg: #ffffff;
+      --ghost-action-neutral-bg: #6b6d60;
+      --ghost-action-neutral-bg-active: #34362d;
+      --ghost-action-neutral-bg-hover: #4f5045;
+      --ghost-action-neutral-border: #6b6d60;
+      --ghost-action-neutral-fg: #ffffff;
+      --ghost-action-neutral-gradient-from: #6b6d60;
+      --ghost-action-neutral-gradient-to: #4f5045;
+      --ghost-action-primary-bg: #5e5a1e;
+      --ghost-action-primary-bg-active: #302e05;
+      --ghost-action-primary-bg-hover: #47430c;
+      --ghost-action-primary-border: #5e5a1e;
+      --ghost-action-primary-fg: #ffffff;
+      --ghost-action-primary-gradient-from: #5e5a1e;
+      --ghost-action-primary-gradient-to: #47430c;
+      --ghost-action-shadow: 0px 0.5px 1px 0px oklch(0.254 0.028 114.182887/ 0.08), 0px 0.5px 1.5px 0px oklch(0.254 0.028 114.182887/ 0.14);
+      --ghost-action-success-bg: #15803d;
+      --ghost-action-success-bg-active: #004019;
+      --ghost-action-success-bg-hover: #006029;
+      --ghost-action-success-border: #15803d;
+      --ghost-action-success-fg: #ffffff;
+      --ghost-action-warning-bg: #b45309;
+      --ghost-action-warning-bg-active: #5b2600;
+      --ghost-action-warning-bg-hover: #873b00;
+      --ghost-action-warning-border: #b45309;
+      --ghost-action-warning-fg: #ffffff;
+      --ghost-border-danger: #b91c1c;
+      --ghost-border-default: #d1d2cb;
+      --ghost-border-focus: #0f172a;
+      --ghost-border-hairline: oklch(0.254 0.028 114.182887/ 0.18);
+      --ghost-border-info: #0369a1;
+      --ghost-border-muted: #e5e5e1;
+      --ghost-border-primary: #5e5a1e;
+      --ghost-border-strong: #9b9d91;
+      --ghost-border-success: #15803d;
+      --ghost-border-warning: #b45309;
+      --ghost-elevation-0-bg: #ffffff;
+      --ghost-elevation-1-bg: #ffffff;
+      --ghost-elevation-1-border: oklch(0.254 0.028 114.182887/ 0.18);
+      --ghost-elevation-1-highlight: inset 0px 0.5px 0px 0px transparent;
+      --ghost-elevation-1-shadow: 0px 0.5px 1px 0px oklch(0.254 0.028 114.182887/ 0.08), 0px 0.5px 1.5px 0px oklch(0.254 0.028 114.182887/ 0.14);
+      --ghost-elevation-2-bg: #ffffff;
+      --ghost-elevation-2-border: oklch(0.254 0.028 114.182887/ 0.18);
+      --ghost-elevation-2-highlight: inset 0px 0.5px 0px 0px transparent;
+      --ghost-elevation-2-shadow: 0px 1px 2px 0px oklch(0.254 0.028 114.182887/ 0.08), 0px 2px 5px 0px oklch(0.254 0.028 114.182887/ 0.14);
+      --ghost-elevation-3-bg: #ffffff;
+      --ghost-elevation-3-border: oklch(0.254 0.028 114.182887/ 0.18);
+      --ghost-elevation-3-highlight: inset 0px 0.5px 0px 0px transparent;
+      --ghost-elevation-3-shadow: 0px 2px 4px 0px oklch(0.254 0.028 114.182887/ 0.08), 0px 4px 10px 0px oklch(0.254 0.028 114.182887/ 0.14);
+      --ghost-elevation-4-bg: #ffffff;
+      --ghost-elevation-4-border: oklch(0.254 0.028 114.182887/ 0.18);
+      --ghost-elevation-4-highlight: inset 0px 0.5px 0px 0px transparent;
+      --ghost-elevation-4-shadow: 0px 4px 8px 0px oklch(0.254 0.028 114.182887/ 0.08), 0px 8px 16px 0px oklch(0.254 0.028 114.182887/ 0.14);
+      --ghost-elevation-5-bg: #ffffff;
+      --ghost-elevation-5-border: oklch(0.254 0.028 114.182887/ 0.18);
+      --ghost-elevation-5-highlight: inset 0px 0.5px 0px 0px transparent;
+      --ghost-elevation-5-shadow: 0px 6px 12px 0px oklch(0.254 0.028 114.182887/ 0.08), 0px 12px 24px 0px oklch(0.254 0.028 114.182887/ 0.14);
+      --ghost-focus-ring-color: #0f172a;
+      --ghost-focus-ring-contrast: #ffffff;
+      --ghost-gradient-accent: linear-gradient(135deg in oklch, #5e5a1e 0%, #5e5a1e 100%);
+      --ghost-gradient-action-danger: linear-gradient(135deg in oklch, #b91c1c 0%, #b91c1c 100%);
+      --ghost-gradient-action-neutral: linear-gradient(135deg in oklch, #6b6d60 0%, #6b6d60 100%);
+      --ghost-gradient-action-primary: linear-gradient(135deg in oklch, #5e5a1e 0%, #5e5a1e 100%);
+      --ghost-gradient-aurora: linear-gradient(135deg in oklch, #ffffff 0%, #ffffff 100%);
+      --ghost-gradient-border: linear-gradient(135deg in oklch, #5e5a1e 0%, #5e5a1e 100%);
+      --ghost-interactive-spotlight-color: #5e5a1e;
+      --ghost-material-glass-bg: oklch(1 0 0 / 0.64);
+      --ghost-material-glass-border: oklch(0.254 0.028 114.182887/ 0.18);
+      --ghost-material-glass-fallback-bg: #ffffff;
+      --ghost-material-grain-bg: #ffffff;
+      --ghost-material-solid-bg: #ffffff;
+      --ghost-scrim: color-mix(in srgb, #0b0c08 60%, transparent);
+      --ghost-status-danger-bg: #fff8f7;
+      --ghost-status-danger-border: #ffdad5;
+      --ghost-status-danger-fg: #900009;
+      --ghost-status-info-bg: #f6fbff;
+      --ghost-status-info-border: #cfe7fc;
+      --ghost-status-info-fg: #004e7a;
+      --ghost-status-success-bg: #f5fcf6;
+      --ghost-status-success-border: #d1eed6;
+      --ghost-status-success-fg: #006029;
+      --ghost-status-warning-bg: #fff9f5;
+      --ghost-status-warning-border: #ffdfce;
+      --ghost-status-warning-fg: #873b00;
+      --ghost-surface-bg: #ffffff;
+      --ghost-surface-fg: #0f172a;
+      --ghost-surface-inverse-bg: #0f172a;
+      --ghost-surface-inverse-fg: #ffffff;
+      --ghost-surface-muted-bg: #f1f2ef;
+      --ghost-surface-subtle-bg: #fafaf9;
+      --ghost-text-danger: #b91c1c;
+      --ghost-text-default: #0f172a;
+      --ghost-text-info: #0369a1;
+      --ghost-text-inverse: #ffffff;
+      --ghost-text-muted: #6b6d60;
+      --ghost-text-primary: #5e5a1e;
+      --ghost-text-subtle: #0b0c08;
+      --ghost-text-success: #15803d;
+      --ghost-text-warning: #b45309;
+    }
+  }
+
+  :where(:where([data-ghost-theme='astra']):where([data-ghost-mode='dark'])) {
+    color-scheme: dark;
+    --ghost-action-danger-bg: #f87171;
+    --ghost-action-danger-bg-active: #ffb4b0;
+    --ghost-action-danger-bg-hover: #ff908d;
+    --ghost-action-danger-border: #f87171;
+    --ghost-action-danger-fg: #0f172a;
+    --ghost-action-danger-gradient-from: #f87171;
+    --ghost-action-danger-gradient-to: #ff908d;
+    --ghost-action-disabled-bg: #4a4b44;
+    --ghost-action-disabled-border: #65675d;
+    --ghost-action-disabled-fg: #daddd0;
+    --ghost-action-highlight: inset 0px 0.5px 0px 0px oklch(1 0.005 114.182887/ 0.12);
+    --ghost-action-info-bg: #38bdf8;
+    --ghost-action-info-bg-active: #99dbff;
+    --ghost-action-info-bg-hover: #65ccff;
+    --ghost-action-info-border: #38bdf8;
+    --ghost-action-info-fg: #0f172a;
+    --ghost-action-neutral-bg: #d3d6c7;
+    --ghost-action-neutral-bg-active: #e3e5db;
+    --ghost-action-neutral-bg-hover: #daddd0;
+    --ghost-action-neutral-border: #d3d6c7;
+    --ghost-action-neutral-fg: #0f172a;
+    --ghost-action-neutral-gradient-from: #d3d6c7;
+    --ghost-action-neutral-gradient-to: #daddd0;
+    --ghost-action-primary-bg: #a9a66a;
+    --ghost-action-primary-bg-active: #cfcda8;
+    --ghost-action-primary-bg-hover: #bbb884;
+    --ghost-action-primary-border: #a9a66a;
+    --ghost-action-primary-fg: #0f172a;
+    --ghost-action-primary-gradient-from: #a9a66a;
+    --ghost-action-primary-gradient-to: #bbb884;
+    --ghost-action-shadow: 0px 0.5px 1px 0px oklch(0.08 0.02 258 / 0.28), 0px 0.5px 1px 0px oklch(0.08 0.02 258 / 0.16);
+    --ghost-action-success-bg: #4ade80;
+    --ghost-action-success-bg-active: #9feeb3;
+    --ghost-action-success-bg-hover: #6ee794;
+    --ghost-action-success-border: #4ade80;
+    --ghost-action-success-fg: #0f172a;
+    --ghost-action-warning-bg: #fbbf24;
+    --ghost-action-warning-bg-active: #fed98e;
+    --ghost-action-warning-bg-hover: #ffcb56;
+    --ghost-action-warning-border: #fbbf24;
+    --ghost-action-warning-fg: #0f172a;
+    --ghost-border-danger: #f87171;
+    --ghost-border-default: #65675d;
+    --ghost-border-focus: #ffffff;
+    --ghost-border-hairline: oklch(0.96 0.005 250 / 0.16);
+    --ghost-border-info: #38bdf8;
+    --ghost-border-muted: #4a4b44;
+    --ghost-border-primary: #a9a66a;
+    --ghost-border-strong: #abaea0;
+    --ghost-border-success: #4ade80;
+    --ghost-border-warning: #fbbf24;
+    --ghost-elevation-0-bg: #11130a;
+    --ghost-elevation-1-bg: #202119;
+    --ghost-elevation-1-border: oklch(0.96 0.005 250 / 0.16);
+    --ghost-elevation-1-highlight: inset 0px 0.5px 0px 0px oklch(1 0.005 114.182887/ 0.12);
+    --ghost-elevation-1-shadow: 0px 0.5px 1px 0px oklch(0.08 0.02 258 / 0.28), 0px 0.5px 1px 0px oklch(0.08 0.02 258 / 0.16);
+    --ghost-elevation-2-bg: #272920;
+    --ghost-elevation-2-border: oklch(0.96 0.005 250 / 0.16);
+    --ghost-elevation-2-highlight: inset 0px 0.5px 0px 0px oklch(1 0.005 114.182887/ 0.12);
+    --ghost-elevation-2-shadow: 0px 1px 2px 0px oklch(0.08 0.02 258 / 0.3), 0px 1.5px 4px 0px oklch(0.08 0.02 258 / 0.18);
+    --ghost-elevation-3-bg: #2f3127;
+    --ghost-elevation-3-border: oklch(0.96 0.005 250 / 0.16);
+    --ghost-elevation-3-highlight: inset 0px 0.5px 0px 0px oklch(1 0.005 114.182887/ 0.12);
+    --ghost-elevation-3-shadow: 0px 2px 4px 0px oklch(0.08 0.02 258 / 0.32), 0px 3px 8px 0px oklch(0.08 0.02 258 / 0.2);
+    --ghost-elevation-4-bg: #37392f;
+    --ghost-elevation-4-border: oklch(0.96 0.005 250 / 0.16);
+    --ghost-elevation-4-highlight: inset 0px 0.5px 0px 0px oklch(1 0.005 114.182887/ 0.12);
+    --ghost-elevation-4-shadow: 0px 3px 6px 0px oklch(0.08 0.02 258 / 0.34), 0px 5px 12px 0px oklch(0.08 0.02 258 / 0.22);
+    --ghost-elevation-5-bg: #3f4137;
+    --ghost-elevation-5-border: oklch(0.96 0.005 250 / 0.16);
+    --ghost-elevation-5-highlight: inset 0px 0.5px 0px 0px oklch(1 0.005 114.182887/ 0.12);
+    --ghost-elevation-5-shadow: 0px 4px 8px 0px oklch(0.08 0.02 258 / 0.36), 0px 7px 16px 0px oklch(0.08 0.02 258 / 0.24);
+    --ghost-focus-ring-color: #ffffff;
+    --ghost-focus-ring-contrast: #0f172a;
+    --ghost-gradient-accent: linear-gradient(135deg in oklch, #a9a66a 0%, #a9a66a 100%);
+    --ghost-gradient-action-danger: linear-gradient(135deg in oklch, #f87171 0%, #f87171 100%);
+    --ghost-gradient-action-neutral: linear-gradient(135deg in oklch, #d3d6c7 0%, #d3d6c7 100%);
+    --ghost-gradient-action-primary: linear-gradient(135deg in oklch, #a9a66a 0%, #a9a66a 100%);
+    --ghost-gradient-aurora: linear-gradient(135deg in oklch, #11130a 0%, #11130a 100%);
+    --ghost-gradient-border: linear-gradient(135deg in oklch, #a9a66a 0%, #a9a66a 100%);
+    --ghost-interactive-spotlight-color: #a9a66a;
+    --ghost-material-glass-bg: oklch(0.27 0.018 258 / 0.55);
+    --ghost-material-glass-border: oklch(0.96 0.005 250 / 0.16);
+    --ghost-material-glass-fallback-bg: #272920;
+    --ghost-material-grain-bg: #11130a;
+    --ghost-material-solid-bg: #11130a;
+    --ghost-scrim: color-mix(in srgb, #0d0d0c 60%, transparent);
+    --ghost-status-danger-bg: #2b0f0f;
+    --ghost-status-danger-border: #632425;
+    --ghost-status-danger-fg: #ffb4b0;
+    --ghost-status-info-bg: #041d29;
+    --ghost-status-info-border: #004661;
+    --ghost-status-info-fg: #99dbff;
+    --ghost-status-success-bg: #05220f;
+    --ghost-status-success-border: #045227;
+    --ghost-status-success-fg: #9feeb3;
+    --ghost-status-warning-bg: #261a00;
+    --ghost-status-warning-border: #5c4300;
+    --ghost-status-warning-fg: #fed98e;
+    --ghost-surface-bg: #11130a;
+    --ghost-surface-fg: #f8fafc;
+    --ghost-surface-inverse-bg: #f8fafc;
+    --ghost-surface-inverse-fg: #0f172a;
+    --ghost-surface-muted-bg: #2b2d24;
+    --ghost-surface-subtle-bg: #181a11;
+    --ghost-text-danger: #f87171;
+    --ghost-text-default: #f8fafc;
+    --ghost-text-info: #38bdf8;
+    --ghost-text-inverse: #0f172a;
+    --ghost-text-muted: #daddd0;
+    --ghost-text-primary: #a9a66a;
+    --ghost-text-subtle: #d3d6c7;
+    --ghost-text-success: #4ade80;
+    --ghost-text-warning: #fbbf24;
+  }
+
+  @scope (:where([data-ghost-theme='astra'])) to (.ghost-theme, [data-ghost-theme]) {
+    :where([data-ghost-mode='dark']) {
+      color-scheme: dark;
+      --ghost-action-danger-bg: #f87171;
+      --ghost-action-danger-bg-active: #ffb4b0;
+      --ghost-action-danger-bg-hover: #ff908d;
+      --ghost-action-danger-border: #f87171;
+      --ghost-action-danger-fg: #0f172a;
+      --ghost-action-danger-gradient-from: #f87171;
+      --ghost-action-danger-gradient-to: #ff908d;
+      --ghost-action-disabled-bg: #4a4b44;
+      --ghost-action-disabled-border: #65675d;
+      --ghost-action-disabled-fg: #daddd0;
+      --ghost-action-highlight: inset 0px 0.5px 0px 0px oklch(1 0.005 114.182887/ 0.12);
+      --ghost-action-info-bg: #38bdf8;
+      --ghost-action-info-bg-active: #99dbff;
+      --ghost-action-info-bg-hover: #65ccff;
+      --ghost-action-info-border: #38bdf8;
+      --ghost-action-info-fg: #0f172a;
+      --ghost-action-neutral-bg: #d3d6c7;
+      --ghost-action-neutral-bg-active: #e3e5db;
+      --ghost-action-neutral-bg-hover: #daddd0;
+      --ghost-action-neutral-border: #d3d6c7;
+      --ghost-action-neutral-fg: #0f172a;
+      --ghost-action-neutral-gradient-from: #d3d6c7;
+      --ghost-action-neutral-gradient-to: #daddd0;
+      --ghost-action-primary-bg: #a9a66a;
+      --ghost-action-primary-bg-active: #cfcda8;
+      --ghost-action-primary-bg-hover: #bbb884;
+      --ghost-action-primary-border: #a9a66a;
+      --ghost-action-primary-fg: #0f172a;
+      --ghost-action-primary-gradient-from: #a9a66a;
+      --ghost-action-primary-gradient-to: #bbb884;
+      --ghost-action-shadow: 0px 0.5px 1px 0px oklch(0.08 0.02 258 / 0.28), 0px 0.5px 1px 0px oklch(0.08 0.02 258 / 0.16);
+      --ghost-action-success-bg: #4ade80;
+      --ghost-action-success-bg-active: #9feeb3;
+      --ghost-action-success-bg-hover: #6ee794;
+      --ghost-action-success-border: #4ade80;
+      --ghost-action-success-fg: #0f172a;
+      --ghost-action-warning-bg: #fbbf24;
+      --ghost-action-warning-bg-active: #fed98e;
+      --ghost-action-warning-bg-hover: #ffcb56;
+      --ghost-action-warning-border: #fbbf24;
+      --ghost-action-warning-fg: #0f172a;
+      --ghost-border-danger: #f87171;
+      --ghost-border-default: #65675d;
+      --ghost-border-focus: #ffffff;
+      --ghost-border-hairline: oklch(0.96 0.005 250 / 0.16);
+      --ghost-border-info: #38bdf8;
+      --ghost-border-muted: #4a4b44;
+      --ghost-border-primary: #a9a66a;
+      --ghost-border-strong: #abaea0;
+      --ghost-border-success: #4ade80;
+      --ghost-border-warning: #fbbf24;
+      --ghost-elevation-0-bg: #11130a;
+      --ghost-elevation-1-bg: #202119;
+      --ghost-elevation-1-border: oklch(0.96 0.005 250 / 0.16);
+      --ghost-elevation-1-highlight: inset 0px 0.5px 0px 0px oklch(1 0.005 114.182887/ 0.12);
+      --ghost-elevation-1-shadow: 0px 0.5px 1px 0px oklch(0.08 0.02 258 / 0.28), 0px 0.5px 1px 0px oklch(0.08 0.02 258 / 0.16);
+      --ghost-elevation-2-bg: #272920;
+      --ghost-elevation-2-border: oklch(0.96 0.005 250 / 0.16);
+      --ghost-elevation-2-highlight: inset 0px 0.5px 0px 0px oklch(1 0.005 114.182887/ 0.12);
+      --ghost-elevation-2-shadow: 0px 1px 2px 0px oklch(0.08 0.02 258 / 0.3), 0px 1.5px 4px 0px oklch(0.08 0.02 258 / 0.18);
+      --ghost-elevation-3-bg: #2f3127;
+      --ghost-elevation-3-border: oklch(0.96 0.005 250 / 0.16);
+      --ghost-elevation-3-highlight: inset 0px 0.5px 0px 0px oklch(1 0.005 114.182887/ 0.12);
+      --ghost-elevation-3-shadow: 0px 2px 4px 0px oklch(0.08 0.02 258 / 0.32), 0px 3px 8px 0px oklch(0.08 0.02 258 / 0.2);
+      --ghost-elevation-4-bg: #37392f;
+      --ghost-elevation-4-border: oklch(0.96 0.005 250 / 0.16);
+      --ghost-elevation-4-highlight: inset 0px 0.5px 0px 0px oklch(1 0.005 114.182887/ 0.12);
+      --ghost-elevation-4-shadow: 0px 3px 6px 0px oklch(0.08 0.02 258 / 0.34), 0px 5px 12px 0px oklch(0.08 0.02 258 / 0.22);
+      --ghost-elevation-5-bg: #3f4137;
+      --ghost-elevation-5-border: oklch(0.96 0.005 250 / 0.16);
+      --ghost-elevation-5-highlight: inset 0px 0.5px 0px 0px oklch(1 0.005 114.182887/ 0.12);
+      --ghost-elevation-5-shadow: 0px 4px 8px 0px oklch(0.08 0.02 258 / 0.36), 0px 7px 16px 0px oklch(0.08 0.02 258 / 0.24);
+      --ghost-focus-ring-color: #ffffff;
+      --ghost-focus-ring-contrast: #0f172a;
+      --ghost-gradient-accent: linear-gradient(135deg in oklch, #a9a66a 0%, #a9a66a 100%);
+      --ghost-gradient-action-danger: linear-gradient(135deg in oklch, #f87171 0%, #f87171 100%);
+      --ghost-gradient-action-neutral: linear-gradient(135deg in oklch, #d3d6c7 0%, #d3d6c7 100%);
+      --ghost-gradient-action-primary: linear-gradient(135deg in oklch, #a9a66a 0%, #a9a66a 100%);
+      --ghost-gradient-aurora: linear-gradient(135deg in oklch, #11130a 0%, #11130a 100%);
+      --ghost-gradient-border: linear-gradient(135deg in oklch, #a9a66a 0%, #a9a66a 100%);
+      --ghost-interactive-spotlight-color: #a9a66a;
+      --ghost-material-glass-bg: oklch(0.27 0.018 258 / 0.55);
+      --ghost-material-glass-border: oklch(0.96 0.005 250 / 0.16);
+      --ghost-material-glass-fallback-bg: #272920;
+      --ghost-material-grain-bg: #11130a;
+      --ghost-material-solid-bg: #11130a;
+      --ghost-scrim: color-mix(in srgb, #0d0d0c 60%, transparent);
+      --ghost-status-danger-bg: #2b0f0f;
+      --ghost-status-danger-border: #632425;
+      --ghost-status-danger-fg: #ffb4b0;
+      --ghost-status-info-bg: #041d29;
+      --ghost-status-info-border: #004661;
+      --ghost-status-info-fg: #99dbff;
+      --ghost-status-success-bg: #05220f;
+      --ghost-status-success-border: #045227;
+      --ghost-status-success-fg: #9feeb3;
+      --ghost-status-warning-bg: #261a00;
+      --ghost-status-warning-border: #5c4300;
+      --ghost-status-warning-fg: #fed98e;
+      --ghost-surface-bg: #11130a;
+      --ghost-surface-fg: #f8fafc;
+      --ghost-surface-inverse-bg: #f8fafc;
+      --ghost-surface-inverse-fg: #0f172a;
+      --ghost-surface-muted-bg: #2b2d24;
+      --ghost-surface-subtle-bg: #181a11;
+      --ghost-text-danger: #f87171;
+      --ghost-text-default: #f8fafc;
+      --ghost-text-info: #38bdf8;
+      --ghost-text-inverse: #0f172a;
+      --ghost-text-muted: #daddd0;
+      --ghost-text-primary: #a9a66a;
+      --ghost-text-subtle: #d3d6c7;
+      --ghost-text-success: #4ade80;
+      --ghost-text-warning: #fbbf24;
+    }
+  }
+
+  @scope ([data-ghost-mode='light']) to ([data-ghost-mode]) {
+    :where(:where([data-ghost-theme='astra']):not([data-ghost-mode])) {
+      color-scheme: light;
+      --ghost-action-danger-bg: #b91c1c;
+      --ghost-action-danger-bg-active: #640004;
+      --ghost-action-danger-bg-hover: #900009;
+      --ghost-action-danger-border: #b91c1c;
+      --ghost-action-danger-fg: #ffffff;
+      --ghost-action-danger-gradient-from: #b91c1c;
+      --ghost-action-danger-gradient-to: #900009;
+      --ghost-action-disabled-bg: #e5e5e1;
+      --ghost-action-disabled-border: #d1d2cb;
+      --ghost-action-disabled-fg: #0b0c08;
+      --ghost-action-highlight: inset 0px 0.5px 0px 0px oklch(1 0.008 114.182887/ 0.16);
+      --ghost-action-info-bg: #0369a1;
+      --ghost-action-info-bg-active: #003454;
+      --ghost-action-info-bg-hover: #004e7a;
+      --ghost-action-info-border: #0369a1;
+      --ghost-action-info-fg: #ffffff;
+      --ghost-action-neutral-bg: #6b6d60;
+      --ghost-action-neutral-bg-active: #34362d;
+      --ghost-action-neutral-bg-hover: #4f5045;
+      --ghost-action-neutral-border: #6b6d60;
+      --ghost-action-neutral-fg: #ffffff;
+      --ghost-action-neutral-gradient-from: #6b6d60;
+      --ghost-action-neutral-gradient-to: #4f5045;
+      --ghost-action-primary-bg: #5e5a1e;
+      --ghost-action-primary-bg-active: #302e05;
+      --ghost-action-primary-bg-hover: #47430c;
+      --ghost-action-primary-border: #5e5a1e;
+      --ghost-action-primary-fg: #ffffff;
+      --ghost-action-primary-gradient-from: #5e5a1e;
+      --ghost-action-primary-gradient-to: #47430c;
+      --ghost-action-shadow: 0px 0.5px 1px 0px oklch(0.254 0.028 114.182887/ 0.08), 0px 0.5px 1.5px 0px oklch(0.254 0.028 114.182887/ 0.14);
+      --ghost-action-success-bg: #15803d;
+      --ghost-action-success-bg-active: #004019;
+      --ghost-action-success-bg-hover: #006029;
+      --ghost-action-success-border: #15803d;
+      --ghost-action-success-fg: #ffffff;
+      --ghost-action-warning-bg: #b45309;
+      --ghost-action-warning-bg-active: #5b2600;
+      --ghost-action-warning-bg-hover: #873b00;
+      --ghost-action-warning-border: #b45309;
+      --ghost-action-warning-fg: #ffffff;
+      --ghost-border-danger: #b91c1c;
+      --ghost-border-default: #d1d2cb;
+      --ghost-border-focus: #0f172a;
+      --ghost-border-hairline: oklch(0.254 0.028 114.182887/ 0.18);
+      --ghost-border-info: #0369a1;
+      --ghost-border-muted: #e5e5e1;
+      --ghost-border-primary: #5e5a1e;
+      --ghost-border-strong: #9b9d91;
+      --ghost-border-success: #15803d;
+      --ghost-border-warning: #b45309;
+      --ghost-elevation-0-bg: #ffffff;
+      --ghost-elevation-1-bg: #ffffff;
+      --ghost-elevation-1-border: oklch(0.254 0.028 114.182887/ 0.18);
+      --ghost-elevation-1-highlight: inset 0px 0.5px 0px 0px transparent;
+      --ghost-elevation-1-shadow: 0px 0.5px 1px 0px oklch(0.254 0.028 114.182887/ 0.08), 0px 0.5px 1.5px 0px oklch(0.254 0.028 114.182887/ 0.14);
+      --ghost-elevation-2-bg: #ffffff;
+      --ghost-elevation-2-border: oklch(0.254 0.028 114.182887/ 0.18);
+      --ghost-elevation-2-highlight: inset 0px 0.5px 0px 0px transparent;
+      --ghost-elevation-2-shadow: 0px 1px 2px 0px oklch(0.254 0.028 114.182887/ 0.08), 0px 2px 5px 0px oklch(0.254 0.028 114.182887/ 0.14);
+      --ghost-elevation-3-bg: #ffffff;
+      --ghost-elevation-3-border: oklch(0.254 0.028 114.182887/ 0.18);
+      --ghost-elevation-3-highlight: inset 0px 0.5px 0px 0px transparent;
+      --ghost-elevation-3-shadow: 0px 2px 4px 0px oklch(0.254 0.028 114.182887/ 0.08), 0px 4px 10px 0px oklch(0.254 0.028 114.182887/ 0.14);
+      --ghost-elevation-4-bg: #ffffff;
+      --ghost-elevation-4-border: oklch(0.254 0.028 114.182887/ 0.18);
+      --ghost-elevation-4-highlight: inset 0px 0.5px 0px 0px transparent;
+      --ghost-elevation-4-shadow: 0px 4px 8px 0px oklch(0.254 0.028 114.182887/ 0.08), 0px 8px 16px 0px oklch(0.254 0.028 114.182887/ 0.14);
+      --ghost-elevation-5-bg: #ffffff;
+      --ghost-elevation-5-border: oklch(0.254 0.028 114.182887/ 0.18);
+      --ghost-elevation-5-highlight: inset 0px 0.5px 0px 0px transparent;
+      --ghost-elevation-5-shadow: 0px 6px 12px 0px oklch(0.254 0.028 114.182887/ 0.08), 0px 12px 24px 0px oklch(0.254 0.028 114.182887/ 0.14);
+      --ghost-focus-ring-color: #0f172a;
+      --ghost-focus-ring-contrast: #ffffff;
+      --ghost-gradient-accent: linear-gradient(135deg in oklch, #5e5a1e 0%, #5e5a1e 100%);
+      --ghost-gradient-action-danger: linear-gradient(135deg in oklch, #b91c1c 0%, #b91c1c 100%);
+      --ghost-gradient-action-neutral: linear-gradient(135deg in oklch, #6b6d60 0%, #6b6d60 100%);
+      --ghost-gradient-action-primary: linear-gradient(135deg in oklch, #5e5a1e 0%, #5e5a1e 100%);
+      --ghost-gradient-aurora: linear-gradient(135deg in oklch, #ffffff 0%, #ffffff 100%);
+      --ghost-gradient-border: linear-gradient(135deg in oklch, #5e5a1e 0%, #5e5a1e 100%);
+      --ghost-interactive-spotlight-color: #5e5a1e;
+      --ghost-material-glass-bg: oklch(1 0 0 / 0.64);
+      --ghost-material-glass-border: oklch(0.254 0.028 114.182887/ 0.18);
+      --ghost-material-glass-fallback-bg: #ffffff;
+      --ghost-material-grain-bg: #ffffff;
+      --ghost-material-solid-bg: #ffffff;
+      --ghost-scrim: color-mix(in srgb, #0b0c08 60%, transparent);
+      --ghost-status-danger-bg: #fff8f7;
+      --ghost-status-danger-border: #ffdad5;
+      --ghost-status-danger-fg: #900009;
+      --ghost-status-info-bg: #f6fbff;
+      --ghost-status-info-border: #cfe7fc;
+      --ghost-status-info-fg: #004e7a;
+      --ghost-status-success-bg: #f5fcf6;
+      --ghost-status-success-border: #d1eed6;
+      --ghost-status-success-fg: #006029;
+      --ghost-status-warning-bg: #fff9f5;
+      --ghost-status-warning-border: #ffdfce;
+      --ghost-status-warning-fg: #873b00;
+      --ghost-surface-bg: #ffffff;
+      --ghost-surface-fg: #0f172a;
+      --ghost-surface-inverse-bg: #0f172a;
+      --ghost-surface-inverse-fg: #ffffff;
+      --ghost-surface-muted-bg: #f1f2ef;
+      --ghost-surface-subtle-bg: #fafaf9;
+      --ghost-text-danger: #b91c1c;
+      --ghost-text-default: #0f172a;
+      --ghost-text-info: #0369a1;
+      --ghost-text-inverse: #ffffff;
+      --ghost-text-muted: #6b6d60;
+      --ghost-text-primary: #5e5a1e;
+      --ghost-text-subtle: #0b0c08;
+      --ghost-text-success: #15803d;
+      --ghost-text-warning: #b45309;
+    }
+  }
+
+  @scope ([data-ghost-mode='dark']) to ([data-ghost-mode]) {
+    :where(:where([data-ghost-theme='astra']):not([data-ghost-mode])) {
+      color-scheme: dark;
+      --ghost-action-danger-bg: #f87171;
+      --ghost-action-danger-bg-active: #ffb4b0;
+      --ghost-action-danger-bg-hover: #ff908d;
+      --ghost-action-danger-border: #f87171;
+      --ghost-action-danger-fg: #0f172a;
+      --ghost-action-danger-gradient-from: #f87171;
+      --ghost-action-danger-gradient-to: #ff908d;
+      --ghost-action-disabled-bg: #4a4b44;
+      --ghost-action-disabled-border: #65675d;
+      --ghost-action-disabled-fg: #daddd0;
+      --ghost-action-highlight: inset 0px 0.5px 0px 0px oklch(1 0.005 114.182887/ 0.12);
+      --ghost-action-info-bg: #38bdf8;
+      --ghost-action-info-bg-active: #99dbff;
+      --ghost-action-info-bg-hover: #65ccff;
+      --ghost-action-info-border: #38bdf8;
+      --ghost-action-info-fg: #0f172a;
+      --ghost-action-neutral-bg: #d3d6c7;
+      --ghost-action-neutral-bg-active: #e3e5db;
+      --ghost-action-neutral-bg-hover: #daddd0;
+      --ghost-action-neutral-border: #d3d6c7;
+      --ghost-action-neutral-fg: #0f172a;
+      --ghost-action-neutral-gradient-from: #d3d6c7;
+      --ghost-action-neutral-gradient-to: #daddd0;
+      --ghost-action-primary-bg: #a9a66a;
+      --ghost-action-primary-bg-active: #cfcda8;
+      --ghost-action-primary-bg-hover: #bbb884;
+      --ghost-action-primary-border: #a9a66a;
+      --ghost-action-primary-fg: #0f172a;
+      --ghost-action-primary-gradient-from: #a9a66a;
+      --ghost-action-primary-gradient-to: #bbb884;
+      --ghost-action-shadow: 0px 0.5px 1px 0px oklch(0.08 0.02 258 / 0.28), 0px 0.5px 1px 0px oklch(0.08 0.02 258 / 0.16);
+      --ghost-action-success-bg: #4ade80;
+      --ghost-action-success-bg-active: #9feeb3;
+      --ghost-action-success-bg-hover: #6ee794;
+      --ghost-action-success-border: #4ade80;
+      --ghost-action-success-fg: #0f172a;
+      --ghost-action-warning-bg: #fbbf24;
+      --ghost-action-warning-bg-active: #fed98e;
+      --ghost-action-warning-bg-hover: #ffcb56;
+      --ghost-action-warning-border: #fbbf24;
+      --ghost-action-warning-fg: #0f172a;
+      --ghost-border-danger: #f87171;
+      --ghost-border-default: #65675d;
+      --ghost-border-focus: #ffffff;
+      --ghost-border-hairline: oklch(0.96 0.005 250 / 0.16);
+      --ghost-border-info: #38bdf8;
+      --ghost-border-muted: #4a4b44;
+      --ghost-border-primary: #a9a66a;
+      --ghost-border-strong: #abaea0;
+      --ghost-border-success: #4ade80;
+      --ghost-border-warning: #fbbf24;
+      --ghost-elevation-0-bg: #11130a;
+      --ghost-elevation-1-bg: #202119;
+      --ghost-elevation-1-border: oklch(0.96 0.005 250 / 0.16);
+      --ghost-elevation-1-highlight: inset 0px 0.5px 0px 0px oklch(1 0.005 114.182887/ 0.12);
+      --ghost-elevation-1-shadow: 0px 0.5px 1px 0px oklch(0.08 0.02 258 / 0.28), 0px 0.5px 1px 0px oklch(0.08 0.02 258 / 0.16);
+      --ghost-elevation-2-bg: #272920;
+      --ghost-elevation-2-border: oklch(0.96 0.005 250 / 0.16);
+      --ghost-elevation-2-highlight: inset 0px 0.5px 0px 0px oklch(1 0.005 114.182887/ 0.12);
+      --ghost-elevation-2-shadow: 0px 1px 2px 0px oklch(0.08 0.02 258 / 0.3), 0px 1.5px 4px 0px oklch(0.08 0.02 258 / 0.18);
+      --ghost-elevation-3-bg: #2f3127;
+      --ghost-elevation-3-border: oklch(0.96 0.005 250 / 0.16);
+      --ghost-elevation-3-highlight: inset 0px 0.5px 0px 0px oklch(1 0.005 114.182887/ 0.12);
+      --ghost-elevation-3-shadow: 0px 2px 4px 0px oklch(0.08 0.02 258 / 0.32), 0px 3px 8px 0px oklch(0.08 0.02 258 / 0.2);
+      --ghost-elevation-4-bg: #37392f;
+      --ghost-elevation-4-border: oklch(0.96 0.005 250 / 0.16);
+      --ghost-elevation-4-highlight: inset 0px 0.5px 0px 0px oklch(1 0.005 114.182887/ 0.12);
+      --ghost-elevation-4-shadow: 0px 3px 6px 0px oklch(0.08 0.02 258 / 0.34), 0px 5px 12px 0px oklch(0.08 0.02 258 / 0.22);
+      --ghost-elevation-5-bg: #3f4137;
+      --ghost-elevation-5-border: oklch(0.96 0.005 250 / 0.16);
+      --ghost-elevation-5-highlight: inset 0px 0.5px 0px 0px oklch(1 0.005 114.182887/ 0.12);
+      --ghost-elevation-5-shadow: 0px 4px 8px 0px oklch(0.08 0.02 258 / 0.36), 0px 7px 16px 0px oklch(0.08 0.02 258 / 0.24);
+      --ghost-focus-ring-color: #ffffff;
+      --ghost-focus-ring-contrast: #0f172a;
+      --ghost-gradient-accent: linear-gradient(135deg in oklch, #a9a66a 0%, #a9a66a 100%);
+      --ghost-gradient-action-danger: linear-gradient(135deg in oklch, #f87171 0%, #f87171 100%);
+      --ghost-gradient-action-neutral: linear-gradient(135deg in oklch, #d3d6c7 0%, #d3d6c7 100%);
+      --ghost-gradient-action-primary: linear-gradient(135deg in oklch, #a9a66a 0%, #a9a66a 100%);
+      --ghost-gradient-aurora: linear-gradient(135deg in oklch, #11130a 0%, #11130a 100%);
+      --ghost-gradient-border: linear-gradient(135deg in oklch, #a9a66a 0%, #a9a66a 100%);
+      --ghost-interactive-spotlight-color: #a9a66a;
+      --ghost-material-glass-bg: oklch(0.27 0.018 258 / 0.55);
+      --ghost-material-glass-border: oklch(0.96 0.005 250 / 0.16);
+      --ghost-material-glass-fallback-bg: #272920;
+      --ghost-material-grain-bg: #11130a;
+      --ghost-material-solid-bg: #11130a;
+      --ghost-scrim: color-mix(in srgb, #0d0d0c 60%, transparent);
+      --ghost-status-danger-bg: #2b0f0f;
+      --ghost-status-danger-border: #632425;
+      --ghost-status-danger-fg: #ffb4b0;
+      --ghost-status-info-bg: #041d29;
+      --ghost-status-info-border: #004661;
+      --ghost-status-info-fg: #99dbff;
+      --ghost-status-success-bg: #05220f;
+      --ghost-status-success-border: #045227;
+      --ghost-status-success-fg: #9feeb3;
+      --ghost-status-warning-bg: #261a00;
+      --ghost-status-warning-border: #5c4300;
+      --ghost-status-warning-fg: #fed98e;
+      --ghost-surface-bg: #11130a;
+      --ghost-surface-fg: #f8fafc;
+      --ghost-surface-inverse-bg: #f8fafc;
+      --ghost-surface-inverse-fg: #0f172a;
+      --ghost-surface-muted-bg: #2b2d24;
+      --ghost-surface-subtle-bg: #181a11;
+      --ghost-text-danger: #f87171;
+      --ghost-text-default: #f8fafc;
+      --ghost-text-info: #38bdf8;
+      --ghost-text-inverse: #0f172a;
+      --ghost-text-muted: #daddd0;
+      --ghost-text-primary: #a9a66a;
+      --ghost-text-subtle: #d3d6c7;
+      --ghost-text-success: #4ade80;
+      --ghost-text-warning: #fbbf24;
+    }
+  }
+
+  :where(:where([data-ghost-theme='astra']):not([data-ghost-mode]):not(:where([data-ghost-mode] *))) {
+    color-scheme: light dark;
+  }
+
+  :where([data-ghost-theme='astra']):not([data-ghost-density]):not(:where([data-ghost-density] *)) {
+    --ghost-action-gap: 0.25rem;
+    --ghost-control-size-lg-font: 0.875rem;
+    --ghost-control-size-lg-min: 2.25rem;
+    --ghost-control-size-lg-padding-block: 0.375rem;
+    --ghost-control-size-lg-padding-inline: 0.75rem;
+    --ghost-control-size-md-font: 0.8125rem;
+    --ghost-control-size-md-min: 2rem;
+    --ghost-control-size-md-padding-block: 0.25rem;
+    --ghost-control-size-md-padding-inline: 0.625rem;
+    --ghost-control-size-sm-font: 0.75rem;
+    --ghost-control-size-sm-min: 1.75rem;
+    --ghost-control-size-sm-padding-block: 0.125rem;
+    --ghost-control-size-sm-padding-inline: 0.5rem;
+    --ghost-space-gap-lg: 0.75rem;
+    --ghost-space-gap-md: 0.5rem;
+    --ghost-space-gap-sm: 0.25rem;
+    --ghost-space-gap-xs: 0px;
+    --ghost-space-inset-lg: 1rem;
+    --ghost-space-inset-md: 0.75rem;
+    --ghost-space-inset-sm: 0.5rem;
+    --ghost-space-inset-xs: 0.25rem;
+    --ghost-space-stack-lg: 1rem;
+    --ghost-space-stack-md: 0.75rem;
+    --ghost-space-stack-sm: 0.25rem;
+  }
+
+  :where([data-ghost-theme='astra']):not([data-ghost-density]):not(:where([data-ghost-density] *)) {
+    --ghost-action-radius: calc(0.25rem * var(--ghost-roundness, 1));
+    --ghost-radius-lg: calc(0.375rem * var(--ghost-roundness, 1));
+    --ghost-radius-md: calc(0.25rem * var(--ghost-roundness, 1));
+    --ghost-radius-sm: calc(0px * var(--ghost-roundness, 1));
+    --ghost-radius-xl: calc(0.5rem * var(--ghost-roundness, 1));
+  }
+
+  @scope (:where([data-ghost-theme='astra'])) to (.ghost-theme, [data-ghost-theme]) {
+    :where(:scope:not([data-ghost-density]):not(:where([data-ghost-density] *))) :where(*) {
+      --ghost-action-radius: calc(0.25rem * var(--ghost-roundness, 1));
+      --ghost-radius-lg: calc(0.375rem * var(--ghost-roundness, 1));
+      --ghost-radius-md: calc(0.25rem * var(--ghost-roundness, 1));
+      --ghost-radius-sm: calc(0px * var(--ghost-roundness, 1));
+      --ghost-radius-xl: calc(0.5rem * var(--ghost-roundness, 1));
+    }
+  }
+
+  :where(:where([data-ghost-theme='astra']):where([data-ghost-density='compact'])) {
+    --ghost-action-gap: 0.25rem;
+    --ghost-control-size-lg-font: 0.875rem;
+    --ghost-control-size-lg-min: 2.25rem;
+    --ghost-control-size-lg-padding-block: 0.375rem;
+    --ghost-control-size-lg-padding-inline: 0.75rem;
+    --ghost-control-size-md-font: 0.8125rem;
+    --ghost-control-size-md-min: 2rem;
+    --ghost-control-size-md-padding-block: 0.25rem;
+    --ghost-control-size-md-padding-inline: 0.625rem;
+    --ghost-control-size-sm-font: 0.75rem;
+    --ghost-control-size-sm-min: 1.75rem;
+    --ghost-control-size-sm-padding-block: 0.125rem;
+    --ghost-control-size-sm-padding-inline: 0.5rem;
+    --ghost-space-gap-lg: 0.75rem;
+    --ghost-space-gap-md: 0.5rem;
+    --ghost-space-gap-sm: 0.25rem;
+    --ghost-space-gap-xs: 0px;
+    --ghost-space-inset-lg: 1rem;
+    --ghost-space-inset-md: 0.75rem;
+    --ghost-space-inset-sm: 0.5rem;
+    --ghost-space-inset-xs: 0.25rem;
+    --ghost-space-stack-lg: 1rem;
+    --ghost-space-stack-md: 0.75rem;
+    --ghost-space-stack-sm: 0.25rem;
+  }
+
+  @scope (:where([data-ghost-theme='astra'])) to (.ghost-theme, [data-ghost-theme]) {
+    :where([data-ghost-density='compact']) {
+      --ghost-action-gap: 0.25rem;
+      --ghost-control-size-lg-font: 0.875rem;
+      --ghost-control-size-lg-min: 2.25rem;
+      --ghost-control-size-lg-padding-block: 0.375rem;
+      --ghost-control-size-lg-padding-inline: 0.75rem;
+      --ghost-control-size-md-font: 0.8125rem;
+      --ghost-control-size-md-min: 2rem;
+      --ghost-control-size-md-padding-block: 0.25rem;
+      --ghost-control-size-md-padding-inline: 0.625rem;
+      --ghost-control-size-sm-font: 0.75rem;
+      --ghost-control-size-sm-min: 1.75rem;
+      --ghost-control-size-sm-padding-block: 0.125rem;
+      --ghost-control-size-sm-padding-inline: 0.5rem;
+      --ghost-space-gap-lg: 0.75rem;
+      --ghost-space-gap-md: 0.5rem;
+      --ghost-space-gap-sm: 0.25rem;
+      --ghost-space-gap-xs: 0px;
+      --ghost-space-inset-lg: 1rem;
+      --ghost-space-inset-md: 0.75rem;
+      --ghost-space-inset-sm: 0.5rem;
+      --ghost-space-inset-xs: 0.25rem;
+      --ghost-space-stack-lg: 1rem;
+      --ghost-space-stack-md: 0.75rem;
+      --ghost-space-stack-sm: 0.25rem;
+    }
+  }
+
+  :where(:where([data-ghost-theme='astra']):where([data-ghost-density='compact'])) {
+    --ghost-action-radius: calc(0.25rem * var(--ghost-roundness, 1));
+    --ghost-radius-lg: calc(0.375rem * var(--ghost-roundness, 1));
+    --ghost-radius-md: calc(0.25rem * var(--ghost-roundness, 1));
+    --ghost-radius-sm: calc(0px * var(--ghost-roundness, 1));
+    --ghost-radius-xl: calc(0.5rem * var(--ghost-roundness, 1));
+  }
+
+  @scope (:where([data-ghost-theme='astra'])) to (.ghost-theme, [data-ghost-theme]) {
+    :where(:scope:where([data-ghost-density='compact'])) :where(*), :where([data-ghost-density='compact']), :where([data-ghost-density='compact']) :where(*) {
+      --ghost-action-radius: calc(0.25rem * var(--ghost-roundness, 1));
+      --ghost-radius-lg: calc(0.375rem * var(--ghost-roundness, 1));
+      --ghost-radius-md: calc(0.25rem * var(--ghost-roundness, 1));
+      --ghost-radius-sm: calc(0px * var(--ghost-roundness, 1));
+      --ghost-radius-xl: calc(0.5rem * var(--ghost-roundness, 1));
+    }
+  }
+
+  :where(:where([data-ghost-theme='astra']):where([data-ghost-density='comfortable'])) {
+    --ghost-action-gap: 0.5rem;
+    --ghost-control-size-lg-font: 0.9375rem;
+    --ghost-control-size-lg-min: 2.5rem;
+    --ghost-control-size-lg-padding-block: 0.5rem;
+    --ghost-control-size-lg-padding-inline: 1rem;
+    --ghost-control-size-md-font: 0.875rem;
+    --ghost-control-size-md-min: 2.25rem;
+    --ghost-control-size-md-padding-block: 0.375rem;
+    --ghost-control-size-md-padding-inline: 0.75rem;
+    --ghost-control-size-sm-font: 0.8125rem;
+    --ghost-control-size-sm-min: 2rem;
+    --ghost-control-size-sm-padding-block: 0.25rem;
+    --ghost-control-size-sm-padding-inline: 0.625rem;
+    --ghost-space-gap-lg: 1rem;
+    --ghost-space-gap-md: 0.75rem;
+    --ghost-space-gap-sm: 0.5rem;
+    --ghost-space-gap-xs: 0.25rem;
+    --ghost-space-inset-lg: 1.25rem;
+    --ghost-space-inset-md: 1rem;
+    --ghost-space-inset-sm: 0.75rem;
+    --ghost-space-inset-xs: 0.5rem;
+    --ghost-space-stack-lg: 1.5rem;
+    --ghost-space-stack-md: 1rem;
+    --ghost-space-stack-sm: 0.5rem;
+  }
+
+  @scope (:where([data-ghost-theme='astra'])) to (.ghost-theme, [data-ghost-theme]) {
+    :where([data-ghost-density='comfortable']) {
+      --ghost-action-gap: 0.5rem;
+      --ghost-control-size-lg-font: 0.9375rem;
+      --ghost-control-size-lg-min: 2.5rem;
+      --ghost-control-size-lg-padding-block: 0.5rem;
+      --ghost-control-size-lg-padding-inline: 1rem;
+      --ghost-control-size-md-font: 0.875rem;
+      --ghost-control-size-md-min: 2.25rem;
+      --ghost-control-size-md-padding-block: 0.375rem;
+      --ghost-control-size-md-padding-inline: 0.75rem;
+      --ghost-control-size-sm-font: 0.8125rem;
+      --ghost-control-size-sm-min: 2rem;
+      --ghost-control-size-sm-padding-block: 0.25rem;
+      --ghost-control-size-sm-padding-inline: 0.625rem;
+      --ghost-space-gap-lg: 1rem;
+      --ghost-space-gap-md: 0.75rem;
+      --ghost-space-gap-sm: 0.5rem;
+      --ghost-space-gap-xs: 0.25rem;
+      --ghost-space-inset-lg: 1.25rem;
+      --ghost-space-inset-md: 1rem;
+      --ghost-space-inset-sm: 0.75rem;
+      --ghost-space-inset-xs: 0.5rem;
+      --ghost-space-stack-lg: 1.5rem;
+      --ghost-space-stack-md: 1rem;
+      --ghost-space-stack-sm: 0.5rem;
+    }
+  }
+
+  :where(:where([data-ghost-theme='astra']):where([data-ghost-density='comfortable'])) {
+    --ghost-action-radius: calc(0.375rem * var(--ghost-roundness, 1));
+    --ghost-radius-lg: calc(0.5rem * var(--ghost-roundness, 1));
+    --ghost-radius-md: calc(0.375rem * var(--ghost-roundness, 1));
+    --ghost-radius-sm: calc(0.25rem * var(--ghost-roundness, 1));
+    --ghost-radius-xl: calc(0.75rem * var(--ghost-roundness, 1));
+  }
+
+  @scope (:where([data-ghost-theme='astra'])) to (.ghost-theme, [data-ghost-theme]) {
+    :where(:scope:where([data-ghost-density='comfortable'])) :where(*), :where([data-ghost-density='comfortable']), :where([data-ghost-density='comfortable']) :where(*) {
+      --ghost-action-radius: calc(0.375rem * var(--ghost-roundness, 1));
+      --ghost-radius-lg: calc(0.5rem * var(--ghost-roundness, 1));
+      --ghost-radius-md: calc(0.375rem * var(--ghost-roundness, 1));
+      --ghost-radius-sm: calc(0.25rem * var(--ghost-roundness, 1));
+      --ghost-radius-xl: calc(0.75rem * var(--ghost-roundness, 1));
+    }
+  }
+
+  :where(:where([data-ghost-theme='astra']):where([data-ghost-density='spacious'])) {
+    --ghost-action-gap: 0.75rem;
+    --ghost-control-size-lg-font: 1rem;
+    --ghost-control-size-lg-min: 2.75rem;
+    --ghost-control-size-lg-padding-block: 0.625rem;
+    --ghost-control-size-lg-padding-inline: 1.25rem;
+    --ghost-control-size-md-font: 0.9375rem;
+    --ghost-control-size-md-min: 2.5rem;
+    --ghost-control-size-md-padding-block: 0.5rem;
+    --ghost-control-size-md-padding-inline: 1rem;
+    --ghost-control-size-sm-font: 0.8125rem;
+    --ghost-control-size-sm-min: 2.25rem;
+    --ghost-control-size-sm-padding-block: 0.375rem;
+    --ghost-control-size-sm-padding-inline: 0.75rem;
+    --ghost-space-gap-lg: 1.25rem;
+    --ghost-space-gap-md: 1rem;
+    --ghost-space-gap-sm: 0.75rem;
+    --ghost-space-gap-xs: 0.5rem;
+    --ghost-space-inset-lg: 1.5rem;
+    --ghost-space-inset-md: 1.25rem;
+    --ghost-space-inset-sm: 1rem;
+    --ghost-space-inset-xs: 0.75rem;
+    --ghost-space-stack-lg: 2rem;
+    --ghost-space-stack-md: 1.25rem;
+    --ghost-space-stack-sm: 0.75rem;
+  }
+
+  @scope (:where([data-ghost-theme='astra'])) to (.ghost-theme, [data-ghost-theme]) {
+    :where([data-ghost-density='spacious']) {
+      --ghost-action-gap: 0.75rem;
+      --ghost-control-size-lg-font: 1rem;
+      --ghost-control-size-lg-min: 2.75rem;
+      --ghost-control-size-lg-padding-block: 0.625rem;
+      --ghost-control-size-lg-padding-inline: 1.25rem;
+      --ghost-control-size-md-font: 0.9375rem;
+      --ghost-control-size-md-min: 2.5rem;
+      --ghost-control-size-md-padding-block: 0.5rem;
+      --ghost-control-size-md-padding-inline: 1rem;
+      --ghost-control-size-sm-font: 0.8125rem;
+      --ghost-control-size-sm-min: 2.25rem;
+      --ghost-control-size-sm-padding-block: 0.375rem;
+      --ghost-control-size-sm-padding-inline: 0.75rem;
+      --ghost-space-gap-lg: 1.25rem;
+      --ghost-space-gap-md: 1rem;
+      --ghost-space-gap-sm: 0.75rem;
+      --ghost-space-gap-xs: 0.5rem;
+      --ghost-space-inset-lg: 1.5rem;
+      --ghost-space-inset-md: 1.25rem;
+      --ghost-space-inset-sm: 1rem;
+      --ghost-space-inset-xs: 0.75rem;
+      --ghost-space-stack-lg: 2rem;
+      --ghost-space-stack-md: 1.25rem;
+      --ghost-space-stack-sm: 0.75rem;
+    }
+  }
+
+  :where(:where([data-ghost-theme='astra']):where([data-ghost-density='spacious'])) {
+    --ghost-action-radius: calc(0.5rem * var(--ghost-roundness, 1));
+    --ghost-radius-lg: calc(0.75rem * var(--ghost-roundness, 1));
+    --ghost-radius-md: calc(0.5rem * var(--ghost-roundness, 1));
+    --ghost-radius-sm: calc(0.375rem * var(--ghost-roundness, 1));
+    --ghost-radius-xl: calc(0.75rem * var(--ghost-roundness, 1));
+  }
+
+  @scope (:where([data-ghost-theme='astra'])) to (.ghost-theme, [data-ghost-theme]) {
+    :where(:scope:where([data-ghost-density='spacious'])) :where(*), :where([data-ghost-density='spacious']), :where([data-ghost-density='spacious']) :where(*) {
+      --ghost-action-radius: calc(0.5rem * var(--ghost-roundness, 1));
+      --ghost-radius-lg: calc(0.75rem * var(--ghost-roundness, 1));
+      --ghost-radius-md: calc(0.5rem * var(--ghost-roundness, 1));
+      --ghost-radius-sm: calc(0.375rem * var(--ghost-roundness, 1));
+      --ghost-radius-xl: calc(0.75rem * var(--ghost-roundness, 1));
+    }
+  }
+
+  @media (pointer: coarse) {
+    :where([data-ghost-theme='astra']):not([data-ghost-density]):not(:where([data-ghost-density] *)) {
+      --ghost-control-size-lg-min: 2.75rem;
+      --ghost-control-size-md-min: 2.75rem;
+      --ghost-control-size-sm-min: 2.75rem;
+    }
+
+    :where(:where([data-ghost-theme='astra']):where([data-ghost-density='compact'])) {
+      --ghost-control-size-lg-min: 2.75rem;
+      --ghost-control-size-md-min: 2.75rem;
+      --ghost-control-size-sm-min: 2.75rem;
+    }
+
+    @scope (:where([data-ghost-theme='astra'])) to (.ghost-theme, [data-ghost-theme]) {
+      :where([data-ghost-density='compact']) {
+        --ghost-control-size-lg-min: 2.75rem;
+        --ghost-control-size-md-min: 2.75rem;
+        --ghost-control-size-sm-min: 2.75rem;
+      }
+    }
+
+    :where(:where([data-ghost-theme='astra']):where([data-ghost-density='comfortable'])) {
+      --ghost-control-size-lg-min: 2.75rem;
+      --ghost-control-size-md-min: 2.75rem;
+      --ghost-control-size-sm-min: 2.75rem;
+    }
+
+    @scope (:where([data-ghost-theme='astra'])) to (.ghost-theme, [data-ghost-theme]) {
+      :where([data-ghost-density='comfortable']) {
+        --ghost-control-size-lg-min: 2.75rem;
+        --ghost-control-size-md-min: 2.75rem;
+        --ghost-control-size-sm-min: 2.75rem;
+      }
+    }
+
+    :where(:where([data-ghost-theme='astra']):where([data-ghost-density='spacious'])) {
+      --ghost-control-size-lg-min: 2.75rem;
+      --ghost-control-size-md-min: 2.75rem;
+      --ghost-control-size-sm-min: 2.75rem;
+    }
+
+    @scope (:where([data-ghost-theme='astra'])) to (.ghost-theme, [data-ghost-theme]) {
+      :where([data-ghost-density='spacious']) {
+        --ghost-control-size-lg-min: 2.75rem;
+        --ghost-control-size-md-min: 2.75rem;
+        --ghost-control-size-sm-min: 2.75rem;
+      }
+    }
+  }
+
+  @media (min-resolution: 2dppx), (-webkit-min-device-pixel-ratio: 2) {
+    :where([data-ghost-theme='astra']) {
+      --ghost-border-hairline-width: 0.5px;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    :where(:where([data-ghost-theme='astra'])) {
+      --ghost-motion-press-scale: 1;
+      --ghost-motion-scale: 1;
+      --ghost-motion-translate: 0px;
+    }
+
+    @scope (:where([data-ghost-theme='astra'])) to (.ghost-theme, [data-ghost-theme]) {
+      :where([data-ghost-mode]) {
+        --ghost-motion-press-scale: 1;
+        --ghost-motion-scale: 1;
+        --ghost-motion-translate: 0px;
+      }
+    }
+
+    :where(:where([data-ghost-theme='astra'])) {
+      --ghost-action-duration: calc(80ms * var(--ghost-motion-intensity, 1));
+      --ghost-focus-ring-duration: calc(0ms * var(--ghost-motion-intensity, 1));
+      --ghost-interactive-leave-spring-duration: calc(80ms * var(--ghost-motion-intensity, 1));
+      --ghost-motion-duration-expressive: calc(80ms * var(--ghost-motion-intensity, 1));
+      --ghost-motion-duration-fast: calc(80ms * var(--ghost-motion-intensity, 1) / var(--_ghost-progress-update-baseline, 1));
+      --ghost-motion-duration-instant: calc(0ms * var(--ghost-motion-intensity, 1));
+      --ghost-motion-duration-moderate: calc(80ms * var(--ghost-motion-intensity, 1));
+      --ghost-motion-duration-slow: calc(80ms * var(--ghost-motion-intensity, 1));
+      --ghost-motion-enter-duration: calc(80ms * var(--ghost-motion-intensity, 1));
+      --ghost-motion-exit-duration: calc(80ms * var(--ghost-motion-intensity, 1));
+      --ghost-motion-fade-duration: calc(80ms * var(--ghost-motion-intensity, 1));
+      --ghost-motion-spring-bouncy-duration: calc(80ms * var(--ghost-motion-intensity, 1));
+      --ghost-motion-spring-gentle-duration: calc(80ms * var(--ghost-motion-intensity, 1));
+      --ghost-motion-spring-snappy-duration: calc(80ms * var(--ghost-motion-intensity, 1));
+      --ghost-motion-stagger: calc(0ms * var(--ghost-motion-intensity, 1));
+    }
+
+    @scope (:where([data-ghost-theme='astra'])) to (.ghost-theme, [data-ghost-theme]) {
+      :where(*) {
+        --ghost-action-duration: calc(80ms * var(--ghost-motion-intensity, 1));
+        --ghost-focus-ring-duration: calc(0ms * var(--ghost-motion-intensity, 1));
+        --ghost-interactive-leave-spring-duration: calc(80ms * var(--ghost-motion-intensity, 1));
+        --ghost-motion-duration-expressive: calc(80ms * var(--ghost-motion-intensity, 1));
+        --ghost-motion-duration-fast: calc(80ms * var(--ghost-motion-intensity, 1) / var(--_ghost-progress-update-baseline, 1));
+        --ghost-motion-duration-instant: calc(0ms * var(--ghost-motion-intensity, 1));
+        --ghost-motion-duration-moderate: calc(80ms * var(--ghost-motion-intensity, 1));
+        --ghost-motion-duration-slow: calc(80ms * var(--ghost-motion-intensity, 1));
+        --ghost-motion-enter-duration: calc(80ms * var(--ghost-motion-intensity, 1));
+        --ghost-motion-exit-duration: calc(80ms * var(--ghost-motion-intensity, 1));
+        --ghost-motion-fade-duration: calc(80ms * var(--ghost-motion-intensity, 1));
+        --ghost-motion-spring-bouncy-duration: calc(80ms * var(--ghost-motion-intensity, 1));
+        --ghost-motion-spring-gentle-duration: calc(80ms * var(--ghost-motion-intensity, 1));
+        --ghost-motion-spring-snappy-duration: calc(80ms * var(--ghost-motion-intensity, 1));
+        --ghost-motion-stagger: calc(0ms * var(--ghost-motion-intensity, 1));
+      }
+    }
+
+    @scope ([data-ghost-mode]) to ([data-ghost-mode]) {
+      :where(:where([data-ghost-theme='astra']):not([data-ghost-mode])) {
+        --ghost-motion-press-scale: 1;
+        --ghost-motion-scale: 1;
+        --ghost-motion-translate: 0px;
+      }
+
+      :where(:where([data-ghost-theme='astra']):not([data-ghost-mode])), :where(:where([data-ghost-theme='astra']):not([data-ghost-mode])) :where(*) {
+        --ghost-action-duration: calc(80ms * var(--ghost-motion-intensity, 1));
+        --ghost-focus-ring-duration: calc(0ms * var(--ghost-motion-intensity, 1));
+        --ghost-interactive-leave-spring-duration: calc(80ms * var(--ghost-motion-intensity, 1));
+        --ghost-motion-duration-expressive: calc(80ms * var(--ghost-motion-intensity, 1));
+        --ghost-motion-duration-fast: calc(80ms * var(--ghost-motion-intensity, 1) / var(--_ghost-progress-update-baseline, 1));
+        --ghost-motion-duration-instant: calc(0ms * var(--ghost-motion-intensity, 1));
+        --ghost-motion-duration-moderate: calc(80ms * var(--ghost-motion-intensity, 1));
+        --ghost-motion-duration-slow: calc(80ms * var(--ghost-motion-intensity, 1));
+        --ghost-motion-enter-duration: calc(80ms * var(--ghost-motion-intensity, 1));
+        --ghost-motion-exit-duration: calc(80ms * var(--ghost-motion-intensity, 1));
+        --ghost-motion-fade-duration: calc(80ms * var(--ghost-motion-intensity, 1));
+        --ghost-motion-spring-bouncy-duration: calc(80ms * var(--ghost-motion-intensity, 1));
+        --ghost-motion-spring-gentle-duration: calc(80ms * var(--ghost-motion-intensity, 1));
+        --ghost-motion-spring-snappy-duration: calc(80ms * var(--ghost-motion-intensity, 1));
+        --ghost-motion-stagger: calc(0ms * var(--ghost-motion-intensity, 1));
+      }
+    }
+  }
+
+  @media (forced-colors: active) {
+    :where(:where([data-ghost-theme='astra'])) {
+      --ghost-action-danger-bg: ButtonFace;
+      --ghost-action-danger-bg-active: ButtonFace;
+      --ghost-action-danger-bg-hover: ButtonFace;
+      --ghost-action-danger-border: ButtonText;
+      --ghost-action-danger-fg: ButtonText;
+      --ghost-action-disabled-bg: ButtonFace;
+      --ghost-action-disabled-border: ButtonText;
+      --ghost-action-disabled-fg: ButtonText;
+      --ghost-action-info-bg: ButtonFace;
+      --ghost-action-info-bg-active: ButtonFace;
+      --ghost-action-info-bg-hover: ButtonFace;
+      --ghost-action-info-border: ButtonText;
+      --ghost-action-info-fg: ButtonText;
+      --ghost-action-neutral-bg: ButtonFace;
+      --ghost-action-neutral-bg-active: ButtonFace;
+      --ghost-action-neutral-bg-hover: ButtonFace;
+      --ghost-action-neutral-border: ButtonText;
+      --ghost-action-neutral-fg: ButtonText;
+      --ghost-action-primary-bg: ButtonFace;
+      --ghost-action-primary-bg-active: ButtonFace;
+      --ghost-action-primary-bg-hover: ButtonFace;
+      --ghost-action-primary-border: ButtonText;
+      --ghost-action-primary-fg: ButtonText;
+      --ghost-action-success-bg: ButtonFace;
+      --ghost-action-success-bg-active: ButtonFace;
+      --ghost-action-success-bg-hover: ButtonFace;
+      --ghost-action-success-border: ButtonText;
+      --ghost-action-success-fg: ButtonText;
+      --ghost-action-warning-bg: ButtonFace;
+      --ghost-action-warning-bg-active: ButtonFace;
+      --ghost-action-warning-bg-hover: ButtonFace;
+      --ghost-action-warning-border: ButtonText;
+      --ghost-action-warning-fg: ButtonText;
+      --ghost-border-danger: CanvasText;
+      --ghost-border-default: CanvasText;
+      --ghost-border-focus: CanvasText;
+      --ghost-border-hairline: CanvasText;
+      --ghost-border-info: CanvasText;
+      --ghost-border-muted: CanvasText;
+      --ghost-border-primary: CanvasText;
+      --ghost-border-strong: CanvasText;
+      --ghost-border-success: CanvasText;
+      --ghost-border-warning: CanvasText;
+      --ghost-elevation-0-bg: Canvas;
+      --ghost-elevation-0-border: CanvasText;
+      --ghost-elevation-1-bg: Canvas;
+      --ghost-elevation-1-border: CanvasText;
+      --ghost-elevation-2-bg: Canvas;
+      --ghost-elevation-2-border: CanvasText;
+      --ghost-elevation-3-bg: Canvas;
+      --ghost-elevation-3-border: CanvasText;
+      --ghost-elevation-4-bg: Canvas;
+      --ghost-elevation-4-border: CanvasText;
+      --ghost-elevation-5-bg: Canvas;
+      --ghost-elevation-5-border: CanvasText;
+      --ghost-focus-ring-color: Highlight;
+      --ghost-focus-ring-contrast: Canvas;
+      --ghost-interactive-spotlight-color: CanvasText;
+      --ghost-material-glass-bg: Canvas;
+      --ghost-material-glass-border: CanvasText;
+      --ghost-material-glass-fallback-bg: Canvas;
+      --ghost-material-grain-bg: Canvas;
+      --ghost-material-solid-bg: Canvas;
+      --ghost-scrim: transparent;
+      --ghost-status-danger-bg: Canvas;
+      --ghost-status-danger-border: CanvasText;
+      --ghost-status-danger-fg: CanvasText;
+      --ghost-status-info-bg: Canvas;
+      --ghost-status-info-border: CanvasText;
+      --ghost-status-info-fg: CanvasText;
+      --ghost-status-success-bg: Canvas;
+      --ghost-status-success-border: CanvasText;
+      --ghost-status-success-fg: CanvasText;
+      --ghost-status-warning-bg: Canvas;
+      --ghost-status-warning-border: CanvasText;
+      --ghost-status-warning-fg: CanvasText;
+      --ghost-surface-bg: Canvas;
+      --ghost-surface-fg: CanvasText;
+      --ghost-surface-inverse-bg: CanvasText;
+      --ghost-surface-inverse-fg: Canvas;
+      --ghost-surface-muted-bg: Canvas;
+      --ghost-surface-subtle-bg: Canvas;
+      --ghost-text-danger: CanvasText;
+      --ghost-text-default: CanvasText;
+      --ghost-text-info: CanvasText;
+      --ghost-text-inverse: Canvas;
+      --ghost-text-muted: GrayText;
+      --ghost-text-primary: CanvasText;
+      --ghost-text-subtle: GrayText;
+      --ghost-text-success: CanvasText;
+      --ghost-text-warning: CanvasText;
+    }
+
+    @scope (:where([data-ghost-theme='astra'])) to (.ghost-theme, [data-ghost-theme]) {
+      :where([data-ghost-mode]) {
+        --ghost-action-danger-bg: ButtonFace;
+        --ghost-action-danger-bg-active: ButtonFace;
+        --ghost-action-danger-bg-hover: ButtonFace;
+        --ghost-action-danger-border: ButtonText;
+        --ghost-action-danger-fg: ButtonText;
+        --ghost-action-disabled-bg: ButtonFace;
+        --ghost-action-disabled-border: ButtonText;
+        --ghost-action-disabled-fg: ButtonText;
+        --ghost-action-info-bg: ButtonFace;
+        --ghost-action-info-bg-active: ButtonFace;
+        --ghost-action-info-bg-hover: ButtonFace;
+        --ghost-action-info-border: ButtonText;
+        --ghost-action-info-fg: ButtonText;
+        --ghost-action-neutral-bg: ButtonFace;
+        --ghost-action-neutral-bg-active: ButtonFace;
+        --ghost-action-neutral-bg-hover: ButtonFace;
+        --ghost-action-neutral-border: ButtonText;
+        --ghost-action-neutral-fg: ButtonText;
+        --ghost-action-primary-bg: ButtonFace;
+        --ghost-action-primary-bg-active: ButtonFace;
+        --ghost-action-primary-bg-hover: ButtonFace;
+        --ghost-action-primary-border: ButtonText;
+        --ghost-action-primary-fg: ButtonText;
+        --ghost-action-success-bg: ButtonFace;
+        --ghost-action-success-bg-active: ButtonFace;
+        --ghost-action-success-bg-hover: ButtonFace;
+        --ghost-action-success-border: ButtonText;
+        --ghost-action-success-fg: ButtonText;
+        --ghost-action-warning-bg: ButtonFace;
+        --ghost-action-warning-bg-active: ButtonFace;
+        --ghost-action-warning-bg-hover: ButtonFace;
+        --ghost-action-warning-border: ButtonText;
+        --ghost-action-warning-fg: ButtonText;
+        --ghost-border-danger: CanvasText;
+        --ghost-border-default: CanvasText;
+        --ghost-border-focus: CanvasText;
+        --ghost-border-hairline: CanvasText;
+        --ghost-border-info: CanvasText;
+        --ghost-border-muted: CanvasText;
+        --ghost-border-primary: CanvasText;
+        --ghost-border-strong: CanvasText;
+        --ghost-border-success: CanvasText;
+        --ghost-border-warning: CanvasText;
+        --ghost-elevation-0-bg: Canvas;
+        --ghost-elevation-0-border: CanvasText;
+        --ghost-elevation-1-bg: Canvas;
+        --ghost-elevation-1-border: CanvasText;
+        --ghost-elevation-2-bg: Canvas;
+        --ghost-elevation-2-border: CanvasText;
+        --ghost-elevation-3-bg: Canvas;
+        --ghost-elevation-3-border: CanvasText;
+        --ghost-elevation-4-bg: Canvas;
+        --ghost-elevation-4-border: CanvasText;
+        --ghost-elevation-5-bg: Canvas;
+        --ghost-elevation-5-border: CanvasText;
+        --ghost-focus-ring-color: Highlight;
+        --ghost-focus-ring-contrast: Canvas;
+        --ghost-interactive-spotlight-color: CanvasText;
+        --ghost-material-glass-bg: Canvas;
+        --ghost-material-glass-border: CanvasText;
+        --ghost-material-glass-fallback-bg: Canvas;
+        --ghost-material-grain-bg: Canvas;
+        --ghost-material-solid-bg: Canvas;
+        --ghost-scrim: transparent;
+        --ghost-status-danger-bg: Canvas;
+        --ghost-status-danger-border: CanvasText;
+        --ghost-status-danger-fg: CanvasText;
+        --ghost-status-info-bg: Canvas;
+        --ghost-status-info-border: CanvasText;
+        --ghost-status-info-fg: CanvasText;
+        --ghost-status-success-bg: Canvas;
+        --ghost-status-success-border: CanvasText;
+        --ghost-status-success-fg: CanvasText;
+        --ghost-status-warning-bg: Canvas;
+        --ghost-status-warning-border: CanvasText;
+        --ghost-status-warning-fg: CanvasText;
+        --ghost-surface-bg: Canvas;
+        --ghost-surface-fg: CanvasText;
+        --ghost-surface-inverse-bg: CanvasText;
+        --ghost-surface-inverse-fg: Canvas;
+        --ghost-surface-muted-bg: Canvas;
+        --ghost-surface-subtle-bg: Canvas;
+        --ghost-text-danger: CanvasText;
+        --ghost-text-default: CanvasText;
+        --ghost-text-info: CanvasText;
+        --ghost-text-inverse: Canvas;
+        --ghost-text-muted: GrayText;
+        --ghost-text-primary: CanvasText;
+        --ghost-text-subtle: GrayText;
+        --ghost-text-success: CanvasText;
+        --ghost-text-warning: CanvasText;
+      }
+    }
+
+    @scope ([data-ghost-mode]) to ([data-ghost-mode]) {
+      :where(:where([data-ghost-theme='astra']):not([data-ghost-mode])) {
+        --ghost-action-danger-bg: ButtonFace;
+        --ghost-action-danger-bg-active: ButtonFace;
+        --ghost-action-danger-bg-hover: ButtonFace;
+        --ghost-action-danger-border: ButtonText;
+        --ghost-action-danger-fg: ButtonText;
+        --ghost-action-disabled-bg: ButtonFace;
+        --ghost-action-disabled-border: ButtonText;
+        --ghost-action-disabled-fg: ButtonText;
+        --ghost-action-info-bg: ButtonFace;
+        --ghost-action-info-bg-active: ButtonFace;
+        --ghost-action-info-bg-hover: ButtonFace;
+        --ghost-action-info-border: ButtonText;
+        --ghost-action-info-fg: ButtonText;
+        --ghost-action-neutral-bg: ButtonFace;
+        --ghost-action-neutral-bg-active: ButtonFace;
+        --ghost-action-neutral-bg-hover: ButtonFace;
+        --ghost-action-neutral-border: ButtonText;
+        --ghost-action-neutral-fg: ButtonText;
+        --ghost-action-primary-bg: ButtonFace;
+        --ghost-action-primary-bg-active: ButtonFace;
+        --ghost-action-primary-bg-hover: ButtonFace;
+        --ghost-action-primary-border: ButtonText;
+        --ghost-action-primary-fg: ButtonText;
+        --ghost-action-success-bg: ButtonFace;
+        --ghost-action-success-bg-active: ButtonFace;
+        --ghost-action-success-bg-hover: ButtonFace;
+        --ghost-action-success-border: ButtonText;
+        --ghost-action-success-fg: ButtonText;
+        --ghost-action-warning-bg: ButtonFace;
+        --ghost-action-warning-bg-active: ButtonFace;
+        --ghost-action-warning-bg-hover: ButtonFace;
+        --ghost-action-warning-border: ButtonText;
+        --ghost-action-warning-fg: ButtonText;
+        --ghost-border-danger: CanvasText;
+        --ghost-border-default: CanvasText;
+        --ghost-border-focus: CanvasText;
+        --ghost-border-hairline: CanvasText;
+        --ghost-border-info: CanvasText;
+        --ghost-border-muted: CanvasText;
+        --ghost-border-primary: CanvasText;
+        --ghost-border-strong: CanvasText;
+        --ghost-border-success: CanvasText;
+        --ghost-border-warning: CanvasText;
+        --ghost-elevation-0-bg: Canvas;
+        --ghost-elevation-0-border: CanvasText;
+        --ghost-elevation-1-bg: Canvas;
+        --ghost-elevation-1-border: CanvasText;
+        --ghost-elevation-2-bg: Canvas;
+        --ghost-elevation-2-border: CanvasText;
+        --ghost-elevation-3-bg: Canvas;
+        --ghost-elevation-3-border: CanvasText;
+        --ghost-elevation-4-bg: Canvas;
+        --ghost-elevation-4-border: CanvasText;
+        --ghost-elevation-5-bg: Canvas;
+        --ghost-elevation-5-border: CanvasText;
+        --ghost-focus-ring-color: Highlight;
+        --ghost-focus-ring-contrast: Canvas;
+        --ghost-interactive-spotlight-color: CanvasText;
+        --ghost-material-glass-bg: Canvas;
+        --ghost-material-glass-border: CanvasText;
+        --ghost-material-glass-fallback-bg: Canvas;
+        --ghost-material-grain-bg: Canvas;
+        --ghost-material-solid-bg: Canvas;
+        --ghost-scrim: transparent;
+        --ghost-status-danger-bg: Canvas;
+        --ghost-status-danger-border: CanvasText;
+        --ghost-status-danger-fg: CanvasText;
+        --ghost-status-info-bg: Canvas;
+        --ghost-status-info-border: CanvasText;
+        --ghost-status-info-fg: CanvasText;
+        --ghost-status-success-bg: Canvas;
+        --ghost-status-success-border: CanvasText;
+        --ghost-status-success-fg: CanvasText;
+        --ghost-status-warning-bg: Canvas;
+        --ghost-status-warning-border: CanvasText;
+        --ghost-status-warning-fg: CanvasText;
+        --ghost-surface-bg: Canvas;
+        --ghost-surface-fg: CanvasText;
+        --ghost-surface-inverse-bg: CanvasText;
+        --ghost-surface-inverse-fg: Canvas;
+        --ghost-surface-muted-bg: Canvas;
+        --ghost-surface-subtle-bg: Canvas;
+        --ghost-text-danger: CanvasText;
+        --ghost-text-default: CanvasText;
+        --ghost-text-info: CanvasText;
+        --ghost-text-inverse: Canvas;
+        --ghost-text-muted: GrayText;
+        --ghost-text-primary: CanvasText;
+        --ghost-text-subtle: GrayText;
+        --ghost-text-success: CanvasText;
+        --ghost-text-warning: CanvasText;
+      }
+    }
+  }
+
+  @media print {
+    :where(:where([data-ghost-theme='astra']):not([data-ghost-mode]):not(:where([data-ghost-mode] *))) {
+      color-scheme: light;
+    }
+
+    :where(:where([data-ghost-theme='astra'])) {
+      --ghost-action-highlight: 0px 0px 0px 0px transparent;
+      --ghost-action-shadow: 0px 0px 0px 0px transparent;
+      --ghost-action-shadow-press: 0px 0px 0px 0px transparent;
+      --ghost-elevation-0-highlight: 0px 0px 0px 0px transparent;
+      --ghost-elevation-0-shadow: 0px 0px 0px 0px transparent;
+      --ghost-elevation-1-highlight: 0px 0px 0px 0px transparent;
+      --ghost-elevation-1-shadow: 0px 0px 0px 0px transparent;
+      --ghost-elevation-2-highlight: 0px 0px 0px 0px transparent;
+      --ghost-elevation-2-shadow: 0px 0px 0px 0px transparent;
+      --ghost-elevation-3-highlight: 0px 0px 0px 0px transparent;
+      --ghost-elevation-3-shadow: 0px 0px 0px 0px transparent;
+      --ghost-elevation-4-highlight: 0px 0px 0px 0px transparent;
+      --ghost-elevation-4-shadow: 0px 0px 0px 0px transparent;
+      --ghost-elevation-5-highlight: 0px 0px 0px 0px transparent;
+      --ghost-elevation-5-shadow: 0px 0px 0px 0px transparent;
+    }
+
+    @scope (:where([data-ghost-theme='astra'])) to (.ghost-theme, [data-ghost-theme]) {
+      :where([data-ghost-mode]) {
+        --ghost-action-highlight: 0px 0px 0px 0px transparent;
+        --ghost-action-shadow: 0px 0px 0px 0px transparent;
+        --ghost-action-shadow-press: 0px 0px 0px 0px transparent;
+        --ghost-elevation-0-highlight: 0px 0px 0px 0px transparent;
+        --ghost-elevation-0-shadow: 0px 0px 0px 0px transparent;
+        --ghost-elevation-1-highlight: 0px 0px 0px 0px transparent;
+        --ghost-elevation-1-shadow: 0px 0px 0px 0px transparent;
+        --ghost-elevation-2-highlight: 0px 0px 0px 0px transparent;
+        --ghost-elevation-2-shadow: 0px 0px 0px 0px transparent;
+        --ghost-elevation-3-highlight: 0px 0px 0px 0px transparent;
+        --ghost-elevation-3-shadow: 0px 0px 0px 0px transparent;
+        --ghost-elevation-4-highlight: 0px 0px 0px 0px transparent;
+        --ghost-elevation-4-shadow: 0px 0px 0px 0px transparent;
+        --ghost-elevation-5-highlight: 0px 0px 0px 0px transparent;
+        --ghost-elevation-5-shadow: 0px 0px 0px 0px transparent;
+      }
+    }
+
+    @scope ([data-ghost-mode]) to ([data-ghost-mode]) {
+      :where(:where([data-ghost-theme='astra']):not([data-ghost-mode])) {
+        --ghost-action-highlight: 0px 0px 0px 0px transparent;
+        --ghost-action-shadow: 0px 0px 0px 0px transparent;
+        --ghost-action-shadow-press: 0px 0px 0px 0px transparent;
+        --ghost-elevation-0-highlight: 0px 0px 0px 0px transparent;
+        --ghost-elevation-0-shadow: 0px 0px 0px 0px transparent;
+        --ghost-elevation-1-highlight: 0px 0px 0px 0px transparent;
+        --ghost-elevation-1-shadow: 0px 0px 0px 0px transparent;
+        --ghost-elevation-2-highlight: 0px 0px 0px 0px transparent;
+        --ghost-elevation-2-shadow: 0px 0px 0px 0px transparent;
+        --ghost-elevation-3-highlight: 0px 0px 0px 0px transparent;
+        --ghost-elevation-3-shadow: 0px 0px 0px 0px transparent;
+        --ghost-elevation-4-highlight: 0px 0px 0px 0px transparent;
+        --ghost-elevation-4-shadow: 0px 0px 0px 0px transparent;
+        --ghost-elevation-5-highlight: 0px 0px 0px 0px transparent;
+        --ghost-elevation-5-shadow: 0px 0px 0px 0px transparent;
+      }
+    }
+  }
+}

@@ -1,6 +1,6 @@
 import { StigZipError, XccdfError } from '@astra/core'
 import { getDb } from '../../db/client'
-import { importBenchmark } from '../../repos/catalog'
+import { importBenchmark, slugForTitle } from '../../repos/catalog'
 import { enabledSources } from '../../utils/stig-sources'
 import { MAX_STIG_UPLOAD_BYTES, readStigUpload, slugify } from '../../utils/upload'
 
@@ -13,8 +13,9 @@ export default defineEventHandler(async (event) => {
   try {
     const { xccdf, parsed } = await readStigUpload(file.filename!, new Uint8Array(file.data))
     const given = parts.find((p) => p.name === 'slug')?.data.toString('utf8').trim()
-    const slug = given ? slugify(given) : slugify(parsed.title)
-    const r = await importBenchmark(getDb(), { slug, parsed, xccdf, source: 'upload' })
+    const db = getDb()
+    const slug = given ? slugify(given) : ((await slugForTitle(db, parsed.title)) ?? slugify(parsed.title))
+    const r = await importBenchmark(db, { slug, parsed, xccdf, source: 'upload' })
     return { ...r, slug, version: parsed.version, release: parsed.release, ruleCount: parsed.rules.length }
   } catch (e) {
     if (e instanceof XccdfError || e instanceof StigZipError) throw createError({ statusCode: 422, statusMessage: e.message })
