@@ -348,7 +348,7 @@ export async function checklistSummary(db: Db, checklistId: string, now = new Da
     .select({
       id: checklists.id, state: checklists.state, repositoryId: checklists.repositoryId, target: checklists.target, createdAt: checklists.createdAt,
       upgradedFromId: checklists.upgradedFromId, benchmarkVersionId: checklists.benchmarkVersionId, benchmarkId: benchmarkVersions.benchmarkId,
-      version: benchmarkVersions.version, release: benchmarkVersions.release, benchmarkTitle: benchmarks.title,
+      version: benchmarkVersions.version, release: benchmarkVersions.release, benchmarkTitle: benchmarks.title, benchmarkSlug: benchmarks.slug,
     })
     .from(checklists)
     .innerJoin(benchmarkVersions, eq(benchmarkVersions.id, checklists.benchmarkVersionId))

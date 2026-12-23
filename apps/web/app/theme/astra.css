@@ -138,3 +138,5 @@ button, input, select, textarea { font-family: inherit; }
 .foot { margin-top: 12px; }
 .tag { display: inline-block; border: 1px solid var(--astra-line-strong); border-radius: var(--astra-radius-control); padding: 0 6px; font-size: 12px; line-height: 20px; margin-left: 6px; }
 .dialog { max-width: min(480px, calc(100vw - 32px)); }
+
+.tag[data-tone='warn'] { background: var(--astra-notice-bg); border-color: var(--astra-notice-line); }

@@ -1,0 +1,255 @@
+<script setup lang="ts">
+import type { Severity, Status } from '@astra/core'
+import { DECISION_ERROR_TEXT, type DecisionError } from '@astra/core'
+import { CAT_LABEL, SEVERITIES, STATUS_LABEL } from '~/utils/labels'
+import { describeEvent } from '~/utils/events'
+
+const { repo, active, base, canRead, canDecide } = await useRepoChecklist()
+const route = useRoute()
+const groupId = String(route.params.groupId)
+useHead({ title: `${groupId} ${repo.value.fullPath}` })
+if (!canRead || !active.value) await navigateTo(base, { replace: true })
+const api = useApi()
+const fetcher = useRequestFetch()
+
+interface Evidence { id: string; kind: string; path: string | null; startLine: number | null; endLine: number | null; commitSha: string | null; quote: string | null; url: string | null; note: string | null; fileName: string | null; createdAt: string }
+interface Detail {
+  id: string; groupId: string; stigId: string; title: string; severity: Severity; benchmarkSeverity: Severity; status: Status
+  findingDetails: string; comments: string; severityOverride: Severity | null; overrideJustification: string
+  needsRereview: boolean; rereviewReason: string | null; reviewDueAt: string | null; reviewedAt: string | null; reviewedByName: string | null
+  reviewIntervalDays: number | null; defaultReviewIntervalDays: number | null; reviewState: string; version: number
+  rule: { ruleId: string; discussion: string; checkText: string; fixText: string; ccis: string[] }
+  evidence: Evidence[]
+  events: { id: string; kind: string; payload: unknown; actor: string; actorName: string | null; at: string }[]
+}
+const { data: order } = await useAsyncData(`order-${active.value?.id}`, () =>
+  active.value ? fetcher<{ id: string; groupId: string }[]>(`/api/checklists/${active.value.id}/items`) : Promise.resolve([]), { default: () => [] })
+const index = computed(() => order.value.findIndex((i) => i.groupId === groupId))
+const itemId = computed(() => order.value[index.value]?.id)
+if (active.value && !itemId.value) throw createError({ statusCode: 404, statusMessage: 'That rule is not in this checklist.', fatal: true })
+const prev = computed(() => order.value[index.value - 1]?.groupId)
+const next = computed(() => order.value[index.value + 1]?.groupId)
+const { data: item, refresh } = await useAsyncData(`item-${itemId.value}`, () => fetcher<Detail>(`/api/items/${itemId.value}`))
+
+const form = reactive({ status: 'not_reviewed' as Status, findingDetails: '', comments: '', severityOverride: '' as Severity | '', overrideJustification: '', interval: 'default' })
+function fill() {
+  const i = item.value
+  if (!i) return
+  Object.assign(form, {
+    status: i.status, findingDetails: i.findingDetails, comments: i.comments, severityOverride: i.severityOverride ?? '', overrideJustification: i.overrideJustification,
+    interval: i.reviewIntervalDays === null ? 'default' : String(i.reviewIntervalDays),
+  })
+}
+fill()
+const statusChoices: Status[] = ['open', 'not_a_finding', 'not_applicable', 'not_reviewed']
+const defaultDays = computed(() => item.value?.defaultReviewIntervalDays ?? null)
+const intervalOptions = computed(() => [
+  { value: 'default', label: defaultDays.value ? `Default (${defaultDays.value} days)` : 'Default (no re-review)' },
+  ...[30, 60, 90, 180, 365].map((d) => ({ value: String(d), label: `${d} days` })),
+])
+const overrideOptions = computed(() => [
+  { value: '', label: `As published (${item.value ? CAT_LABEL[item.value.benchmarkSeverity] : ''})` },
+  ...SEVERITIES.filter((s) => s !== item.value?.benchmarkSeverity).map((s) => ({ value: s, label: CAT_LABEL[s] })),
+])
+const dueOn = computed(() => {
+  const days = form.interval === 'default' ? defaultDays.value : Number(form.interval)
+  return days ? new Date(Date.now() + days * 86_400_000).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : null
+})
+
+const saving = ref(false)
+const errors = ref<string[]>([])
+const saved = ref('')
+async function save() {
+  if (!item.value) return
+  saving.value = true
+  errors.value = []
+  saved.value = ''
+  try {
+    await api(`/api/items/${item.value.id}/decision`, {
+      method: 'PUT',
+      body: {
+        status: form.status, findingDetails: form.findingDetails, comments: form.comments,
+        severityOverride: form.severityOverride || null, overrideJustification: form.overrideJustification,
+        ...(form.status === 'not_a_finding' && form.interval !== 'default' ? { reviewIntervalDays: Number(form.interval) } : {}),
+        expectedVersion: item.value.version,
+      },
+    })
+    await refresh()
+    fill()
+    saved.value = `Saved as ${STATUS_LABEL[form.status]}.`
+  } catch (e) {
+    const codes = (e as { data?: { data?: { errors?: DecisionError[] } } }).data?.data?.errors
+    errors.value = codes?.length ? codes.map((c) => DECISION_ERROR_TEXT[c]) : [errorText(e)]
+  } finally {
+    saving.value = false
+  }
+}
+
+const ev = reactive({ kind: 'link', url: '', note: '' })
+const evFiles = ref<File[]>([])
+const evBusy = ref(false)
+const evError = ref('')
+async function addEvidence(file?: File) {
+  if (!item.value) return
+  evBusy.value = true
+  evError.value = ''
+  try {
+    if (file) {
+      const body = new FormData()
+      body.append('file', file)
+      if (ev.note.trim()) body.append('note', ev.note.trim())
+      await api(`/api/items/${item.value.id}/evidence`, { method: 'POST', body })
+    } else {
+      const body = ev.kind === 'link' ? { kind: 'link', url: ev.url.trim(), ...(ev.note.trim() ? { note: ev.note.trim() } : {}) } : { kind: 'note', note: ev.note.trim() }
+      await api(`/api/items/${item.value.id}/evidence`, { method: 'POST', body })
+    }
+    ev.url = ''
+    ev.note = ''
+    await refresh()
+  } catch (e) {
+    evError.value = errorText(e)
+  } finally {
+    evFiles.value = []
+    evBusy.value = false
+  }
+}
+const when = (d: string) => new Date(d).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+const history = computed(() => [...(item.value?.events ?? [])].reverse())
+</script>
+
+<template>
+  <div v-if="item">
+    <nav class="crumbs muted" aria-label="Breadcrumb">
+      <NuxtLink :to="`${base}/checklist`">Checklist</NuxtLink> / {{ CAT_LABEL[item.severity] }} / <span class="mono">{{ item.groupId }}</span>
+    </nav>
+    <div class="page-head">
+      <div>
+        <p class="ids">
+          <CatBadge :severity="item.severity" />
+          <span class="mono">{{ item.groupId }}</span>
+          <span class="mono muted">{{ item.rule.ruleId }}</span>
+          <span class="mono muted">{{ item.stigId }}</span>
+          <span v-for="c in item.rule.ccis" :key="c" class="mono muted">{{ c }}</span>
+          <StatusChip :status="item.status" />
+        </p>
+        <h1>{{ item.title }}</h1>
+      </div>
+      <div class="actions">
+        <NuxtLink v-if="prev" class="btn" :to="`${base}/checklist/${prev}`">Previous</NuxtLink>
+        <NuxtLink v-if="next" class="btn" :to="`${base}/checklist/${next}`">Next rule</NuxtLink>
+      </div>
+    </div>
+
+    <p v-if="item.needsRereview" class="notice" role="status">
+      {{ item.rereviewReason === 'rule_changed' ? 'The STIG text of this rule changed since it was answered.' : item.rereviewReason === 'review_due' ? 'This answer was set by hand and its review date has passed.' : 'This rule is flagged for another look.' }}
+      Saving a decision clears the flag.
+    </p>
+
+    <div class="cols">
+      <section class="panel says" aria-labelledby="says-h">
+        <h2 id="says-h">What the STIG says</h2>
+        <h3>Discussion</h3><p class="stig-text">{{ item.rule.discussion }}</p>
+        <h3>Check</h3><p class="stig-text">{{ item.rule.checkText }}</p>
+        <h3>Fix</h3><p class="stig-text">{{ item.rule.fixText }}</p>
+      </section>
+
+      <div class="main">
+        <section class="panel" aria-labelledby="found-h">
+          <h2 id="found-h">What the scan found</h2>
+          <p class="muted">No scans yet. Add an AI provider to start scanning.</p>
+        </section>
+
+        <form class="panel stack" aria-labelledby="decision-h" @submit.prevent="save">
+          <h2 id="decision-h">Your decision</h2>
+          <p v-if="!canDecide" class="muted">Your role can read this checklist. A reviewer or team lead sets statuses.</p>
+          <GhostSegmentedControl v-model="form.status" aria-label="Status" class="choices" :disabled="!canDecide">
+            <GhostSegmentedControlItem v-for="s in statusChoices" :key="s" :value="s" class="btn" :disabled="!canDecide"><StatusChip :status="s" /></GhostSegmentedControlItem>
+          </GhostSegmentedControl>
+          <GhostField class="field">
+            <GhostFieldLabel>Finding details, exported to the checklist</GhostFieldLabel>
+            <GhostFieldControl v-slot="f"><GhostTextarea v-bind="f" v-model="form.findingDetails" class="textarea" :rows="5" :readonly="!canDecide" /></GhostFieldControl>
+          </GhostField>
+          <GhostField class="field">
+            <GhostFieldLabel>Comments</GhostFieldLabel>
+            <GhostFieldControl v-slot="f"><GhostTextarea v-bind="f" v-model="form.comments" class="textarea" :rows="3" :readonly="!canDecide" /></GhostFieldControl>
+          </GhostField>
+          <div v-if="form.status === 'not_a_finding'" class="field">
+            <span class="label">Look at this again after</span>
+            <div class="row">
+              <AppSelect v-model="form.interval" :options="intervalOptions" label="Re-review interval" :disabled="!canDecide" />
+              <span class="muted">{{ dueOn ? `Comes up for review on ${dueOn}.` : 'No re-review is scheduled.' }}</span>
+            </div>
+          </div>
+          <div class="field">
+            <span class="label">Severity</span>
+            <div class="row"><AppSelect v-model="form.severityOverride" :options="overrideOptions" :placeholder="overrideOptions[0]!.label" label="Severity" :disabled="!canDecide" /></div>
+          </div>
+          <GhostField v-if="form.severityOverride" class="field">
+            <GhostFieldLabel>Why the severity is different</GhostFieldLabel>
+            <GhostFieldControl v-slot="f"><GhostTextarea v-bind="f" v-model="form.overrideJustification" class="textarea" :rows="2" /></GhostFieldControl>
+          </GhostField>
+          <ul v-if="errors.length" class="error-text errors" role="alert"><li v-for="e in errors" :key="e">{{ e }}</li></ul>
+          <p v-if="saved" class="muted" role="status">{{ saved }}</p>
+          <div v-if="canDecide" class="actions">
+            <GhostButton type="submit" class="btn" data-variant="primary" :loading="saving">Save decision</GhostButton>
+          </div>
+        </form>
+      </div>
+
+      <div class="side">
+        <section class="panel" aria-labelledby="ev-h">
+          <h2 id="ev-h">Evidence</h2>
+          <p v-if="item.evidence.length === 0" class="muted">None. Attach a document or link when a rule needs proof that is not in the code.</p>
+          <ul v-else class="evidence">
+            <li v-for="e in item.evidence" :key="e.id">
+              <a v-if="e.kind === 'link' && e.url" :href="e.url" target="_blank" rel="noopener noreferrer">{{ e.url }}</a>
+              <a v-else-if="e.kind === 'file'" :href="`/api/evidence/${e.id}/file`" download>{{ e.fileName }}</a>
+              <span v-else-if="e.kind === 'code'" class="mono">{{ e.path }}:{{ e.startLine }}-{{ e.endLine }}</span>
+              <span v-if="e.note" class="note">{{ e.note }}</span>
+              <span class="muted when">{{ when(e.createdAt) }}</span>
+            </li>
+          </ul>
+          <form v-if="canDecide" class="stack add" @submit.prevent="addEvidence()">
+            <GhostSegmentedControl v-model="ev.kind" aria-label="Kind of evidence" class="choices">
+              <GhostSegmentedControlItem value="link" class="btn" data-size="sm">Link</GhostSegmentedControlItem>
+              <GhostSegmentedControlItem value="note" class="btn" data-size="sm">Note</GhostSegmentedControlItem>
+              <GhostSegmentedControlItem value="file" class="btn" data-size="sm">File</GhostSegmentedControlItem>
+            </GhostSegmentedControl>
+            <input v-if="ev.kind === 'link'" v-model="ev.url" class="input" type="url" required placeholder="https://" aria-label="Link">
+            <GhostTextarea v-model="ev.note" class="textarea" :rows="2" :required="ev.kind === 'note'" :placeholder="ev.kind === 'note' ? 'What was checked and by whom' : 'Note (optional)'" aria-label="Note" />
+            <GhostFileUpload v-if="ev.kind === 'file'" :model-value="evFiles" :max-files="1" :max-file-size="10 * 1024 * 1024" :disabled="evBusy" @update:model-value="(f) => addEvidence(f[0])" @reject="evError = 'Choose one file of up to 10 MB.'">
+              <GhostFileUploadTrigger class="btn">Choose a file (up to 10 MB)</GhostFileUploadTrigger>
+            </GhostFileUpload>
+            <div v-else><GhostButton type="submit" class="btn" :loading="evBusy">Attach evidence</GhostButton></div>
+            <p v-if="evError" class="error-text" role="alert">{{ evError }}</p>
+          </form>
+        </section>
+
+        <section class="panel" aria-labelledby="hist-h">
+          <h2 id="hist-h">History</h2>
+          <p v-if="history.length === 0" class="muted">Nothing yet.</p>
+          <ol v-else class="history">
+            <li v-for="h in history" :key="h.id"><span>{{ describeEvent(h) }}</span><span class="muted when">{{ when(h.at) }}</span></li>
+          </ol>
+        </section>
+      </div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.crumbs { margin-bottom: 12px; }
+.ids { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin-bottom: 8px; }
+.cols { display: grid; grid-template-columns: minmax(260px, 5fr) minmax(320px, 7fr) minmax(240px, 4fr); gap: 20px; align-items: start; }
+.cols .panel + .panel { margin-top: 20px; }
+.says h3 { font-size: 14px; font-weight: 500; color: var(--astra-muted); margin: 14px 0 6px; }
+.stig-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.choices { display: flex; flex-wrap: wrap; gap: 6px; }
+.errors { margin: 0; padding-left: 18px; }
+.evidence, .history { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.evidence li, .history li { display: grid; gap: 2px; overflow-wrap: anywhere; }
+.when { font-size: 13px; }
+.add { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--astra-line); }
+@media (max-width: 1180px) { .cols { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .side { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 20px; } .side .panel + .panel { margin-top: 0; } }
+@media (max-width: 760px) { .cols { grid-template-columns: minmax(0, 1fr); } }
+</style>

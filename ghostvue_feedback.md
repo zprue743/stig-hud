@@ -42,3 +42,24 @@ Last cleared: 2026-12-23.
 - **In the way:** the data is all in the package (`dist/assets`), but the only interface is MCP over stdio. `ghostvue-mcp --help` prints nothing.
 - **Did instead:** read `manifest.json`, `examples/sources` and `docs/pages.json` from the installed package directly. Nothing was built in this repo.
 - **Would help:** plain commands on the same binary, for example `ghostvue-mcp get-component GhostSelect` and `ghostvue-mcp get-examples select/basic`, printing the same JSON the tools return.
+
+### GhostHoverCardTrigger rendered as a link is announced as a button
+
+- **Version:** 0.7.0. **Doing:** the rule strip, where each cell is a link to a rule and shows a preview card on hover or focus (`apps/web/app/components/RuleStrip.vue`).
+- **In the way:** `<GhostHoverCardTrigger as="a" href="...">` renders `role="button"`, so a screen reader and `getByRole('link')` no longer see a link. The docs describe the trigger as "link or element", and the key handling already treats an anchor with `href` as a link.
+- **Did instead:** pass `role="link"` on each trigger.
+- **Would help:** leave the native role alone when `as` is `a` with an `href`.
+
+### One hover card per trigger is heavy for a dense grid
+
+- **Version:** 0.7.0. **Doing:** the same strip, 286 cells.
+- **In the way:** each cell needs its own `GhostHoverCard` root, trigger and content, so the page mounts 286 roots to show one card at a time. Checked: `GhostHoverCard` has no shared or "provider" form, and `GhostHoverCardContent` cannot be anchored to an element chosen at runtime.
+- **Did instead:** one root per cell. It works and the closed content is not mounted, so the cost is the roots and triggers only.
+- **Would help:** a group form (like the tooltip provider) with one card that re-anchors to whichever trigger is active, or an `anchor` prop on the content.
+
+### GhostFileUploadDropzone cannot wrap a whole page
+
+- **Version:** 0.7.0. **Doing:** dropping a CKL or CKLB anywhere on the checklist page to open the merge preview.
+- **In the way:** the dropzone opens the file picker when a non-interactive area inside it is clicked, and that cannot be turned off, so wrapping the page in it would open the picker on any stray click.
+- **Did instead:** native `dragenter`, `dragover` and `drop` handlers on the page root in `apps/web/app/pages/repos/[repo]/checklist/index.vue`, with `GhostFileUpload` and its trigger for the button. The dropzone is used as intended on the start panel (`StartChecklist.vue`).
+- **Would help:** a `clickToOpen` prop (default true) on the dropzone.

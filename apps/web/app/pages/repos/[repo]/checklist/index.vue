@@ -1,0 +1,183 @@
+<script setup lang="ts">
+import type { ItemState, Severity, Status } from '@astra/core'
+import { CAT_LABEL, SEVERITIES, STATUSES, STATUS_LABEL } from '~/utils/labels'
+
+const { repo, active, base, canRead, canImport, canExport } = await useRepoChecklist()
+useHead({ title: () => `${repo.value.fullPath} checklist` })
+if (!canRead || !active.value) await navigateTo(base, { replace: true })
+const api = useApi()
+const route = useRoute()
+const router = useRouter()
+
+interface Item {
+  id: string; groupId: string; stigId: string; title: string; severity: Severity; status: Status
+  needsRereview: boolean; rereviewReason: string | null; reviewDueAt: string | null; reviewedAt: string | null
+  evidenceCount: number; reviewState: 'none' | 'ok' | 'due_soon' | 'overdue'
+}
+const one = (v: unknown) => (typeof v === 'string' ? v : '')
+const filters = reactive({ status: one(route.query.status), severity: one(route.query.severity), review: one(route.query.review), q: one(route.query.q) })
+const query = computed(() => Object.fromEntries(Object.entries(filters).filter(([, v]) => v)))
+const typed = ref(filters.q)
+let timer: ReturnType<typeof setTimeout> | undefined
+watch(typed, (v) => { clearTimeout(timer); timer = setTimeout(() => { filters.q = v.trim() }, 250) })
+watch(query, (q) => { void router.replace({ query: q }) })
+
+const { data: items, refresh, pending } = await useFetch<Item[]>(() => `/api/checklists/${active.value?.id}/items`, { query, default: () => [], immediate: !!active.value })
+
+const any = { value: '', label: 'Any' }
+const statusOptions = [{ value: '', label: 'Any status' }, ...STATUSES.map((s) => ({ value: s, label: STATUS_LABEL[s] }))]
+const severityOptions = [{ value: '', label: 'Any category' }, ...SEVERITIES.map((s) => ({ value: s, label: CAT_LABEL[s] }))]
+const reviewOptions = [{ ...any, label: 'Any review state' }, { value: 'overdue', label: 'Review overdue' }, { value: 'due_soon', label: 'Review due soon' }, { value: 'flagged', label: 'Needs another look' }]
+const filtered = computed(() => Object.keys(query.value).length > 0)
+function clear() { filters.status = ''; filters.severity = ''; filters.review = ''; filters.q = ''; typed.value = '' }
+const day = (d: string) => new Date(d).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
+
+// Merging an existing checklist file: preview first, then apply only what is ticked.
+interface Change { groupId: string; title: string; severity: Severity; from: ItemState; to: ItemState }
+interface Preview { fileName: string; format: string; version: number | null; release: number | null; versionMismatch: boolean; unmatched: string[]; changes: Change[] }
+const file = ref<File | null>(null)
+const preview = ref<Preview | null>(null)
+const picked = ref<Set<string>>(new Set())
+const previewOpen = ref(false)
+const busy = ref(false)
+const message = ref<{ text: string; tone: 'ok' | 'error' } | null>(null)
+const dragging = ref(false)
+const picker = ref<File[]>([])
+
+async function take(f: File | undefined) {
+  picker.value = []
+  if (!f || !active.value || !canImport) return
+  message.value = null
+  busy.value = true
+  try {
+    const body = new FormData()
+    body.append('file', f)
+    const p = await api<Preview>(`/api/checklists/${active.value.id}/import-preview`, { method: 'POST', body })
+    file.value = f
+    preview.value = p
+    picked.value = new Set(p.changes.map((c) => c.groupId))
+    if (p.changes.length === 0 && p.unmatched.length === 0) message.value = { text: `${p.fileName} has the same answers as this checklist. Nothing to import.`, tone: 'ok' }
+    else previewOpen.value = true
+  } catch (e) {
+    message.value = { text: errorText(e), tone: 'error' }
+  } finally {
+    busy.value = false
+  }
+}
+function onDrop(e: DragEvent) {
+  dragging.value = false
+  void take(e.dataTransfer?.files?.[0])
+}
+function toggle(groupId: string, on: boolean) {
+  const next = new Set(picked.value)
+  if (on) next.add(groupId)
+  else next.delete(groupId)
+  picked.value = next
+}
+async function apply() {
+  if (!file.value || !active.value) return
+  busy.value = true
+  try {
+    const body = new FormData()
+    body.append('file', file.value)
+    body.append('groupIds', JSON.stringify([...picked.value]))
+    const r = await api<{ applied: number }>(`/api/checklists/${active.value.id}/import`, { method: 'POST', body })
+    previewOpen.value = false
+    message.value = { text: `Imported ${r.applied} ${r.applied === 1 ? 'answer' : 'answers'} from ${file.value.name}.`, tone: 'ok' }
+    await refresh()
+  } catch (e) {
+    message.value = { text: errorText(e), tone: 'error' }
+    previewOpen.value = false
+  } finally {
+    busy.value = false
+  }
+}
+</script>
+
+<template>
+  <div class="page" :data-dragging="dragging || undefined" @dragenter.prevent="dragging = canImport" @dragover.prevent @dragleave.self="dragging = false" @drop.prevent="onDrop">
+    <div class="page-head">
+      <div>
+        <h1>Checklist</h1>
+        <p class="lede"><span class="mono">{{ repo.fullPath }}</span><template v-if="active">, V{{ active.version }}R{{ active.release }}, {{ active.ruleCount }} rules.</template></p>
+      </div>
+      <div v-if="active" class="actions">
+        <GhostFileUpload v-if="canImport" :model-value="picker" accept=".ckl,.cklb,.xml,.json" :max-files="1" :max-file-size="25 * 1024 * 1024" :disabled="busy" @update:model-value="(f) => take(f[0])">
+          <GhostFileUploadTrigger class="btn" data-size="sm">Import a checklist file</GhostFileUploadTrigger>
+        </GhostFileUpload>
+        <ExportMenu v-if="canExport" :checklist-id="active.id" />
+      </div>
+    </div>
+
+    <p v-if="dragging" class="notice" role="status">Drop the .ckl or .cklb file to preview what it would change.</p>
+    <p v-if="message" class="notice" :class="{ 'error-text': message.tone === 'error' }" role="status">{{ message.text }}</p>
+
+    <section class="panel" aria-label="Rules">
+      <div class="row filters">
+        <input v-model="typed" class="input grow" type="search" placeholder="Search by rule ID, STIG ID or title" aria-label="Search rules">
+        <AppSelect v-model="filters.status" :options="statusOptions" label="Status" placeholder="Any status" />
+        <AppSelect v-model="filters.severity" :options="severityOptions" label="Category" placeholder="Any category" />
+        <AppSelect v-model="filters.review" :options="reviewOptions" label="Review state" placeholder="Any review state" />
+        <GhostButton v-if="filtered" class="btn" @click="clear">Clear</GhostButton>
+      </div>
+      <p class="muted count" aria-live="polite">{{ pending ? 'Loading…' : `${items.length} ${items.length === 1 ? 'rule' : 'rules'}` }}</p>
+      <div class="scroll">
+        <table class="plain">
+          <thead><tr><th>Rule</th><th>Requirement</th><th>Status</th><th>Review</th></tr></thead>
+          <tbody>
+            <tr v-for="i in items" :key="i.id">
+              <td>
+                <div class="rule">
+                  <NuxtLink :to="`${base}/checklist/${i.groupId}`" class="mono">{{ i.groupId }}</NuxtLink>
+                  <CatBadge :severity="i.severity" />
+                </div>
+              </td>
+              <td>{{ i.title }}<span class="muted stig mono">{{ i.stigId }}</span></td>
+              <td><StatusChip :status="i.status" /></td>
+              <td class="review">
+                <span v-if="i.reviewState === 'overdue'" class="tag" data-tone="warn">Review overdue</span>
+                <span v-else-if="i.reviewState === 'due_soon'" class="tag">Due soon</span>
+                <span v-else-if="i.needsRereview" class="tag" data-tone="warn">{{ i.rereviewReason === 'rule_changed' ? 'Rule changed' : 'Needs another look' }}</span>
+                <span v-if="i.reviewDueAt && i.status === 'not_a_finding'" class="muted due">{{ day(i.reviewDueAt) }}</span>
+              </td>
+            </tr>
+            <tr v-if="!pending && items.length === 0"><td colspan="4" class="muted">{{ filtered ? 'No rules match these filters.' : 'This checklist has no rules.' }}</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <ConfirmDialog v-model:open="previewOpen" :title="`Import from ${preview?.fileName ?? 'file'}`" :confirm-label="`Import ${picked.size} ${picked.size === 1 ? 'answer' : 'answers'}`" :busy="busy" @confirm="apply">
+      <template v-if="preview">
+        <p v-if="preview.versionMismatch" class="notice">This file is for V{{ preview.version }}R{{ preview.release }}; the checklist is on V{{ active?.version }}R{{ active?.release }}. Rules are matched by rule ID.</p>
+        <p v-if="preview.unmatched.length" class="muted">{{ preview.unmatched.length }} rules in the file are not in this checklist and will be left out: <span class="mono">{{ preview.unmatched.slice(0, 12).join(', ') }}</span><template v-if="preview.unmatched.length > 12"> and more</template>.</p>
+        <p v-if="preview.changes.length === 0">Nothing in the file differs from the checklist.</p>
+        <ul v-else class="changes">
+          <li v-for="c in preview.changes" :key="c.groupId">
+            <label>
+              <GhostCheckbox :model-value="picked.has(c.groupId)" @update:model-value="(v) => toggle(c.groupId, v === true)" />
+              <span class="mono">{{ c.groupId }}</span>
+              <StatusChip :status="c.from.status" /><span aria-hidden="true">to</span><StatusChip :status="c.to.status" />
+            </label>
+            <span class="muted">{{ c.title }}</span>
+          </li>
+        </ul>
+      </template>
+    </ConfirmDialog>
+  </div>
+</template>
+
+<style scoped>
+.page[data-dragging] { outline: 2px dashed var(--astra-accent); outline-offset: 8px; }
+.filters { margin-bottom: 8px; }
+.filters .input { flex: 1 1 260px; min-width: 0; }
+.count { margin: 4px 0 8px; font-size: 13px; }
+.scroll { overflow-x: auto; }
+.rule { white-space: nowrap; display: flex; gap: 8px; align-items: center; }
+.stig { display: block; font-size: 12px; margin-top: 2px; }
+.review { white-space: nowrap; }
+.due { display: block; font-size: 12px; margin-top: 2px; }
+.changes { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; max-height: 50vh; overflow: auto; }
+.changes label { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; cursor: pointer; }
+.changes li > .muted { display: block; margin-left: 26px; font-size: 13px; }
+</style>

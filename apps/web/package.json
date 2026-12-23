@@ -10,7 +10,8 @@
     "postinstall": "nuxt prepare",
     "typecheck": "nuxt typecheck",
     "test": "vitest run",
-    "theme": "node --experimental-strip-types scripts/build-theme.ts"
+    "theme": "node --experimental-strip-types scripts/build-theme.ts",
+    "e2e": "node --experimental-strip-types e2e/reset-db.ts && playwright test"
   },
   "dependencies": {
     "@astra/ai": "workspace:*",
@@ -35,6 +36,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@playwright/test": "1.63.0",
     "@types/node": "^22.0.0",
     "@types/pg": "^8.23.1",
     "@vitejs/plugin-vue": "^6.1.2",
