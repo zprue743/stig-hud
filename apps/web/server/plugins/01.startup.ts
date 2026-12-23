@@ -9,6 +9,7 @@ import { readPackMeta } from '../utils/pack'
 import { enabledSources } from '../utils/stig-sources'
 import { flagDueReviews } from '../repos/checklists'
 import { applyAccessFile } from '../utils/access-file'
+import { startBus, stopBus } from '../utils/bus'
 import { configProblems } from '../utils/config'
 
 /**
@@ -47,4 +48,8 @@ export default defineNitroPlugin(async (nitro) => {
     if (n) console.info(`[reviews] ${n} answer(s) are past their review date and were flagged`)
   })
   nitro.hooks.hook('close', stopBoss)
+
+  // The LISTEN connection that feeds the live event streams.
+  await startBus(process.env.DATABASE_URL)
+  nitro.hooks.hook('close', stopBus)
 })

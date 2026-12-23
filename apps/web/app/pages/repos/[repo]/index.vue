@@ -26,6 +26,11 @@ async function onCreated(r: { note?: string }) {
   await refreshSummary()
 }
 
+const reload = useBatched(async () => { await refresh(); await refreshSummary() })
+useLive(['item.changed', 'checklist.changed'], (e) => {
+  if (e.type === 'resync' || (e.type === 'checklist.changed' && e.repositoryId === repoId) || ('checklistId' in e && e.checklistId === active.value?.id)) reload()
+})
+
 const sum = (status: Status) => SEVERITIES.reduce((n, s) => n + (summary.value?.counts[s][status] ?? 0), 0)
 const openByCat = computed(() => SEVERITIES.map((s) => `${summary.value?.counts[s].open ?? 0} ${CAT_LABEL[s]}`).join(', '))
 const reviewed = computed(() => (summary.value ? summary.value.total - sum('not_reviewed') : 0))

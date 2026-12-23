@@ -5,6 +5,7 @@ import { getSettings } from '../../../repos/settings'
 import { updateTeamSettings } from '../../../repos/teams'
 import { definePolicy } from '../../../utils/access'
 import { audit } from '../../../utils/audit'
+import { publish } from '../../../utils/bus'
 
 const Days = z.object({ high: z.number().int().min(1).max(3650), medium: z.number().int().min(1).max(3650), low: z.number().int().min(1).max(3650) })
 const Body = z.object({
@@ -24,5 +25,6 @@ export default definePolicy('team.manage', async (event, { db, user, requireTeam
     await recalculateDueDates(db, days, teamId)
   }
   await audit(db, user.id, 'team.settings_updated', teamId, { changed: Object.keys(body) }, teamId)
+  await publish(db, { type: 'settings.changed', teamId, area: 'review' })
   return settings
 })

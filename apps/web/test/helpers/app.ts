@@ -44,6 +44,8 @@ export interface Client {
   /** Like send, with no CSRF header. */
   sendWithoutCsrf<T = any>(method: string, url: string, body?: unknown): Promise<Reply<T>>
   upload<T = any>(url: string, form: FormData): Promise<Reply<T>>
+  /** The raw response, for a stream that never ends. */
+  open(url: string, headers?: Record<string, string>): Promise<Response>
 }
 
 let handler: ((req: Request) => Promise<Response>) | undefined
@@ -102,6 +104,7 @@ export function clientFor(userId: string, s: { cookie: string; csrf: string }): 
     send: (method, url, body, headers) => call(method, url, { body, headers: { ...base, 'x-csrf-token': s.csrf, ...headers } }),
     sendWithoutCsrf: (method, url, body) => call(method, url, { body, headers: base }),
     upload: (url, form) => call('POST', url, { form, headers: { ...base, 'x-csrf-token': s.csrf } }),
+    open: async (url, headers) => (await testApp())(new Request(`http://localhost${url}`, { headers: { ...base, ...headers } })),
   }
 }
 

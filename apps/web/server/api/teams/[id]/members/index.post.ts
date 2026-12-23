@@ -5,6 +5,7 @@ import { definePolicy } from '../../../../utils/access'
 import { audit } from '../../../../utils/audit'
 import { authMode } from '../../../../utils/config'
 import { ConflictError } from '../../../../utils/errors'
+import { publish } from '../../../../utils/bus'
 
 const Body = z.object({ login: z.string().trim().min(1).max(100), role: z.enum(['report_reader', 'viewer', 'reviewer', 'lead']) })
 
@@ -20,5 +21,6 @@ export default definePolicy('team.manage', async (event, { db, user, requireTeam
     throw new ConflictError('That person has not signed in yet. Add them to a mapped group in your identity provider, or ask them to sign in first.')
   }
   await audit(db, user.id, r.kind === 'grant' ? 'grant.added' : 'invitation.sent', body.login, { role: body.role }, teamId)
+  await publish(db, { type: 'settings.changed', teamId: null, area: 'roles' })
   return r
 })

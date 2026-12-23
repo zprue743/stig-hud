@@ -20,6 +20,14 @@ export default tseslint.config(
     },
   },
   {
+    // No polling in the browser: pages update from the live event stream (apps/web/app/composables/useLive.ts).
+    files: ['apps/web/app/**/*.{ts,vue}'],
+    rules: {
+      'no-restricted-globals': ['error', { name: 'setInterval', message: 'Do not poll. Use useLive to react to server events.' }],
+      'no-restricted-properties': ['error', { object: 'window', property: 'setInterval', message: 'Do not poll. Use useLive to react to server events.' }],
+    },
+  },
+  {
     rules: {
       '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
     },

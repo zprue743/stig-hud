@@ -41,6 +41,29 @@ function fill() {
   })
 }
 fill()
+
+// Someone else's change arrives live. It is shown at once unless this form has unsaved edits, which are never overwritten silently.
+const dirty = computed(() => {
+  const i = item.value
+  return !!i && (form.status !== i.status || form.findingDetails !== i.findingDetails || form.comments !== i.comments
+    || (form.severityOverride || null) !== i.severityOverride || (form.severityOverride ? form.overrideJustification !== i.overrideJustification : false))
+})
+const changedElsewhere = ref(false)
+async function takeTheirs() {
+  await refresh()
+  fill()
+  changedElsewhere.value = false
+  errors.value = []
+}
+const onLive = useBatched(async () => {
+  if (saving.value) return
+  if (dirty.value) changedElsewhere.value = true
+  else await takeTheirs()
+})
+useLive(['item.changed', 'checklist.changed'], (e) => {
+  if (e.type === 'resync' || e.type === 'checklist.changed') return onLive()
+  if (e.type === 'item.changed' && e.checklistId === active.value?.id && e.groupId === groupId && e.version !== item.value?.version) onLive()
+})
 const statusChoices: Status[] = ['open', 'not_a_finding', 'not_applicable', 'not_reviewed']
 const defaultDays = computed(() => item.value?.defaultReviewIntervalDays ?? null)
 const intervalOptions = computed(() => [
@@ -79,6 +102,7 @@ async function save() {
     saved.value = `Saved as ${STATUS_LABEL[form.status]}.`
   } catch (e) {
     const codes = (e as { data?: { data?: { errors?: DecisionError[] } } }).data?.data?.errors
+    if ((e as { statusCode?: number }).statusCode === 409) changedElsewhere.value = true
     errors.value = codes?.length ? codes.map((c) => DECISION_ERROR_TEXT[c]) : [errorText(e)]
   } finally {
     saving.value = false
@@ -144,6 +168,11 @@ const history = computed(() => [...(item.value?.events ?? [])].reverse())
       {{ item.rereviewReason === 'rule_changed' ? 'The STIG text of this rule changed since it was answered.' : item.rereviewReason === 'review_due' ? 'This answer was set by hand and its review date has passed.' : 'This rule is flagged for another look.' }}
       Saving a decision clears the flag.
     </p>
+
+    <div v-if="changedElsewhere" class="notice elsewhere" role="status">
+      <p>Someone else changed this rule while you were editing. Your text is still here; saving needs their version first.</p>
+      <GhostButton class="btn" data-size="sm" @click="takeTheirs">Show their change</GhostButton>
+    </div>
 
     <div class="cols">
       <section class="panel says" aria-labelledby="says-h">
@@ -239,6 +268,7 @@ const history = computed(() => [...(item.value?.events ?? [])].reverse())
 
 <style scoped>
 .crumbs { margin-bottom: 12px; }
+.elsewhere { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: space-between; }
 .ids { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin-bottom: 8px; }
 .cols { display: grid; grid-template-columns: minmax(260px, 5fr) minmax(320px, 7fr) minmax(240px, 4fr); gap: 20px; align-items: start; }
 .cols .panel + .panel { margin-top: 20px; }

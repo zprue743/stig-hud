@@ -5,6 +5,7 @@ import { recalculateDueDates } from '../../repos/checklists'
 import { effectiveMarking, getSettings, updateSettings } from '../../repos/settings'
 import { definePolicy } from '../../utils/access'
 import { audit } from '../../utils/audit'
+import { publish } from '../../utils/bus'
 
 const presets = Object.keys(MARKING_PRESETS) as [keyof typeof MARKING_PRESETS, ...(keyof typeof MARKING_PRESETS)[]]
 const Marking = z.object({
@@ -37,6 +38,8 @@ export default definePolicy('installation.manage', async (event, { db, user }) =
   const row = await updateSettings(db, body)
   if (body.reviewIntervalDays !== undefined && body.reviewIntervalDays !== before.reviewIntervalDays) await recalculateDueDates(db, body.reviewIntervalDays)
   await audit(db, user.id, 'settings.updated', 'installation', { changed: Object.keys(body) })
+  if (body.marking) await publish(db, { type: 'settings.changed', teamId: null, area: 'banner' })
+  if (body.reviewIntervalDays !== undefined || body.poamDueDays) await publish(db, { type: 'settings.changed', teamId: null, area: 'review' })
   return {
     marking: row.marking as MarkingInput,
     sessionIdleMinutes: row.sessionIdleMinutes,

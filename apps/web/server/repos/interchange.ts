@@ -6,7 +6,7 @@ import {
 import type { Db } from '../db/client'
 import { benchmarkVersions, benchmarks, checklistItems, checklists, evidence, itemEvents, repositories, rules, settings, teams } from '../db/schema'
 import { getRules, listVersions, slugForTitle, type BenchmarkVersionRow } from './catalog'
-import { listItems } from './checklists'
+import { announceChecklist, listItems } from './checklists'
 import { toCsv } from '../utils/csv'
 import { ConflictError, NotFoundError } from '../utils/errors'
 
@@ -150,6 +150,7 @@ export async function applyChecklistImport(db: Db, checklistId: string, text: st
       await tx.insert(itemEvents).values(changes.map((ch) => ({
         checklistItemId: byGroup.get(ch.groupId)!.id, actor: actorId, kind: 'imported', payload: { from: ch.from.status, to: ch.to.status, fileName }, at: now,
       })))
+      await announceChecklist(tx, checklistId)
     }
     return changes.length
   })
@@ -230,6 +231,7 @@ export async function createChecklistFromFile(db: Db, repositoryId: string, text
         payload: { from: 'not_reviewed', to: incoming.get(r.groupId)!.status, fileName, fileStatus: CKL_STATUS[incoming.get(r.groupId)!.status], ...(flaggedSet.has(r.groupId) ? { ruleChanged: true } : {}) },
       }))
     for (let i = 0; i < events.length; i += 500) await tx.insert(itemEvents).values(events.slice(i, i + 500))
+    await announceChecklist(tx, c!.id)
     return c!.id
   })
   const pool = all.filter((v) => v.benchmarkId === version.benchmarkId)

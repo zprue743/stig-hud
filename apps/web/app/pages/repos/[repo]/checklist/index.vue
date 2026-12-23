@@ -2,7 +2,7 @@
 import type { ItemState, Severity, Status } from '@astra/core'
 import { CAT_LABEL, SEVERITIES, STATUSES, STATUS_LABEL } from '~/utils/labels'
 
-const { repo, active, base, canRead, canImport, canExport } = await useRepoChecklist()
+const { repo, repoId, active, base, canRead, canImport, canExport, refresh: refreshLists } = await useRepoChecklist()
 useHead({ title: () => `${repo.value.fullPath} checklist` })
 if (!canRead || !active.value) await navigateTo(base, { replace: true })
 const api = useApi()
@@ -23,6 +23,11 @@ watch(typed, (v) => { clearTimeout(timer); timer = setTimeout(() => { filters.q 
 watch(query, (q) => { void router.replace({ query: q }) })
 
 const { data: items, refresh, pending } = await useFetch<Item[]>(() => `/api/checklists/${active.value?.id}/items`, { query, default: () => [], immediate: !!active.value })
+
+const reload = useBatched(async () => { await refreshLists(); await refresh() })
+useLive(['item.changed', 'checklist.changed'], (e) => {
+  if (e.type === 'resync' || (e.type === 'checklist.changed' && e.repositoryId === repoId) || ('checklistId' in e && e.checklistId === active.value?.id)) reload()
+})
 
 const any = { value: '', label: 'Any' }
 const statusOptions = [{ value: '', label: 'Any status' }, ...STATUSES.map((s) => ({ value: s, label: STATUS_LABEL[s] }))]

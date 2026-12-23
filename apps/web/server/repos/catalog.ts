@@ -3,6 +3,7 @@ import type { ParsedBenchmark, ParsedRule, Severity } from '@astra/core'
 import { and, asc, desc, eq } from 'drizzle-orm'
 import type { Db } from '../db/client'
 import { benchmarks, benchmarkVersions, rules } from '../db/schema'
+import { publish } from '../utils/bus'
 
 export type CatalogSource = 'disa' | 'bundled' | 'upload'
 
@@ -72,6 +73,7 @@ export async function importBenchmark(
       .returning({ id: benchmarkVersions.id })
     const rows = input.parsed.rules.map((r, ordinal) => ({ benchmarkVersionId: version!.id, ordinal, ...r }))
     for (let i = 0; i < rows.length; i += 200) await tx.insert(rules).values(rows.slice(i, i + 200))
+    await publish(tx, { type: 'catalog.changed', teamId: null, slug: input.slug })
     return { versionId: version!.id, created: true }
   })
 }

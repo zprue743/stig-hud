@@ -33,6 +33,12 @@ const footNav = computed<NavItem[]>(() => {
   return items
 })
 
+useLive(['settings.changed', 'repository.changed'], (e) => {
+  if (e.type === 'settings.changed' && e.area !== 'banner' && e.area !== 'roles') return
+  if (e.type !== 'repository.changed') void load()
+  if (e.type !== 'settings.changed' || e.area === 'roles') void refreshNuxtData('repositories')
+})
+
 async function signOut() {
   await api('/auth/logout', { method: 'POST' })
   await navigateTo('/login', { external: true })

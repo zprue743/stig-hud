@@ -6,6 +6,7 @@ import {
 } from '../db/schema'
 import { getRules } from './catalog'
 import { ConflictError, DecisionInvalidError, ForbiddenError, NotFoundError } from '../utils/errors'
+import { publish } from '../utils/bus'
 
 export interface Actor { userId: string; role: Role | null; isAdmin?: boolean }
 export const canDecide = (a: Actor) => a.isAdmin === true || a.role === 'reviewer' || a.role === 'lead'
@@ -95,6 +96,7 @@ export async function createChecklist(db: Db, repositoryId: string, versionId: s
     const groupIds = await tx.select({ groupId: rules.groupId }).from(rules).where(eq(rules.benchmarkVersionId, versionId)).orderBy(asc(rules.ordinal))
     const rows = groupIds.map((r) => ({ checklistId: c!.id, groupId: r.groupId }))
     for (let i = 0; i < rows.length; i += 500) await tx.insert(checklistItems).values(rows.slice(i, i + 500))
+    await announceChecklist(tx, c!.id)
     return c!.id
   })
 }
@@ -216,6 +218,25 @@ export async function defaultReviewInterval(db: Db, itemId: string): Promise<num
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0]
 
+async function ownerOf(tx: Tx | Db, checklistId: string) {
+  const [o] = await tx
+    .select({ teamId: repositories.teamId, repositoryId: checklists.repositoryId })
+    .from(checklists)
+    .innerJoin(repositories, eq(repositories.id, checklists.repositoryId))
+    .where(eq(checklists.id, checklistId))
+  return o!
+}
+/** Live event for one changed item. Published in the writing transaction, so it is sent only if the change commits. */
+async function announceItem(tx: Tx, checklistId: string, groupId: string, version: number): Promise<void> {
+  const { teamId } = await ownerOf(tx, checklistId)
+  await publish(tx, { type: 'item.changed', teamId, checklistId, groupId, version })
+}
+/** Live event for a checklist that was created, replaced or changed in bulk. */
+export async function announceChecklist(tx: Tx, checklistId: string): Promise<void> {
+  const { teamId, repositoryId } = await ownerOf(tx, checklistId)
+  await publish(tx, { type: 'checklist.changed', teamId, checklistId, repositoryId })
+}
+
 /** An archived checklist is a record of what was true before an upgrade. It does not change. */
 async function assertActive(tx: Tx | Db, checklistId: string): Promise<void> {
   const [c] = await tx.select({ state: checklists.state }).from(checklists).where(eq(checklists.id, checklistId))
@@ -284,18 +305,20 @@ export async function decideItem(db: Db, itemId: string, actor: Actor, d: Omit<D
       if (cur.comments !== d.comments) payload.commentsChanged = true
     }
     await tx.insert(itemEvents).values({ checklistItemId: itemId, actor: actor.userId, kind: changed ? 'status_changed' : 'reconfirmed', payload, at: now })
+    await announceItem(tx, cur.checklistId, cur.groupId, cur.version + 1)
   })
 }
 
 export async function addEvidence(db: Db, itemId: string, e: NewEvidence, actorId: string): Promise<string> {
   return db.transaction(async (tx) => {
-    const [item] = await tx.select({ id: checklistItems.id, checklistId: checklistItems.checklistId }).from(checklistItems).where(eq(checklistItems.id, itemId))
+    const [item] = await tx.select({ id: checklistItems.id, checklistId: checklistItems.checklistId, groupId: checklistItems.groupId, version: checklistItems.version }).from(checklistItems).where(eq(checklistItems.id, itemId))
     if (!item) throw new NotFoundError('That checklist item was not found.')
     await assertActive(tx, item.checklistId)
     const [row] = await tx.insert(evidence).values({ checklistItemId: itemId, addedBy: actorId, ...e }).returning({ id: evidence.id })
     const { kind } = e
     const label = e.kind === 'link' ? e.url : e.kind === 'file' ? e.fileName : e.kind === 'code' ? `${e.path}:${e.startLine}` : e.note.slice(0, 80)
     await tx.insert(itemEvents).values({ checklistItemId: itemId, actor: actorId, kind: 'evidence_added', payload: { evidenceId: row!.id, kind, label } })
+    await announceItem(tx, item.checklistId, item.groupId, item.version)
     return row!.id
   })
 }
@@ -307,7 +330,8 @@ export async function flagDueReviews(db: Db, now: Date): Promise<number> {
       .update(checklistItems)
       .set({ needsRereview: true, rereviewReason: 'review_due' })
       .where(and(eq(checklistItems.status, 'not_a_finding'), lt(checklistItems.reviewDueAt, now), eq(checklistItems.needsRereview, false)))
-      .returning({ id: checklistItems.id, dueAt: checklistItems.reviewDueAt })
+      .returning({ id: checklistItems.id, dueAt: checklistItems.reviewDueAt, checklistId: checklistItems.checklistId })
+    for (const checklistId of new Set(due.map((d) => d.checklistId))) await announceChecklist(tx, checklistId)
     if (due.length) {
       await tx.insert(itemEvents).values(due.map((i) => ({
         checklistItemId: i.id, actor: 'system', kind: 'flagged_rereview', payload: { reason: 'review_due', dueAt: i.dueAt?.toISOString() }, at: now,
@@ -482,6 +506,7 @@ export async function upgradeChecklist(db: Db, checklistId: string, toVersionId:
           : { ...base, change: 'unchanged', fromGroupId: plan.source[c.groupId] },
     }))
     for (let i = 0; i < events.length; i += 500) await tx.insert(itemEvents).values(events.slice(i, i + 500))
+    await announceChecklist(tx, fresh!.id)
     return fresh!.id
   })
 }

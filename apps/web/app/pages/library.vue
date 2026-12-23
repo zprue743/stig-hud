@@ -8,6 +8,7 @@ const api = useApi()
 const { allowed } = useSession()
 const isAdmin = computed(() => allowed('installation.manage'))
 const { data, refresh } = await useFetch('/api/library')
+useLive(['catalog.changed'], () => { void refresh() })
 type Version = NonNullable<typeof data.value>['versions'][number]
 
 const helper = defineDataTableColumns<Version>()
