@@ -108,6 +108,9 @@ importers:
       '@types/pg':
         specifier: ^8.23.1
         version: 8.23.1
+      '@types/tar-stream':
+        specifier: ^3.1.5
+        version: 3.1.5
       '@vitejs/plugin-vue':
         specifier: ^6.1.2
         version: 6.1.2(vite@8.4.5(@types/node@22.20.8)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))(vue@3.5.48(typescript@5.9.3))
@@ -120,6 +123,9 @@ importers:
       happy-dom:
         specifier: ^21.0.4
         version: 21.0.4
+      tar-stream:
+        specifier: ^3.3.0
+        version: 3.3.0(bare-buffer@3.7.4)
       vitest:
         specifier: ^5.1.2
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@22.20.8)(happy-dom@21.0.4)(vite@8.4.5(@types/node@22.20.8)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))
@@ -147,6 +153,12 @@ importers:
       ai:
         specifier: 7.1.20
         version: 7.1.20(zod@4.6.7)
+      picomatch:
+        specifier: ^4.0.7
+        version: 4.0.7
+      tar-stream:
+        specifier: ^3.3.0
+        version: 3.3.0(bare-buffer@3.7.4)
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -154,6 +166,12 @@ importers:
       '@types/node':
         specifier: ^22.0.0
         version: 22.20.8
+      '@types/picomatch':
+        specifier: ^4.0.3
+        version: 4.0.3
+      '@types/tar-stream':
+        specifier: ^3.1.5
+        version: 3.1.5
 
   packages/core:
     dependencies:
@@ -1637,8 +1655,14 @@ packages:
   '@types/pg@8.23.1':
     resolution: {integrity: sha512-fKVHpikPdg4GKks3JuLEhvwSyvwzF23hnabPy6DD8ljVbC7+6J5dQzdv4arV6jqq57djnMgs1HKBxX4P8aBI3A==}
 
+  '@types/picomatch@4.0.3':
+    resolution: {integrity: sha512-iG0T6+nYJ9FAPmx9SsUlnwcq1ZVRuCXcVEvWnntoPlrOpwtSTKNDC9uVAxTsC3PUvJ+99n4RpAcNgBbHX3JSnQ==}
+
   '@types/resolve@1.20.2':
     resolution: {integrity: sha512-60BCwRFOZCQhDncwQdxxeOEEkbc5dIMccYLwbxsS4TUNeVECQ/pBJ0j09mrHOl/JJvpRPGwO9SvE4nR2Nb/a4Q==}
+
+  '@types/tar-stream@3.1.5':
+    resolution: {integrity: sha512-zCUA6CSDw0t2cpQiZixpyzfubpeuVZmBr5wztvuCG4bhy7reX/9wGXdZxEzz2CjMFLQ32UPR/01jzUUSRJeCeQ==}
 
   '@types/whatwg-mimetype@3.0.2':
     resolution: {integrity: sha512-c2AKvDT8ToxLIOUlN51gTiHXflsfIFisS4pO7pDPoKouJCESkhZnEy623gwP9laCy5lnLDAw1vAzu2vM2YLOrA==}
@@ -5734,7 +5758,13 @@ snapshots:
       pg-protocol: 1.16.1
       pg-types: 2.2.0
 
+  '@types/picomatch@4.0.3': {}
+
   '@types/resolve@1.20.2': {}
+
+  '@types/tar-stream@3.1.5':
+    dependencies:
+      '@types/node': 22.20.8
 
   '@types/whatwg-mimetype@3.0.2': {}
 

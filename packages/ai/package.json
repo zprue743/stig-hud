@@ -11,7 +11,9 @@
     "test": "vitest run"
   },
   "devDependencies": {
-    "@types/node": "^22.0.0"
+    "@types/node": "^22.0.0",
+    "@types/picomatch": "^4.0.3",
+    "@types/tar-stream": "^3.1.5"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "4.0.128",
@@ -19,6 +21,8 @@
     "@ai-sdk/openai": "4.0.144",
     "@ai-sdk/openai-compatible": "3.0.112",
     "ai": "7.1.20",
+    "picomatch": "^4.0.7",
+    "tar-stream": "^3.3.0",
     "zod": "^4.6.7"
   }
 }

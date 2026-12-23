@@ -2,6 +2,7 @@ import { eq } from 'drizzle-orm'
 import { ChecklistFormatError, can, type Access, type Action } from '@astra/core'
 import { createError, defineEventHandler, getMethod, getRequestHeader, type EventHandlerRequest, type H3Event } from 'h3'
 import { ZodError } from 'zod'
+import { CodeHostError } from '../codehost/types'
 import { getDb, type Db } from '../db/client'
 import { repositories } from '../db/schema'
 import { loadAuth, UnauthorizedError, type Auth, type SessionUser } from './auth'
@@ -37,6 +38,7 @@ export function toHttpError(e: unknown): unknown {
   if (e instanceof NotFoundError) return createError({ statusCode: 404, statusMessage: e.message })
   if (e instanceof ConflictError) return createError({ statusCode: 409, statusMessage: e.message, data: e.data })
   if (e instanceof DecisionInvalidError) return createError({ statusCode: 422, statusMessage: e.message, data: { errors: e.errors } })
+  if (e instanceof CodeHostError) return createError({ statusCode: e.code === 'rate_limited' ? 429 : e.code === 'unreachable' ? 502 : 422, statusMessage: e.message })
   if (e instanceof ModelUnavailableError) return createError({ statusCode: 409, statusMessage: e.message })
   if (e instanceof ProviderRuleError || e instanceof RoleNotConfiguredError) return createError({ statusCode: 422, statusMessage: e.message })
   if (e instanceof ProviderConfigError) return createError({ statusCode: 400, statusMessage: e.message })

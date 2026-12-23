@@ -1,0 +1,223 @@
+<script setup lang="ts">
+useHead({ title: 'Code hosts' })
+const api = useApi()
+const route = useRoute()
+
+interface Capabilities { version?: string | null; read?: boolean; write?: boolean; webhooks?: boolean; missing?: string[] }
+interface Host {
+  id: string; kind: string; name: string; baseUrl: string; authKind: string; hasCredentials: boolean
+  tokenExpiresAt: string | null; expiresSoon: boolean; expired: boolean; webhookMode: string
+  capabilities: Capabilities; lastTestedAt: string | null; repositoryCount: number
+}
+interface Kind { kind: string; label: string; defaultUrl: string; selfHosted: string; tokenHelp: string; app: boolean }
+interface Remote { externalId: string; fullPath: string; defaultBranch: string; private: boolean; connected: boolean }
+
+const fetcher = useRequestFetch()
+const { data, refresh } = await useAsyncData('code-hosts', async () => {
+  const [h, teams] = await Promise.all([fetcher<{ hosts: Host[]; kinds: Kind[] }>('/api/admin/code-hosts'), fetcher<{ id: string; name: string; archivedAt: string | null }[]>('/api/admin/teams')])
+  return { ...h, teams }
+})
+const hosts = computed(() => data.value?.hosts ?? [])
+const kinds = computed(() => data.value?.kinds ?? [])
+const kindOf = (k: string) => kinds.value.find((x) => x.kind === k)
+const teamOptions = computed(() => (data.value?.teams ?? []).filter((t) => !t.archivedAt).map((t) => ({ value: t.id, label: t.name })))
+
+const busy = ref('')
+const error = ref('')
+const note = ref(route.query.installed === '1' ? 'The GitHub App is installed and the connection was tested.' : route.query.installed === '0' ? 'The App was installed, but no connection here owns it. Add the connection again from this page.' : '')
+async function run(what: string, fn: () => Promise<void>) {
+  busy.value = what
+  error.value = ''
+  note.value = ''
+  try {
+    await fn()
+  } catch (e) {
+    error.value = errorText(e)
+  } finally {
+    busy.value = ''
+    await refresh()
+  }
+}
+
+function stateOf(h: Host): { key: 'ok' | 'bad' | 'untested'; label: string } {
+  if (h.capabilities.read === true) return { key: 'ok', label: 'Reads code' }
+  if (h.capabilities.read === false) return { key: 'bad', label: 'Cannot read code' }
+  return { key: 'untested', label: h.authKind === 'app' ? 'Not installed yet' : 'Not tested' }
+}
+// The server does not know the reader's time zone, so dates are shown in UTC until the page is mounted.
+const mounted = ref(false)
+onMounted(() => { mounted.value = true })
+const day = (d: string | null) => (!d ? '' : mounted.value ? new Date(d).toLocaleDateString(undefined, { dateStyle: 'medium' }) : d.slice(0, 10))
+const updates = (h: Host) => (h.capabilities.webhooks ? 'New commits arrive by webhook.' : 'New commits are found by a check every 15 minutes.')
+
+// Adding a connection.
+const form = reactive({ kind: 'github', name: '', baseUrl: '', token: '', method: 'app' })
+const formKind = computed(() => kindOf(form.kind))
+watch(() => form.kind, () => { form.method = formKind.value?.app ? 'app' : 'token' })
+const address = computed(() => form.baseUrl.trim() || formKind.value?.defaultUrl || '')
+const usesApp = computed(() => !!formKind.value?.app && form.method === 'app')
+const setupLink = computed(() => `/api/admin/code-hosts/github-setup?baseUrl=${encodeURIComponent(address.value)}&name=${encodeURIComponent(form.name.trim() || 'ASTRA')}`)
+const add = () => run('add', async () => {
+  await api('/api/admin/code-hosts', { method: 'POST', body: { kind: form.kind, name: form.name.trim() || `${formKind.value?.label ?? 'Code host'}`, baseUrl: address.value, token: form.token } })
+  Object.assign(form, { name: '', baseUrl: '', token: '' })
+  note.value = 'The connection was tested and saved.'
+})
+
+const test = (h: Host) => run(`test:${h.id}`, async () => { await api(`/api/admin/code-hosts/${h.id}/test`, { method: 'POST', body: {} }) })
+const tokenFor = ref('')
+const tokenText = ref('')
+const replace = (h: Host) => run(`token:${h.id}`, async () => {
+  await api(`/api/admin/code-hosts/${h.id}`, { method: 'PUT', body: { token: tokenText.value } })
+  tokenFor.value = ''
+  tokenText.value = ''
+  note.value = `The token for ${h.name} was replaced. Connected repositories are unchanged.`
+})
+const removing = ref<Host | null>(null)
+const removeOpen = ref(false)
+const remove = () => run('remove', async () => {
+  if (removing.value) await api(`/api/admin/code-hosts/${removing.value.id}`, { method: 'DELETE' })
+  removeOpen.value = false
+})
+
+// Connecting a repository: one picker open at a time.
+const pickerFor = ref('')
+const search = ref('')
+const remotes = ref<Remote[]>([])
+const team = ref('')
+async function load(h: Host) {
+  await run(`list:${h.id}`, async () => {
+    remotes.value = (await api<{ repositories: Remote[] }>(`/api/admin/code-hosts/${h.id}/repositories`, { query: search.value.trim() ? { q: search.value.trim() } : {} })).repositories
+  })
+}
+async function openPicker(h: Host) {
+  pickerFor.value = pickerFor.value === h.id ? '' : h.id
+  search.value = ''
+  remotes.value = []
+  team.value ||= teamOptions.value[0]?.value ?? ''
+  if (pickerFor.value) await load(h)
+}
+const connect = (h: Host, r: Remote) => run(`connect:${r.externalId}`, async () => {
+  await api('/api/repositories', { method: 'POST', body: { teamId: team.value, fullPath: r.fullPath, codeHostId: h.id } })
+  r.connected = true
+  note.value = `${r.fullPath} is connected.`
+})
+</script>
+
+<template>
+  <div>
+    <p class="lede muted">Where ASTRA reads code from. Credentials are encrypted on the server and never shown again. Self-hosted servers work the same way as the hosted ones: give the address people open in a browser.</p>
+    <p v-if="error" class="notice error-text" role="alert">{{ error }}</p>
+    <p v-if="note" class="notice" role="status">{{ note }}</p>
+
+    <p v-if="hosts.length === 0" class="muted">No code host is connected yet. Repositories can still be tracked by hand; scanning needs a connection.</p>
+    <section v-for="h in hosts" :key="h.id" class="panel stack" :aria-label="h.name">
+      <div class="head">
+        <div>
+          <h2>{{ h.name }}</h2>
+          <p class="muted">{{ kindOf(h.kind)?.label ?? h.kind }} at <span class="mono">{{ h.baseUrl }}</span><template v-if="h.capabilities.version">, version {{ h.capabilities.version }}</template>. {{ h.authKind === 'app' ? 'GitHub App.' : 'Access token.' }} {{ h.repositoryCount }} {{ h.repositoryCount === 1 ? 'repository' : 'repositories' }} connected.</p>
+        </div>
+        <span class="state" :data-state="stateOf(h).key">{{ stateOf(h).label }}</span>
+      </div>
+      <p v-if="h.expired" class="notice error-text">The token expired on {{ day(h.tokenExpiresAt) }}. Replace it to keep scanning.</p>
+      <p v-else-if="h.expiresSoon" class="notice">The token expires on {{ day(h.tokenExpiresAt) }}. Replace it before then; connected repositories are kept.</p>
+      <p v-else-if="h.tokenExpiresAt" class="muted">Token expires on {{ day(h.tokenExpiresAt) }}.</p>
+      <p v-if="h.capabilities.read" class="muted">{{ updates(h) }}</p>
+      <ul v-if="h.capabilities.missing?.length" class="missing">
+        <li v-for="m in h.capabilities.missing" :key="m">{{ m }}</li>
+      </ul>
+
+      <form v-if="tokenFor === h.id" class="row" @submit.prevent="replace(h)">
+        <GhostField class="field grow">
+          <GhostFieldLabel>New access token</GhostFieldLabel>
+          <GhostFieldControl v-slot="f"><GhostInput v-bind="f" v-model="tokenText" class="input wide" type="password" autocomplete="off" required /></GhostFieldControl>
+        </GhostField>
+        <GhostButton type="submit" class="btn" data-variant="primary" :loading="busy === `token:${h.id}`">Test and save token</GhostButton>
+        <GhostButton type="button" class="btn" @click="tokenFor = ''">Cancel</GhostButton>
+      </form>
+      <div v-else class="actions">
+        <GhostButton class="btn" data-variant="primary" :disabled="!h.capabilities.read" :aria-pressed="pickerFor === h.id" @click="openPicker(h)">Connect a repository</GhostButton>
+        <GhostButton class="btn" :loading="busy === `test:${h.id}`" @click="test(h)">Test connection</GhostButton>
+        <GhostButton v-if="h.authKind === 'token'" class="btn" @click="tokenFor = h.id; tokenText = ''">Replace token</GhostButton>
+        <GhostButton class="btn" @click="removing = h; removeOpen = true">Remove</GhostButton>
+      </div>
+
+      <div v-if="pickerFor === h.id" class="picker stack">
+        <form class="row" @submit.prevent="load(h)">
+          <input v-model="search" class="input grow" type="search" placeholder="Search repositories this connection can reach" aria-label="Search repositories">
+          <AppSelect v-model="team" :options="teamOptions" label="Team that will own the repository" placeholder="Choose a team" />
+          <GhostButton type="submit" class="btn" :loading="busy === `list:${h.id}`">Search</GhostButton>
+        </form>
+        <p v-if="teamOptions.length === 0" class="notice">Create a team first; a repository belongs to one team.</p>
+        <ul class="remotes">
+          <li v-for="r in remotes" :key="r.externalId">
+            <span><span class="mono">{{ r.fullPath }}</span> <span class="muted">{{ r.defaultBranch }}{{ r.private ? ', private' : '' }}</span></span>
+            <span v-if="r.connected" class="muted">Connected</span>
+            <GhostButton v-else class="btn" data-size="sm" :disabled="!team" :loading="busy === `connect:${r.externalId}`" @click="connect(h, r)">Connect</GhostButton>
+          </li>
+          <li v-if="remotes.length === 0 && busy !== `list:${h.id}`" class="muted">No repositories match.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="panel stack" aria-labelledby="add-h">
+      <h2 id="add-h">Add a connection</h2>
+      <form class="stack" @submit.prevent="add">
+        <div class="row top">
+          <div class="field"><span class="label">Kind</span><AppSelect v-model="form.kind" :options="kinds.map((k) => ({ value: k.kind, label: k.label }))" label="Kind of code host" /></div>
+          <GhostField class="field">
+            <GhostFieldLabel>Name</GhostFieldLabel>
+            <GhostFieldControl v-slot="f"><GhostInput v-bind="f" v-model="form.name" class="input" maxlength="34" :placeholder="formKind?.label" /></GhostFieldControl>
+          </GhostField>
+          <GhostField class="field grow">
+            <GhostFieldLabel>Address</GhostFieldLabel>
+            <GhostFieldControl v-slot="f"><GhostInput v-bind="f" v-model="form.baseUrl" class="input wide" type="url" :placeholder="formKind?.defaultUrl" /></GhostFieldControl>
+            <span class="hint">Leave empty for {{ formKind?.defaultUrl }}. For {{ formKind?.selfHosted }}, give its own address.</span>
+          </GhostField>
+        </div>
+        <GhostSegmentedControl v-if="formKind?.app" v-model="form.method" class="methods" aria-label="How ASTRA signs in to the host">
+          <GhostSegmentedControlItem value="app" class="btn">Create a GitHub App</GhostSegmentedControlItem>
+          <GhostSegmentedControlItem value="token" class="btn">Use an access token</GhostSegmentedControlItem>
+        </GhostSegmentedControl>
+        <template v-if="usesApp">
+          <p class="muted">ASTRA sends you to {{ address }} to create an App with the permissions it needs (contents, pull requests and metadata) and then to install it on the account or organization that owns the repositories. This is the way to get webhooks and fix pull requests.</p>
+          <div class="actions"><a class="btn" data-variant="primary" :href="setupLink">Continue to create the App</a></div>
+        </template>
+        <template v-else>
+          <GhostField class="field">
+            <GhostFieldLabel>Access token</GhostFieldLabel>
+            <GhostFieldControl v-slot="f"><GhostInput v-bind="f" v-model="form.token" class="input wide" type="password" autocomplete="off" required /></GhostFieldControl>
+            <span class="hint">{{ formKind?.tokenHelp }}</span>
+          </GhostField>
+          <div class="actions"><GhostButton type="submit" class="btn" data-variant="primary" :loading="busy === 'add'">Test and save connection</GhostButton></div>
+          <p class="muted small">The test lists repositories, reads one commit and asks for one archive. A connection that cannot read code is not saved.</p>
+        </template>
+      </form>
+    </section>
+
+    <ConfirmDialog v-model:open="removeOpen" :title="`Remove ${removing?.name ?? 'connection'}`" confirm-label="Remove connection" danger :busy="busy === 'remove'" @confirm="remove">
+      <p>Its credentials are deleted. A connection that still has repositories cannot be removed.</p>
+    </ConfirmDialog>
+  </div>
+</template>
+
+<style scoped>
+.lede { margin: 0 0 16px; max-width: 80ch; }
+.head { display: flex; flex-wrap: wrap; gap: 8px 16px; justify-content: space-between; align-items: flex-start; }
+.head h2 { margin: 0 0 4px; }
+.head p, .panel p { margin: 0; overflow-wrap: anywhere; }
+.state { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; white-space: nowrap; }
+.state::before { content: ''; width: 9px; height: 9px; box-sizing: border-box; border: 1.5px solid var(--astra-nr); border-radius: 2px; }
+.state[data-state='ok'] { color: var(--astra-naf-text); }
+.state[data-state='ok']::before { background: var(--astra-naf); border-color: var(--astra-naf); border-radius: 50%; }
+.state[data-state='bad'] { color: var(--astra-open-text); }
+.state[data-state='bad']::before { background: var(--astra-open); border-color: var(--astra-open); }
+.missing { margin: 0; padding-left: 18px; color: var(--astra-muted); font-size: 14px; display: grid; gap: 4px; }
+.picker { border-top: 1px solid var(--astra-line); padding-top: 12px; }
+.remotes { list-style: none; margin: 0; padding: 0; max-height: 320px; overflow: auto; }
+.remotes li { display: flex; flex-wrap: wrap; gap: 6px 12px; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--astra-line); overflow-wrap: anywhere; }
+.grow { flex: 1 1 260px; min-width: 0; }
+.grow .input, .field .wide { width: 100%; box-sizing: border-box; }
+.methods { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.top { align-items: flex-start; }
+.small { font-size: 13px; }
+</style>

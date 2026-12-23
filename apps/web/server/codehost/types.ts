@@ -1,0 +1,61 @@
+/**
+ * The one interface the rest of ASTRA uses to reach a code host (spec 11A.2).
+ * Nothing outside this directory names a vendor or one of its API paths.
+ */
+export type CodeHostKind = 'github' | 'gitlab'
+export interface RepoRef { codeHostId: string; externalId: string; fullPath: string; installationId?: number }
+export interface RemoteRepository { externalId: string; fullPath: string; defaultBranch: string; private: boolean }
+export interface Comparison {
+  files: { path: string; status: 'added' | 'modified' | 'removed' | 'renamed' }[]
+  commits: { sha: string; author: string; date: string; message: string; paths: string[] }[]
+}
+export interface HostCapabilities { version: string | null; read: boolean; write: boolean; webhooks: boolean; missing: string[]; /** When the credential stops working, where the host says. */ tokenExpiresAt?: string | null }
+export interface ChangeRequestInput { branch: string; base: string; title: string; body: string; draft: boolean; labels: string[]; files: { path: string; content: string | null }[] }
+export interface ChangeRequest { number: number; url: string; state: 'open' | 'merged' | 'closed'; draft: boolean }
+export type HostEvent =
+  | { type: 'push'; externalId: string; ref: string; sha: string }
+  | { type: 'change_request'; externalId: string; number: number; action: 'opened' | 'updated' | 'merged' | 'closed'; sha: string }
+export interface LinkedIdentity { externalLogin: string; token: string }
+
+export type CodeHostErrorCode = 'unauthorized' | 'forbidden' | 'not_found' | 'rate_limited' | 'unreachable' | 'unsupported'
+export class CodeHostError extends Error {
+  /** Set on `rate_limited` when the host said how long to wait. */
+  retryAfterSeconds?: number
+  constructor(public code: CodeHostErrorCode, message: string) {
+    super(message)
+    this.name = 'CodeHostError'
+  }
+}
+
+export interface CodeHost {
+  kind: CodeHostKind
+  listRepositories(query?: string): Promise<RemoteRepository[]>
+  /** A branch, tag or SHA to a commit SHA. */
+  resolveRef(repo: RepoRef, ref: string): Promise<string>
+  /** A tar.gz of that commit. */
+  fetchArchive(repo: RepoRef, sha: string): Promise<Uint8Array>
+  compare(repo: RepoRef, from: string, to: string): Promise<Comparison>
+  openChangeRequest(repo: RepoRef, input: ChangeRequestInput): Promise<ChangeRequest>
+  getChangeRequest(repo: RepoRef, number: number): Promise<ChangeRequest>
+  ensureWebhook(repo: RepoRef, url: string): Promise<'created' | 'exists' | 'manual'>
+  /** Null when verification fails. */
+  parseWebhook(headers: Headers, body: Uint8Array): HostEvent | null
+  userCanRead(identity: LinkedIdentity, repo: RepoRef): Promise<boolean>
+  links(repo: RepoRef): { file(path: string, sha: string, line?: number): string; commit(sha: string): string }
+  probe(): Promise<HostCapabilities>
+}
+
+/** What a person calls a change request on this kind of host. */
+export const CHANGE_REQUEST_NAME: Record<CodeHostKind, string> = { github: 'pull request', gitlab: 'merge request' }
+
+/** What the connection form shows for each kind of host. Kept here so no screen names a vendor's address. */
+export const HOST_KINDS: { kind: CodeHostKind; label: string; defaultUrl: string; selfHosted: string; tokenHelp: string; app: boolean }[] = [
+  {
+    kind: 'github', label: 'GitHub', defaultUrl: 'https://github.com', selfHosted: 'GitHub Enterprise Server', app: true,
+    tokenHelp: 'A fine-grained personal access token with "Contents: Read-only" and "Metadata: Read-only" on the repositories to review. A token connection reads code only.',
+  },
+  {
+    kind: 'gitlab', label: 'GitLab', defaultUrl: 'https://gitlab.com', selfHosted: 'GitLab Self-Managed or Dedicated', app: false,
+    tokenHelp: 'A group or project access token with the read_api and read_repository scopes and at least the Reporter role. A group token covers every project in the group.',
+  },
+]
