@@ -1,0 +1,60 @@
+{
+  "title": "app-server checklist",
+  "id": "0d4a1f0e-6a55-4c1c-9d0b-3f0f6f1f2a11",
+  "cklb_version": "1.0",
+  "active": false,
+  "mode": 1,
+  "has_path": true,
+  "target_data": {
+    "target_type": "Computing",
+    "host_name": "app-server",
+    "ip_address": "",
+    "mac_address": "",
+    "fqdn": "app-server.example.test",
+    "comments": "Production web tier",
+    "role": "Member Server",
+    "is_web_database": false,
+    "technology_area": "",
+    "web_db_site": "",
+    "web_db_instance": "",
+    "classification": null
+  },
+  "stigs": [
+    {
+      "stig_name": "Application Security and Development Security Technical Implementation Guide",
+      "display_name": "Application Security and Development",
+      "stig_id": "Application_Security_Development_STIG",
+      "release_info": "Release: 5 Benchmark Date: 30 Sep 2026",
+      "version": "6",
+      "uuid": "7e1c0c5e-2b1d-4a55-8a9e-1f4c2f6f9b21",
+      "reference_identifier": "4086",
+      "size": 12,
+      "rules": [
+        {
+          "group_id_src": "V-222400", "group_id": "V-222400", "severity": "high", "group_title": "SRG-APP-000001",
+          "rule_id_src": "SV-222400r960759_rule", "rule_id": "SV-222400r960759", "rule_version": "APSC-DV-000200",
+          "rule_title": "Placeholder title about message validity periods.", "weight": "10.0",
+          "ccis": ["CCI-001941"], "legacy_ids": ["V-69245"],
+          "status": "open", "overrides": {},
+          "finding_details": "Assertions have no NotOnOrAfter.\nSeen in saml.ts.", "comments": "Ticket APP-12."
+        },
+        {
+          "group_id_src": "V-222576", "group_id": "V-222576", "severity": "medium", "group_title": "SRG-APP-000001",
+          "rule_id_src": "SV-222576r961068_rule", "rule_id": "SV-222576r961068", "rule_version": "APSC-DV-002220",
+          "rule_title": "Placeholder title about the secure cookie flag.", "weight": "10.0",
+          "ccis": ["CCI-002418"], "legacy_ids": ["V-70201"],
+          "status": "not_a_finding", "overrides": { "severity": { "severity": "low", "reason": "Internal network only." } },
+          "finding_details": "Secure flag is set in session.ts.", "comments": "Verified by the team."
+        },
+        {
+          "group_id_src": "V-222653", "group_id": "V-222653", "severity": "medium", "group_title": "SRG-APP-000001",
+          "rule_id_src": "SV-222653r961863_rule", "rule_id": "SV-222653r961863", "rule_version": "APSC-DV-003215",
+          "rule_title": "Placeholder title about coding standards.", "weight": "10.0",
+          "ccis": ["CCI-003233"], "legacy_ids": ["V-70355"],
+          "status": "not_applicable", "overrides": {},
+          "finding_details": "No in-house code in this component.", "comments": "Vendor product."
+        }
+      ]
+    }
+  ]
+}
