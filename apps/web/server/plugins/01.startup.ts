@@ -9,6 +9,7 @@ import { readPackMeta } from '../utils/pack'
 import { enabledSources } from '../utils/stig-sources'
 import { flagDueReviews } from '../repos/checklists'
 import { applyAccessFile } from '../utils/access-file'
+import { refreshAllProviders } from '../repos/providers'
 import { startBus, stopBus } from '../utils/bus'
 import { configProblems } from '../utils/config'
 
@@ -46,6 +47,10 @@ export default defineNitroPlugin(async (nitro) => {
   await scheduleJob(boss, 'review-due', '15 2 * * *', async () => {
     const n = await flagDueReviews(db, new Date())
     if (n) console.info(`[reviews] ${n} answer(s) are past their review date and were flagged`)
+  })
+  await scheduleJob(boss, 'provider-models', '30 2 * * *', async () => {
+    const r = await refreshAllProviders(db)
+    if (r.refreshed + r.failed) console.info(`[providers] model lists refreshed for ${r.refreshed} provider(s), ${r.failed} did not answer`)
   })
   nitro.hooks.hook('close', stopBoss)
 

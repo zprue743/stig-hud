@@ -126,6 +126,36 @@ export async function listModels(config: ProviderConfig, fetchImpl: typeof fetch
   return parsed.data.data.map((m) => m.id)
 }
 
+// Models a provider lists that cannot review code: embeddings, speech, images, video, moderation and the old completion-only models.
+const NOT_TEXT = /embed|rerank|whisper|transcri|tts|audio|realtime|speech|dall-e|image|imagen|sora|veo|video|moderation|^(babbage|davinci|ada|curie)\b/i
+export function isTextModel(modelId: string): boolean {
+  return !NOT_TEXT.test(modelId)
+}
+
+/**
+ * The models to offer for this key: the provider's own list, minus models that are not text models.
+ *
+ * OpenAI's reference says only that GET /models "lists the currently available models"; it does not
+ * promise that a project key restricted to some models gets a list restricted the same way. So the
+ * list is treated as an upper bound: a model that the provider later refuses for this key is recorded
+ * as refused by the caller (see `isModelRefusal`) and is not offered again.
+ */
+export async function usableModels(config: ProviderConfig, fetchImpl: typeof fetch = fetch): Promise<string[]> {
+  return [...new Set(await listModels(config, fetchImpl))].filter(isTextModel)
+}
+
+/** True when a failed call means "this key may not use this model", as opposed to a rate limit, a bad key or an outage. */
+export function isModelRefusal(e: unknown): boolean {
+  if (!(e instanceof Error)) return false
+  const x = e as Error & { statusCode?: number; data?: unknown }
+  const data = JSON.stringify(x.data ?? '')
+  if (/model_not_found|not_found_error/.test(data) && (x.statusCode === 404 || x.statusCode === undefined)) return true
+  const text = x.message
+  const aboutModel = /model/i.test(text)
+  if (/not permitted for this project|does not have access to model|do not have access to (it|the model)/i.test(text)) return true
+  return aboutModel && (x.statusCode === 404 || x.statusCode === 403) && /does not exist|not found|access/i.test(text)
+}
+
 /**
  * Checks that the provider answers, which models the key has, and whether the chosen model
  * can call tools and return structured output. Two very small model calls; a model the key
@@ -134,7 +164,7 @@ export async function listModels(config: ProviderConfig, fetchImpl: typeof fetch
 export async function probeProvider(config: ProviderConfig, modelId: string, deps: { fetchImpl?: typeof fetch; model?: Model } = {}): Promise<ProviderCapabilities> {
   let models: string[]
   try {
-    models = await listModels(config, deps.fetchImpl)
+    models = await usableModels(config, deps.fetchImpl)
   } catch (e) {
     return { reachable: false, models: [], toolCalling: false, structuredOutput: false, error: scrub(messageOf(e), config) }
   }

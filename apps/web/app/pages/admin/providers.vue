@@ -5,9 +5,9 @@ const api = useApi()
 type Kind = 'openai' | 'anthropic' | 'google' | 'openai_compatible'
 interface Provider {
   id: string; kind: Kind; name: string; baseUrl: string | null; hasKey: boolean; keyLast4: string | null
-  reachable: boolean | null; models: string[]; tested: Record<string, { toolCalling: boolean; structuredOutput: boolean }>; error: string | null; lastTestedAt: string | null
+  reachable: boolean | null; models: string[]; tested: Record<string, { toolCalling: boolean; structuredOutput: boolean }>; refused: Record<string, string>; error: string | null; lastTestedAt: string | null
 }
-interface Role { role: 'profile' | 'assess' | 'verify' | 'fix'; providerConfigId: string | null; modelId: string | null; label: string | null; structuredOutput: boolean | null }
+interface Role { role: 'profile' | 'assess' | 'verify' | 'fix'; providerConfigId: string | null; modelId: string | null; label: string | null; structuredOutput: boolean | null; available: boolean | null }
 
 const fetcher = useRequestFetch()
 const { data, refresh } = await useAsyncData('providers', async () => {
@@ -104,7 +104,7 @@ const modelOptions = computed(() => [
   { value: 'none', label: 'No model' },
   ...providers.value.flatMap((p) => p.models.map((m) => ({ value: `${p.id}${SEP}${m}`, label: m, group: p.name }))),
 ])
-const chosen = (r: Role) => (r.providerConfigId && r.modelId ? `${r.providerConfigId}${SEP}${r.modelId}` : 'none')
+const chosen = (r: Role) => (r.providerConfigId && r.modelId && r.available !== false ? `${r.providerConfigId}${SEP}${r.modelId}` : 'none')
 const setRole = (r: Role, value: string) => run(`role:${r.role}`, async () => {
   if (value === chosen(r)) return
   const [providerConfigId, modelId] = value === 'none' || !value ? [null, undefined] : value.split(SEP)
@@ -179,12 +179,13 @@ const saveLimits = () => run('limits', async () => {
               <td>
                 <AppSelect :model-value="chosen(r)" :options="modelOptions" :label="`Model for ${JOBS[r.role].label}`" placeholder="No model" :disabled="!anyModels || busy === `role:${r.role}`" @update:model-value="(v) => setRole(r, v)" />
                 <span v-if="busy === `role:${r.role}`" class="muted small" role="status">Testing the model…</span>
+                <span v-else-if="r.modelId && r.available === false" class="small error-text" role="status">Needs attention: the saved key can no longer use {{ r.modelId }}. Choose another model; scans cannot start until you do.</span>
                 <span v-else-if="r.modelId && r.structuredOutput === false" class="muted small">No structured output: answers are parsed from text and retried when they do not parse.</span>
               </td>
             </tr>
           </tbody>
         </table>
-        <p class="muted small">Only models the saved keys can use are listed, read from each provider's own list. Choosing a model tests it with two very small calls; a model that cannot call tools is refused.</p>
+        <p class="muted small">Only models the saved keys can use are listed, read from each provider's own list. Choosing a model tests it with two very small calls; a model that cannot call tools is refused. If a provider lists a model but later refuses it for this key, the model is removed from the list.</p>
       </section>
 
       <section class="panel stack" aria-labelledby="endpoint-h">

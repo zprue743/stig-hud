@@ -27,3 +27,11 @@ export class ProviderRuleError extends Error {
     this.name = 'ProviderRuleError'
   }
 }
+
+/** The model chosen for a job can no longer be used with the saved key. */
+export class ModelUnavailableError extends Error {
+  constructor(public role: string, public modelId: string, reason?: string) {
+    super(`The ${role} job uses ${modelId}, which the saved key can no longer use${reason ? ` (${reason})` : ''}. An admin can choose another model under AI providers.`)
+    this.name = 'ModelUnavailableError'
+  }
+}

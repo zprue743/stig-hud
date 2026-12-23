@@ -1,9 +1,9 @@
-import { createModel, listModels, open, probeProvider, ProviderConfigError, seal, type Model, type ProviderConfig, type ProviderKind } from '@astra/ai'
+import { createModel, isModelRefusal, open, probeProvider, usableModels, ProviderConfigError, seal, type Model, type ProviderConfig, type ProviderKind } from '@astra/ai'
 import { asc, eq } from 'drizzle-orm'
 import type { Db } from '../db/client'
 import { modelRoles, providerConfigs } from '../db/schema'
 import { appSecret } from '../utils/config'
-import { ConflictError, NotFoundError, ProviderRuleError, RoleNotConfiguredError } from '../utils/errors'
+import { ConflictError, ModelUnavailableError, NotFoundError, ProviderRuleError, RoleNotConfiguredError } from '../utils/errors'
 
 export const ROLES = ['profile', 'assess', 'verify', 'fix'] as const
 export type ModelRole = (typeof ROLES)[number]
@@ -16,21 +16,24 @@ export function setProviderDeps(next: ProviderDeps): void { deps = next }
 
 interface Tested { toolCalling: boolean; structuredOutput: boolean }
 /** What the last tests learned. `models` is the provider's own list for the saved key. */
-interface Stored { reachable?: boolean; models?: string[]; tested?: Record<string, Tested>; error?: string }
+/** `refused` holds models the provider turned down for this key, with its reason; they are not offered. */
+interface Stored { reachable?: boolean; models?: string[]; tested?: Record<string, Tested>; refused?: Record<string, string>; error?: string }
 type Row = typeof providerConfigs.$inferSelect
 
 export interface ProviderView {
   id: string; kind: ProviderKind; name: string; baseUrl: string | null; hasKey: boolean; keyLast4: string | null
-  reachable: boolean | null; models: string[]; tested: Record<string, Tested>; error: string | null; lastTestedAt: Date | null
+  reachable: boolean | null; models: string[]; tested: Record<string, Tested>; refused: Record<string, string>; error: string | null; lastTestedAt: Date | null
 }
 /** The only shape of a provider that leaves the server: no key and no ciphertext. */
 export function view(row: Row): ProviderView {
   const c = row.capabilities as Stored
   return {
     id: row.id, kind: row.kind as ProviderKind, name: row.name, baseUrl: row.baseUrl, hasKey: !!row.keyCiphertext, keyLast4: row.keyLast4,
-    reachable: c.reachable ?? null, models: c.models ?? [], tested: c.tested ?? {}, error: c.error ?? null, lastTestedAt: row.lastTestedAt,
+    reachable: c.reachable ?? null, models: offered(c), tested: c.tested ?? {}, refused: c.refused ?? {}, error: c.error ?? null, lastTestedAt: row.lastTestedAt,
   }
 }
+
+const offered = (c: Stored): string[] => (c.models ?? []).filter((m) => !c.refused?.[m])
 
 function configOf(row: Row): ProviderConfig {
   return {
@@ -100,15 +103,40 @@ export async function removeProvider(db: Db, id: string): Promise<ProviderView> 
 
 async function remember(db: Db, row: Row, patch: Stored): Promise<void> {
   const before = row.capabilities as Stored
-  await db.update(providerConfigs).set({ capabilities: { ...before, ...patch, tested: { ...before.tested, ...patch.tested } }, lastTestedAt: new Date() }).where(eq(providerConfigs.id, row.id))
+  await db.update(providerConfigs).set({ capabilities: { ...before, ...patch, tested: { ...before.tested, ...patch.tested }, refused: patch.refused ?? before.refused ?? {} }, lastTestedAt: new Date() }).where(eq(providerConfigs.id, row.id))
 }
 
 /** Asks the provider which models the saved key can use, and stores the answer. */
 export async function refreshModels(db: Db, id: string): Promise<string[]> {
   const row = await rowOf(db, id)
-  const models = await listModels(configOf(row), deps.fetchImpl)
+  const models = await usableModels(configOf(row), deps.fetchImpl)
   await remember(db, row, { reachable: true, models, error: undefined })
-  return models
+  return offered({ ...(row.capabilities as Stored), models })
+}
+
+/** The daily refresh of every provider's model list. A provider that does not answer is marked unreachable. */
+export async function refreshAllProviders(db: Db): Promise<{ refreshed: number; failed: number }> {
+  let refreshed = 0
+  let failed = 0
+  for (const row of await db.select().from(providerConfigs)) {
+    const r = await testProvider(db, row.id)
+    if (r.reachable) refreshed++
+    else failed++
+  }
+  return { refreshed, failed }
+}
+
+/**
+ * Called when a model call fails. If the provider said the key may not use the model, the model is
+ * recorded as refused so it is no longer offered or used, and true is returned.
+ */
+export async function reportModelFailure(db: Db, providerConfigId: string, modelId: string, error: unknown): Promise<boolean> {
+  if (!isModelRefusal(error)) return false
+  const row = await rowOf(db, providerConfigId)
+  const before = row.capabilities as Stored
+  const reason = (error as Error).message.replace(/\s+/g, ' ').slice(0, 200)
+  await db.update(providerConfigs).set({ capabilities: { ...before, refused: { ...before.refused, [modelId]: reason } } }).where(eq(providerConfigs.id, row.id))
+  return true
 }
 
 export interface TestResult { reachable: boolean; models: string[]; toolCalling?: boolean; structuredOutput?: boolean; error?: string }
@@ -121,9 +149,9 @@ export async function testProvider(db: Db, id: string, modelId?: string): Promis
   const config = configOf(row)
   if (!modelId) {
     try {
-      const models = await listModels(config, deps.fetchImpl)
+      const models = await usableModels(config, deps.fetchImpl)
       await remember(db, row, { reachable: true, models, error: undefined })
-      return { reachable: true, models }
+      return { reachable: true, models: offered({ ...(row.capabilities as Stored), models }) }
     } catch (e) {
       const error = (e as Error).message
       await remember(db, row, { reachable: false, error })
@@ -132,7 +160,10 @@ export async function testProvider(db: Db, id: string, modelId?: string): Promis
   }
   const result = await probeProvider(config, modelId, { fetchImpl: deps.fetchImpl, model: modelFor(config, modelId) })
   const listed = result.models.includes(modelId)
+  const before = row.capabilities as Stored
+  const worked = listed && (result.toolCalling || result.structuredOutput)
   await remember(db, row, {
+    ...(worked && before.refused?.[modelId] ? { refused: Object.fromEntries(Object.entries(before.refused).filter(([m]) => m !== modelId)) } : {}),
     reachable: result.reachable, error: result.error,
     ...(result.reachable ? { models: result.models } : {}),
     ...(listed ? { tested: { [modelId]: { toolCalling: result.toolCalling, structuredOutput: result.structuredOutput } } } : {}),
@@ -140,14 +171,15 @@ export async function testProvider(db: Db, id: string, modelId?: string): Promis
   return result
 }
 
-export interface RoleView { role: ModelRole; providerConfigId: string | null; modelId: string | null; label: string | null; structuredOutput: boolean | null }
+export interface RoleView { role: ModelRole; providerConfigId: string | null; modelId: string | null; label: string | null; structuredOutput: boolean | null; available: boolean | null }
 export async function listRoles(db: Db): Promise<RoleView[]> {
   const rows = await db.select({ role: modelRoles.role, providerConfigId: modelRoles.providerConfigId, modelId: modelRoles.modelId, name: providerConfigs.name, capabilities: providerConfigs.capabilities })
     .from(modelRoles).innerJoin(providerConfigs, eq(providerConfigs.id, modelRoles.providerConfigId))
   return ROLES.map((role) => {
     const r = rows.find((x) => x.role === role)
-    if (!r) return { role, providerConfigId: null, modelId: null, label: null, structuredOutput: null }
-    return { role, providerConfigId: r.providerConfigId, modelId: r.modelId, label: `${r.name}, ${r.modelId}`, structuredOutput: (r.capabilities as Stored).tested?.[r.modelId]?.structuredOutput ?? null }
+    if (!r) return { role, providerConfigId: null, modelId: null, label: null, structuredOutput: null, available: null }
+    const c = r.capabilities as Stored
+    return { role, providerConfigId: r.providerConfigId, modelId: r.modelId, label: `${r.name}, ${r.modelId}`, structuredOutput: c.tested?.[r.modelId]?.structuredOutput ?? null, available: offered(c).includes(r.modelId) }
   })
 }
 
@@ -169,7 +201,7 @@ export async function setRole(db: Db, role: ModelRole, providerConfigId: string 
     row = await rowOf(db, providerConfigId)
   }
   const stored = row.capabilities as Stored
-  if (!stored.models?.includes(modelId)) throw new ProviderRuleError(`The saved key cannot use ${modelId}.`)
+  if (!offered(stored).includes(modelId)) throw new ProviderRuleError(`The saved key cannot use ${modelId}${stored.refused?.[modelId] ? `: ${stored.refused[modelId]}` : '.'}`)
   if (!stored.tested?.[modelId]?.toolCalling) throw new ProviderRuleError(`${modelId} did not call a tool when tested. Scans need tool calling, so it cannot be given a job.`)
   await db.insert(modelRoles).values({ role, providerConfigId, modelId })
     .onConflictDoUpdate({ target: modelRoles.role, set: { providerConfigId, modelId } })
@@ -180,6 +212,8 @@ export async function resolveRole(db: Db, role: ModelRole): Promise<{ model: Mod
   const [r] = await db.select().from(modelRoles).where(eq(modelRoles.role, role))
   if (!r) throw new RoleNotConfiguredError(role)
   const row = await rowOf(db, r.providerConfigId)
+  const stored = row.capabilities as Stored
+  if (!offered(stored).includes(r.modelId)) throw new ModelUnavailableError(role, r.modelId, stored.refused?.[r.modelId])
   return {
     model: modelFor(configOf(row), r.modelId),
     label: `${row.name}, ${r.modelId}`,
@@ -188,4 +222,4 @@ export async function resolveRole(db: Db, role: ModelRole): Promise<{ model: Mod
   }
 }
 
-export { ProviderConfigError, ProviderRuleError, RoleNotConfiguredError }
+export { ModelUnavailableError, ProviderConfigError, ProviderRuleError, RoleNotConfiguredError }

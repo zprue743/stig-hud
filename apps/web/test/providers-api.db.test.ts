@@ -2,7 +2,7 @@ import { MockLanguageModelV4 } from 'ai/test'
 import { eq } from 'drizzle-orm'
 import { afterEach, expect, test } from 'vitest'
 import { auditLog, modelRoles, providerConfigs } from '../server/db/schema'
-import { resolveRole, RoleNotConfiguredError, setProviderDeps } from '../server/repos/providers'
+import { ModelUnavailableError, refreshAllProviders, reportModelFailure, resolveRole, RoleNotConfiguredError, setProviderDeps } from '../server/repos/providers'
 import { signInAs } from './helpers/app'
 import { useTestDb } from './helpers/db'
 import { seedTeam } from './helpers/seed'
@@ -157,4 +157,52 @@ test('limits are part of the installation settings', async () => {
   expect((await admin.get('/api/settings')).body).toMatchObject({ defaultTokenBudget: 500_000, workerCount: 2, exclusionGlobs: ['.env*', '**/secrets/**'] })
   expect((await admin.send('PUT', '/api/settings', { workerCount: 0 })).status).toBe(400)
   expect((await admin.send('PUT', '/api/settings', { defaultTokenBudget: 10 })).status).toBe(400)
+})
+
+test('models that are not text models are left out of the list', async () => {
+  const admin = await signInAs(db(), { admin: true })
+  const id = await addOpenAi(admin)
+  fakeProvider(['gpt-6-luna', 'text-embedding-3-large', 'whisper-1'])
+  expect((await admin.get(`/api/providers/${id}/models`)).body).toEqual({ models: ['gpt-6-luna'] })
+  expect((await admin.send('PUT', '/api/model-roles', { role: 'assess', providerConfigId: id, modelId: 'whisper-1' })).status).toBe(422)
+})
+
+test('a model the provider refuses is dropped, and a job that used it needs attention', async () => {
+  const admin = await signInAs(db(), { admin: true })
+  const id = await addOpenAi(admin)
+  fakeProvider(['gpt-6-luna', 'gpt-6.2-sol'])
+  await admin.send('PUT', '/api/model-roles', { role: 'assess', providerConfigId: id, modelId: 'gpt-6.2-sol' })
+
+  const refusal = Object.assign(new Error('Project `proj_1` does not have access to model `gpt-6.2-sol`'), { statusCode: 403 })
+  expect(await reportModelFailure(db(), id, 'gpt-6.2-sol', refusal)).toBe(true)
+  expect(await reportModelFailure(db(), id, 'gpt-6-luna', Object.assign(new Error('Rate limit'), { statusCode: 429 }))).toBe(false)
+
+  const list = await admin.get('/api/providers')
+  expect(list.body.providers[0].models).toEqual(['gpt-6-luna'])
+  expect(list.body.providers[0].refused['gpt-6.2-sol']).toMatch(/does not have access/)
+  // Reading the provider's list again does not bring a refused model back.
+  expect((await admin.get(`/api/providers/${id}/models`)).body).toEqual({ models: ['gpt-6-luna'] })
+
+  const roles = await admin.get('/api/model-roles')
+  expect(roles.body.roles.find((r: { role: string }) => r.role === 'assess')).toMatchObject({ modelId: 'gpt-6.2-sol', available: false })
+  const error = await resolveRole(db(), 'assess').catch((e: Error) => e)
+  expect(error).toBeInstanceOf(ModelUnavailableError)
+  expect((error as Error).message).toContain('gpt-6.2-sol')
+
+  // A test that succeeds clears the refusal.
+  const again = await admin.send('POST', `/api/providers/${id}/test`, { modelId: 'gpt-6.2-sol' })
+  expect(again.body).toMatchObject({ toolCalling: true })
+  expect((await resolveRole(db(), 'assess')).modelId).toBe('gpt-6.2-sol')
+})
+
+test('a job whose model left the provider\'s list needs attention', async () => {
+  const admin = await signInAs(db(), { admin: true })
+  const id = await addOpenAi(admin)
+  fakeProvider(['gpt-6-luna', 'gpt-6.2-sol'])
+  await admin.send('PUT', '/api/model-roles', { role: 'verify', providerConfigId: id, modelId: 'gpt-6.2-sol' })
+  fakeProvider(['gpt-6-luna'])
+  expect(await refreshAllProviders(db())).toEqual({ refreshed: 1, failed: 0 })
+  await expect(resolveRole(db(), 'verify')).rejects.toBeInstanceOf(ModelUnavailableError)
+  const roles = await admin.get('/api/model-roles')
+  expect(roles.body.roles.find((r: { role: string }) => r.role === 'verify').available).toBe(false)
 })

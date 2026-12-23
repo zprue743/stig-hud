@@ -6,7 +6,7 @@ import { getDb, type Db } from '../db/client'
 import { repositories } from '../db/schema'
 import { loadAuth, UnauthorizedError, type Auth, type SessionUser } from './auth'
 import { ProviderConfigError } from '@astra/ai'
-import { ConflictError, DecisionInvalidError, ForbiddenError, NotFoundError, ProviderRuleError, RoleNotConfiguredError } from './errors'
+import { ConflictError, DecisionInvalidError, ForbiddenError, ModelUnavailableError, NotFoundError, ProviderRuleError, RoleNotConfiguredError } from './errors'
 
 /** `signed_in` is for routes any signed-in person may call, such as their own profile. */
 export type PolicyAction = Action | 'signed_in'
@@ -37,6 +37,7 @@ export function toHttpError(e: unknown): unknown {
   if (e instanceof NotFoundError) return createError({ statusCode: 404, statusMessage: e.message })
   if (e instanceof ConflictError) return createError({ statusCode: 409, statusMessage: e.message, data: e.data })
   if (e instanceof DecisionInvalidError) return createError({ statusCode: 422, statusMessage: e.message, data: { errors: e.errors } })
+  if (e instanceof ModelUnavailableError) return createError({ statusCode: 409, statusMessage: e.message })
   if (e instanceof ProviderRuleError || e instanceof RoleNotConfiguredError) return createError({ statusCode: 422, statusMessage: e.message })
   if (e instanceof ProviderConfigError) return createError({ statusCode: 400, statusMessage: e.message })
   if (e instanceof ChecklistFormatError) return createError({ statusCode: 400, statusMessage: e.message })
