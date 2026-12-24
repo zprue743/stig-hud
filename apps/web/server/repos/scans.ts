@@ -3,9 +3,9 @@ import {
   type Model, type ModelRoleName, type Pack, type ScanEvent, type ScanInput, type ScanResult, type ScanScope, type Workspace,
 } from '@astra/ai'
 import { explainRegression, isCatI, MANUAL_REVIEW_TEXT, needsCloserLook, offerFor, type Assessment, type CommitInfo, type Fact, type FactValue, type Regression } from '@astra/core'
-import { and, asc, desc, eq, gt, inArray, isNotNull, ne, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, gt, gte, inArray, isNotNull, ne, sql } from 'drizzle-orm'
 import type { Db } from '../db/client'
-import { checklistItems, checklists, evidence, itemEvents, proposals, repositories, rules as rulesTable, scanEvents, scans, users } from '../db/schema'
+import { checklistItems, checklists, evidence, itemEvents, proposals, repositories, rules as rulesTable, scanEvents, scans, teams, users } from '../db/schema'
 import { codeHostFor } from '../codehost'
 import { compareCommits } from '../codehost/compare'
 import { fetchSnapshot } from '../codehost/snapshot'
@@ -122,6 +122,18 @@ export interface StartScanRequest {
  * Queues a scan. Refuses up front what would otherwise fail later: no checklist, a selected rule
  * a scan cannot assess, or no usable model chosen for scanning.
  */
+/** Refuses a new scan once the team's scans this calendar month (UTC) have used its token limit. No limit set means no ceiling. */
+async function assertWithinMonthlyLimit(db: Db, repositoryId: string, now: Date = new Date()): Promise<void> {
+  const [team] = await db.select({ id: teams.id, limit: teams.monthlyTokenLimit }).from(repositories).innerJoin(teams, eq(teams.id, repositories.teamId)).where(eq(repositories.id, repositoryId))
+  if (!team?.limit) return
+  const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1))
+  const [used] = await db.select({ tokens: sql<number>`coalesce(sum(${scans.tokensUsed}), 0)::bigint` }).from(scans).innerJoin(repositories, eq(repositories.id, scans.repositoryId))
+    .where(and(eq(repositories.teamId, team.id), gte(scans.createdAt, monthStart)))
+  if (Number(used?.tokens ?? 0) >= team.limit) {
+    throw new ConflictError(`This team has used its monthly token limit of ${team.limit.toLocaleString('en-US')} tokens. An admin can raise the limit, or scanning resumes next month.`)
+  }
+}
+
 export async function startScan(db: Db, req: StartScanRequest, actorId: string | null): Promise<string> {
   const checklist = await activeChecklist(db, req.repositoryId)
   if (!checklist) throw new NotFoundError('This repository has no checklist yet. Create one before scanning.')
@@ -135,6 +147,7 @@ export async function startScan(db: Db, req: StartScanRequest, actorId: string |
       planRules(await getRules(db, version.id), await d.pack(version.slug), scope) // throws NotScannableError
     }
   }
+  await assertWithinMonthlyLimit(db, req.repositoryId)
   const models = await d.models(db, req.depth)
   const settings = await getSettings(db)
   const labels: Record<string, string> = { profile: models.profile.label, assess: models.assess.label, verify: models.verify.label }
@@ -322,8 +335,13 @@ export async function resumeInterruptedScans(db: Db): Promise<number> {
   const cut = await db.select().from(scans).where(eq(scans.state, 'running'))
   for (const scan of cut) {
     if (running.has(scan.id)) continue
+    // Cut off once is bad luck. Twice suggests the scan itself brings the process down, so it is not tried a third time.
+    if (scan.interruptions >= 1) {
+      await db.update(scans).set({ state: 'failed', error: 'The scan stopped unexpectedly twice and was not started again. The repository may be too large for this installation; try a scan of selected rules, or exclude large directories.', finishedAt: new Date(), updatedAt: new Date() }).where(eq(scans.id, scan.id))
+      continue
+    }
     await db.delete(scanEvents).where(eq(scanEvents.scanId, scan.id))
-    await db.update(scans).set({ state: 'queued', phase: null, counters: {}, tokensUsed: 0, error: null, updatedAt: new Date() }).where(eq(scans.id, scan.id))
+    await db.update(scans).set({ state: 'queued', phase: null, counters: {}, tokensUsed: 0, error: null, interruptions: scan.interruptions + 1, updatedAt: new Date() }).where(eq(scans.id, scan.id))
     await scanDeps().enqueue(scan.id)
   }
   return cut.length

@@ -257,6 +257,8 @@ export const scans = pgTable('scans', {
   counters: jsonb('counters').notNull().default({}),
   tokensUsed: integer('tokens_used').notNull().default(0),
   tokenBudget: integer('token_budget').notNull(),
+  /** How many times a restart has cut this scan off. A second time fails it rather than running it again. */
+  interruptions: integer('interruptions').notNull().default(0),
   models: jsonb('models').notNull().default({}),
   packHash: text('pack_hash'),
   profileSnapshot: jsonb('profile_snapshot'),

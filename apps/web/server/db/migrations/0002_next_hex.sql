@@ -1,0 +1,1 @@
+ALTER TABLE "scans" ADD COLUMN "interruptions" integer DEFAULT 0 NOT NULL;

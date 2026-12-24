@@ -142,10 +142,11 @@ test('the list says when a token is about to expire', async () => {
 
 test('the GitHub App manifest asks for the permissions and events ASTRA uses', () => {
   const m = githubManifest({ name: 'ASTRA', appUrl: 'https://astra.example', state: 's' })
-  expect(m.default_permissions).toEqual({ contents: 'write', pull_requests: 'write', metadata: 'read' })
-  expect(m.default_events).toEqual(['push', 'pull_request'])
+  // Stage 1 only reads code. Write access and webhooks arrive with fix pull requests.
+  expect(m.default_permissions).toEqual({ contents: 'read', metadata: 'read' })
+  expect(m.hook_attributes).toBeUndefined()
+  expect(m.default_events).toEqual([])
   expect(m.redirect_url).toBe('https://astra.example/api/admin/code-hosts/github-callback')
-  expect(m.hook_attributes.url).toBe('https://astra.example/api/webhooks/code-host')
   expect(m.public).toBe(false)
 })
 

@@ -146,13 +146,13 @@ export function githubManifest(input: { name: string; appUrl: string; state: str
   return {
     name: input.name,
     url: app,
-    hook_attributes: { url: `${app}/api/webhooks/code-host`, active: true },
     redirect_url: `${app}/api/admin/code-hosts/github-callback`,
     setup_url: `${app}/api/admin/code-hosts/github-installed`,
     setup_on_update: false,
     public: false,
-    default_permissions: { contents: 'write', pull_requests: 'write', metadata: 'read' },
-    default_events: ['push', 'pull_request'],
+    // Read-only: ASTRA reads code and commits. Write access and webhooks are asked for when fix pull requests are built.
+    default_permissions: { contents: 'read', metadata: 'read' },
+    default_events: [],
   }
 }
 

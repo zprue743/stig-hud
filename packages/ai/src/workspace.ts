@@ -8,8 +8,14 @@ import picomatch from 'picomatch'
 import { extract } from 'tar-stream'
 
 export interface FileEntry { path: string; size: number; readable: boolean }
-export interface WorkspaceOptions { exclude: string[]; maxFileBytes: number }
-export type WorkspaceErrorCode = 'not_found' | 'outside' | 'unreadable' | 'bad_archive'
+export interface WorkspaceOptions {
+  exclude: string[]; maxFileBytes: number
+  /** The most bytes kept from one archive, and the most files. Beyond either the archive is refused, so one huge repository cannot exhaust memory. */
+  maxTotalBytes?: number; maxFiles?: number
+}
+export const DEFAULT_MAX_TOTAL_BYTES = 400 * 1024 * 1024
+export const DEFAULT_MAX_FILES = 100_000
+export type WorkspaceErrorCode = 'not_found' | 'outside' | 'unreadable' | 'bad_archive' | 'too_large'
 
 export class WorkspaceError extends Error {
   constructor(public code: WorkspaceErrorCode, message: string) {
@@ -52,6 +58,9 @@ export class Workspace {
     const x = extract()
     // Code host archives wrap everything in one directory named after the commit; it is dropped.
     const pending: { name: string; bytes: Buffer }[] = []
+    const maxTotal = opts.maxTotalBytes ?? DEFAULT_MAX_TOTAL_BYTES, maxFiles = opts.maxFiles ?? DEFAULT_MAX_FILES
+    let kept = 0
+    let tooBig: WorkspaceError | undefined
     x.on('entry', (header, stream, next) => {
       const chunks: Buffer[] = []
       let size = 0
@@ -64,7 +73,11 @@ export class Workspace {
       stream.on('end', () => {
         if (keep) pending.push({ name: header.name, bytes: size <= opts.maxFileBytes ? Buffer.concat(chunks) : Buffer.alloc(0) })
         if (keep) sizes.set(header.name, size)
-        next()
+        if (keep && size <= opts.maxFileBytes) kept += size
+        if (pending.length > maxFiles) tooBig = new WorkspaceError('too_large', `The repository has too many files to scan (more than ${maxFiles.toLocaleString('en-US')}).`)
+        else if (kept > maxTotal) tooBig = new WorkspaceError('too_large', `The repository is too large to scan: its text files come to more than ${Math.round(maxTotal / 1024 / 1024)} MB. Exclude generated or vendored directories in the scan settings.`)
+        // Stopping the extraction here ends the read of the rest of the archive.
+        next(tooBig)
       })
       stream.resume()
     })
@@ -73,6 +86,7 @@ export class Workspace {
       await pipeline(Readable.from([Buffer.from(data)]), createGunzip(), x)
     } catch (e) {
       rmSync(root, { recursive: true, force: true })
+      if (tooBig) throw tooBig
       throw new WorkspaceError('bad_archive', `The archive could not be read: ${(e as Error).message}`)
     }
     // An entry that climbs out of its place is dropped rather than moved to where it would normalise to.

@@ -59,7 +59,7 @@ export default definePublic(async (event, db) => {
   if (!jwksRes.ok || !jwks?.keys) throw createError({ statusCode: 502, statusMessage: 'The identity provider\'s signing keys could not be read.' })
   let claims: Record<string, unknown>
   try {
-    claims = (await jwtVerify(tokens.id_token, createLocalJWKSet(jwks), { issuer: cfg.issuer, audience: cfg.clientId })).payload
+    claims = (await jwtVerify(tokens.id_token, createLocalJWKSet(jwks), { issuer: [cfg.issuer, `${cfg.issuer}/`], audience: cfg.clientId })).payload
   } catch {
     throw new ForbiddenError('The identity provider\'s answer could not be verified.')
   }

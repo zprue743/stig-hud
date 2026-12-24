@@ -11,7 +11,8 @@
     "typecheck": "nuxt typecheck",
     "test": "vitest run",
     "theme": "node --experimental-strip-types scripts/build-theme.ts",
-    "e2e": "node --experimental-strip-types e2e/reset-db.ts && playwright test"
+    "e2e": "node --experimental-strip-types e2e/reset-db.ts && playwright test",
+    "smoke": "playwright test --config playwright.smoke.config.ts"
   },
   "dependencies": {
     "@astra/ai": "workspace:*",

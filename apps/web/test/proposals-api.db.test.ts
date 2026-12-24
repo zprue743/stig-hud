@@ -4,7 +4,7 @@ import type { Assessment } from '@astra/core'
 import { MockLanguageModelV4 } from 'ai/test'
 import { eq } from 'drizzle-orm'
 import { afterEach, beforeAll, expect, test } from 'vitest'
-import { checklistItems, scanEvents, scans } from '../server/db/schema'
+import { checklistItems, scanEvents, scans, settings } from '../server/db/schema'
 import { recordResults, setScanDeps } from '../server/repos/scans'
 import { signInAs } from './helpers/app'
 import { useTestDb } from './helpers/db'
@@ -197,4 +197,19 @@ test('the system profile is read by the team and edited by a reviewer', async ()
   expect(saved.status).toBe(200)
   expect((await s.viewer.get(url)).body).toMatchObject({ notes: 'A reporting API.', facts: { web_ui: { value: 'no', locked: true }, saml: { value: 'no', locked: false }, pii: { value: 'unknown' } } })
   expect((await s.reviewer.send('PUT', url, { notes: '', facts: { has_cats: { value: 'yes', locked: true } } })).status).toBe(400)
+})
+
+test('a reviewer cannot ask for more tokens than the installation allows for one scan; an admin can', async () => {
+  const s = await setup()
+  const [settingsRow] = await db().select().from(settings)
+  const ceiling = settingsRow!.defaultTokenBudget
+  const reviewer = await signInAs(db(), { teams: { [s.teamId]: 'reviewer' } })
+  const asked = await reviewer.send('POST', '/api/scans', { repositoryId: s.repositoryId, scope: 'full', depth: 'standard', tokenBudget: 50_000_000 })
+  expect(asked.status).toBe(200)
+  expect((await db().select().from(scans).where(eq(scans.id, asked.body.id)))[0]!.tokenBudget).toBe(ceiling)
+  const less = await reviewer.send('POST', '/api/scans', { repositoryId: s.repositoryId, scope: 'full', depth: 'standard', tokenBudget: 20_000 })
+  expect((await db().select().from(scans).where(eq(scans.id, less.body.id)))[0]!.tokenBudget).toBe(20_000)
+  const admin = await signInAs(db(), { admin: true })
+  const more = await admin.send('POST', '/api/scans', { repositoryId: s.repositoryId, scope: 'full', depth: 'standard', tokenBudget: ceiling + 1_000_000 })
+  expect((await db().select().from(scans).where(eq(scans.id, more.body.id)))[0]!.tokenBudget).toBe(ceiling + 1_000_000)
 })

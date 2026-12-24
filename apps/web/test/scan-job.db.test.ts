@@ -4,7 +4,7 @@ import type { Assessment } from '@astra/core'
 import { MockLanguageModelV4 } from 'ai/test'
 import { and, eq } from 'drizzle-orm'
 import { afterEach, beforeAll, expect, test } from 'vitest'
-import { checklistItems, evidence, proposals, scanEvents, scans, systemProfiles } from '../server/db/schema'
+import { checklistItems, evidence, proposals, scanEvents, scans, systemProfiles, teams } from '../server/db/schema'
 import { runScanJob } from '../server/jobs/scan'
 import { createChecklist, decideItem, listItems } from '../server/repos/checklists'
 import { getProfile, saveProfile } from '../server/repos/profiles'
@@ -241,6 +241,36 @@ test('a scan interrupted while running starts again from the beginning when the 
   expect(await db().select().from(scanEvents).where(eq(scanEvents.scanId, id))).toEqual([])
   await runScanJob(db(), id)
   expect((await scanRow(id)).state).toBe('completed')
+})
+
+test('a scan cut off a second time is marked failed instead of being run again', async () => {
+  const s = await setup()
+  const id = await start(s)
+  await db().update(scans).set({ state: 'running' }).where(eq(scans.id, id))
+  queued = []
+  expect(await resumeInterruptedScans(db())).toBe(1)
+  expect(queued).toEqual([id])
+  // The restarted run is cut off as well, for example because the repository is too large for the container.
+  await db().update(scans).set({ state: 'running' }).where(eq(scans.id, id))
+  queued = []
+  await resumeInterruptedScans(db())
+  expect(queued).toEqual([])
+  const row = await scanRow(id)
+  expect(row.state).toBe('failed')
+  expect(row.error).toMatch(/stopped unexpectedly twice/i)
+})
+
+test('a team that has used its monthly token limit cannot start another scan', async () => {
+  const s = await setup()
+  const id = await start(s)
+  await db().update(scans).set({ state: 'completed', tokensUsed: 900_000 }).where(eq(scans.id, id))
+  await db().update(teams).set({ monthlyTokenLimit: 1_000_000 }).where(eq(teams.id, s.teamId))
+  const second = await start(s)
+  await db().update(scans).set({ state: 'completed', tokensUsed: 150_000 }).where(eq(scans.id, second))
+  await expect(start(s)).rejects.toThrow(/monthly token limit/i)
+  // Usage from an earlier month does not count.
+  await db().update(scans).set({ createdAt: new Date(Date.now() - 40 * 86_400_000) }).where(eq(scans.id, id))
+  await expect(start(s)).resolves.toBeTruthy()
 })
 
 test('the job leaves a scan alone that is already finished or stopped', async () => {

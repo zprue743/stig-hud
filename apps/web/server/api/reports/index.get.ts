@@ -5,9 +5,11 @@ import { z } from 'zod'
 import { repositories } from '../../db/schema'
 import { buildReport } from '../../repos/reports'
 import { definePolicy } from '../../utils/access'
+import { BadRequestError } from '../../utils/errors'
 import { repositoryScope } from '../../utils/scope'
 
-const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
+const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((d) => !Number.isNaN(Date.parse(`${d}T00:00:00Z`)) && new Date(`${d}T00:00:00Z`).toISOString().slice(0, 10) === d, 'Not a date.')
+const MAX_DAYS = 5 * 366
 const Query = z.object({ repositoryId: z.uuid().optional(), teamId: z.uuid().optional(), from: Day.optional(), to: Day.optional() })
 
 /**
@@ -29,6 +31,7 @@ export default definePolicy('report.read', async (event, ctx) => {
   const now = new Date()
   const to = q.to ?? now.toISOString().slice(0, 10)
   const from = q.from && q.from <= to ? q.from : `${to.slice(0, 4)}-01-01`
+  if ((Date.parse(to) - Date.parse(from)) / 86_400_000 > MAX_DAYS) throw new BadRequestError('A report covers at most five years. Choose a shorter period.')
   const report = await buildReport(ctx.db, { repositoryIds }, { from, to }, now)
   return { report, headline: headline(report) }
 })

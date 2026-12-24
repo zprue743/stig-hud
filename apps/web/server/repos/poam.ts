@@ -4,7 +4,7 @@ import type { Db } from '../db/client'
 import { checklistItems, checklists, itemEvents, repositories, teams } from '../db/schema'
 import { publish } from '../utils/bus'
 import { ConflictError, ForbiddenError, NotFoundError } from '../utils/errors'
-import { canDecide, readPlan, type Actor } from './checklists'
+import { assertActive, canDecide, readPlan, type Actor } from './checklists'
 import { checklistDoc } from './interchange'
 import type { TeamSettings } from './teams'
 
@@ -69,6 +69,7 @@ export async function savePlan(db: Db, itemId: string, plan: PoamPlan, actor: Ac
   await db.transaction(async (tx) => {
     const [cur] = await tx.select().from(checklistItems).where(eq(checklistItems.id, itemId)).for('update')
     if (!cur) throw new NotFoundError()
+    await assertActive(tx, cur.checklistId)
     if (cur.status !== 'open') throw new ConflictError('A plan belongs to an Open finding. This item is not Open.')
     await tx.update(checklistItems).set({ plan, version: cur.version + 1, updatedAt: new Date() }).where(eq(checklistItems.id, itemId))
     await tx.insert(itemEvents).values({ checklistItemId: itemId, actor: actor.userId, kind: 'plan_changed', payload: { scheduledCompletion: plan.scheduledCompletion, milestones: plan.milestones.length } })

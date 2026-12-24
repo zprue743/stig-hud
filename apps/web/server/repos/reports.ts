@@ -7,7 +7,7 @@ import type { Db } from '../db/client'
 import { benchmarkVersions, checklistItems, checklists, evidence, itemEvents, repositories, rules, statusSnapshots, teams } from '../db/schema'
 import { publish } from '../utils/bus'
 import { BadRequestError, ForbiddenError, NotFoundError } from '../utils/errors'
-import { canDecide, type Actor } from './checklists'
+import { assertActive, canDecide, type Actor } from './checklists'
 import { plannedByMonth } from './poam'
 
 const DAY_MS = 86_400_000
@@ -155,7 +155,8 @@ export async function buildReport(db: Db, scope: { repositoryIds: string[] }, pe
       const next = chain[n + 1]
       const until = next ? Date.parse(`${dayOf(next.createdAt)}T00:00:00Z`) : Date.parse(`${to}T00:00:00Z`) + DAY_MS
       for (const d of daysOfLink(link, until, items.get(link.id) ?? [], events, historyFrom, to)) {
-        const s = snapshot.get(`${link.id} ${d.day}`)
+        // Today is always counted live: a snapshot written earlier in the day would hide what happened since.
+        const s = d.day === today ? undefined : snapshot.get(`${link.id} ${d.day}`)
         const counts = s ? { day: d.day, ...s } : d
         total.set(d.day, add(total.get(d.day)!, counts))
         mine.set(d.day, add(mine.get(d.day) ?? empty(d.day), counts))
@@ -199,7 +200,7 @@ export async function buildReport(db: Db, scope: { repositoryIds: string[] }, pe
   const months = upcomingReviews(activeItems.filter((i) => i.status === 'not_a_finding').map((i) => ({ groupId: i.groupId, reviewDueAt: i.reviewDueAt?.toISOString() ?? null, reviewedAt: i.reviewedAt?.toISOString() ?? null })), now.toISOString())
   const heaviest = months.reduce<(typeof months)[number] | null>((best, m) => (m.due > (best?.due ?? 0) ? m : best), null)
 
-  const monthly = bucketSeries(allDays.map((d) => total.get(d)!), { from: historyFrom, to: dayOf(Date.parse(historyFrom) + 400 * DAY_MS) }).filter((d) => d.day <= to)
+  const monthly = bucketSeries(allDays.map((d) => total.get(d)!), { from: historyFrom, to: dayOf(Math.max(Date.parse(to), Date.parse(historyFrom) + 400 * DAY_MS)) }).filter((d) => d.day <= to)
   // Only whole months of real history count toward a forecast: days before the first checklist have nothing in them.
   const firstDay = links.length ? dayOf(Math.min(...links.map((l) => l.createdAt.getTime()))) : to
   const history = monthly.filter((m) => m.day >= firstDay)
@@ -242,6 +243,7 @@ export async function setDecisionFlag(db: Db, itemId: string, input: { needsDeci
   await db.transaction(async (tx) => {
     const [cur] = await tx.select().from(checklistItems).where(eq(checklistItems.id, itemId)).for('update')
     if (!cur) throw new NotFoundError()
+    await assertActive(tx, cur.checklistId)
     const reason = input.needsDecision ? input.reason.trim() : ''
     await tx.update(checklistItems).set({ needsDecision: input.needsDecision, decisionReason: reason, decisionSource: input.needsDecision ? 'person' : null, version: cur.version + 1, updatedAt: new Date() }).where(eq(checklistItems.id, itemId))
     await tx.insert(itemEvents).values({ checklistItemId: itemId, actor: actor.userId, kind: 'decision_flag_changed', payload: { needsDecision: input.needsDecision, reason } })
@@ -257,6 +259,7 @@ export async function setDecisionFlag(db: Db, itemId: string, input: { needsDeci
 export async function moveReviewDates(db: Db, checklistId: string, moves: { groupId: string; newDueAt: string }[], actor: Actor, now: Date = new Date()): Promise<number> {
   if (!canDecide(actor)) throw new ForbiddenError('Only a reviewer, a team lead or an admin can change review dates.')
   return db.transaction(async (tx) => {
+    await assertActive(tx, checklistId)
     const rows = await tx.select().from(checklistItems).where(and(eq(checklistItems.checklistId, checklistId), inArray(checklistItems.groupId, moves.map((m) => m.groupId)))).for('update')
     const byGroup = new Map(rows.map((r) => [r.groupId, r]))
     for (const m of moves) {

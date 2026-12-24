@@ -63,7 +63,7 @@ pnpm dev
 | `pnpm lint`, `pnpm typecheck` | Lint and type checks |
 | `pnpm build` | The production build |
 | `pnpm --filter @astra/web e2e` | Browser tests against the built app (web vitals, small screens, live updates) |
-| `SMOKE_URL=http://localhost:3000 pnpm --filter @astra/web e2e smoke` | The smoke test against a running Compose deployment |
+| `SMOKE_URL=http://localhost:3000 pnpm --filter @astra/web smoke` | The smoke test against a running Compose deployment |
 
 The layout is `packages/core` (STIG parsing, checklist rules, file formats, reports), `packages/ai` (providers, the scan agent and pipeline), `apps/web` (the Nuxt app, its API and background jobs) and `packs/asd` (the bundled STIG release and the rule guidance the scan uses). The design is in `docs/superpowers/specs/` and the build plan in `docs/superpowers/plans/`. `eval/` measures how accurately a model assesses rules against a sample application.
 

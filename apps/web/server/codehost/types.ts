@@ -17,7 +17,7 @@ export type HostEvent =
   | { type: 'change_request'; externalId: string; number: number; action: 'opened' | 'updated' | 'merged' | 'closed'; sha: string }
 export interface LinkedIdentity { externalLogin: string; token: string }
 
-export type CodeHostErrorCode = 'unauthorized' | 'forbidden' | 'not_found' | 'rate_limited' | 'unreachable' | 'unsupported'
+export type CodeHostErrorCode = 'unauthorized' | 'forbidden' | 'not_found' | 'rate_limited' | 'unreachable' | 'unsupported' | 'too_large'
 export class CodeHostError extends Error {
   /** Set on `rate_limited` when the host said how long to wait. */
   retryAfterSeconds?: number

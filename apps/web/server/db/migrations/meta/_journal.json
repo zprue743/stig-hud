@@ -15,6 +15,13 @@
       "when": 1798070766646,
       "tag": "0001_lazy_korg",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798073584371,
+      "tag": "0002_next_hex",
+      "breakpoints": true
     }
   ]
 }

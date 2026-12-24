@@ -232,3 +232,26 @@ test('the report names each repository\'s current checklist and counts planned f
   expect(r.repositories[0]!.checklistId).toBe(s.checklistId)
   expect(r.plansDue).toEqual({ '2026-08': 1 })
 })
+
+test('today\'s figures are always live: a snapshot written earlier today does not hide later changes', async () => {
+  const s = await setup()
+  await writeSnapshots(db(), '2026-06-20', on('2026-06-20'))
+  await decideItem(db(), s.items[COOKIE]!.id, s.reviewer, { status: 'open', findingDetails: 'Something is wrong.', comments: '' }, { now: new Date('2026-06-20T10:00:00Z') })
+  const r = await buildReport(db(), { repositoryIds: [s.repositoryId] }, period, NOW)
+  expect(r.current).toMatchObject({ needsWork: 1, notAssessed: 2 })
+  expect(r.repositories[0]).toMatchObject({ needsWork: 1 })
+})
+
+test('the report route refuses dates that do not exist and periods longer than five years', async () => {
+  const s = await setup()
+  const reader = await signInAs(db(), { teams: { [s.teamId]: 'report_reader' } })
+  expect((await reader.get(`/api/reports?repositoryId=${s.repositoryId}&from=2026-13-45&to=2026-06-20`)).status).toBe(400)
+  expect((await reader.get(`/api/reports?repositoryId=${s.repositoryId}&from=2001-01-01&to=2026-06-20`)).status).toBe(400)
+  expect((await reader.get(`/api/reports?repositoryId=${s.repositoryId}&from=2026-01-01&to=2026-06-20`)).status).toBe(200)
+})
+
+test('an archived checklist takes no leadership tag and no moved review dates', async () => {
+  const s = await setup()
+  await db().update(checklists).set({ state: 'archived' }).where(eq(checklists.id, s.checklistId))
+  await expect(setDecisionFlag(db(), s.items[COOKIE]!.id, { needsDecision: true, reason: 'x' }, s.reviewer)).rejects.toThrow(/archived/i)
+})

@@ -251,7 +251,7 @@ export async function announceChecklist(tx: Tx, checklistId: string): Promise<vo
 }
 
 /** An archived checklist is a record of what was true before an upgrade. It does not change. */
-async function assertActive(tx: Tx | Db, checklistId: string): Promise<void> {
+export async function assertActive(tx: Tx | Db, checklistId: string): Promise<void> {
   const [c] = await tx.select({ state: checklists.state }).from(checklists).where(eq(checklists.id, checklistId))
   if (c?.state !== 'active') throw new ConflictError('This checklist is archived and can no longer be changed.')
 }

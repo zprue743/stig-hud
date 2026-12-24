@@ -4,7 +4,7 @@ This covers the Docker Compose deployment: one `app` container and one Postgres 
 
 ## What runs
 
-- `app` serves the site and the API and runs the background work in the same process: scans, the nightly STIG release check (02:00 UTC), the re-review check, the refresh of each provider's model list, and the nightly reporting snapshot.
+- `app` serves the site and the API and runs the background work in the same process: scans, the nightly STIG release check (02:00 UTC), the re-review check, the refresh of each provider's model list, and the reporting snapshot taken just after midnight UTC.
 - `db` is Postgres 17 with a named volume, `astra-db`. Everything ASTRA stores is in this database, including uploaded evidence files. There is no other state to keep.
 
 The app runs as a non-root user and applies database migrations at every start. If two copies start together they take turns.
@@ -13,7 +13,7 @@ The app runs as a non-root user and applies database migrations at every start. 
 
 ## Putting it behind TLS
 
-Run ASTRA behind a reverse proxy that terminates TLS, and set `NUXT_PUBLIC_BASE_URL` to the public `https://` address. The proxy must not buffer responses from `/api/events`: that is the stream that keeps open pages up to date. With nginx, turn `proxy_buffering` off for that path and allow a long read timeout.
+Run ASTRA behind a reverse proxy that terminates TLS, and set `NUXT_PUBLIC_BASE_URL` to the public `https://` address. The proxy must not buffer responses from `/api/events`: that is the stream that keeps open pages up to date. With nginx, turn `proxy_buffering` off for that path and allow a long read timeout. Also raise the request body limit to at least 30 MB (`client_max_body_size 30m;` in nginx, whose default is 1 MB), or checklist imports, evidence files and STIG uploads will be refused by the proxy.
 
 By default Compose publishes ASTRA on port 3000 of every interface and Postgres only on `127.0.0.1`. Change the host port with `ASTRA_PORT`. Set `ASTRA_DB_PASSWORD` before the first start.
 
@@ -40,7 +40,7 @@ git pull
 docker compose up --build -d
 ```
 
-Migrations run when the new container starts. Take a backup first: migrations are not reversed by going back to an older version. A scan that was running when the container stopped is queued again at the next start.
+Migrations run when the new container starts. Take a backup first: migrations are not reversed by going back to an older version. A scan that was running when the container stopped is queued again at the next start; if it is cut off a second time it is marked failed rather than tried again.
 
 ## Running without a route to DISA
 
@@ -62,10 +62,10 @@ Checklists, history, evidence and reports are not encrypted with the secret and 
 
 ## Checking a deployment
 
-With the stack up, the smoke test confirms the app is healthy, the bundled STIG release is loaded, and nothing is readable before sign-in:
+With the stack up, the smoke test confirms the app is healthy, a STIG release is loaded, and nothing is readable before sign-in. It needs a checkout of this repository with `pnpm install` done and a Chromium for Playwright (`pnpm --filter @astra/web exec playwright install chromium`); it starts no server and changes nothing in the deployment. Without those, `curl <address>/api/health` checks the first two.
 
 ```sh
-SMOKE_URL=http://localhost:3000 pnpm --filter @astra/web e2e smoke
+SMOKE_URL=http://localhost:3000 pnpm --filter @astra/web smoke
 ```
 
 ## Logs

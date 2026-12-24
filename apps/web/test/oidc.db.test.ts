@@ -151,3 +151,8 @@ test('start-up problems are named: missing issuer, and nobody who could be an ad
   expect(configProblems({ ASTRA_SECRET: 'short' })).toEqual([expect.stringContaining('ASTRA_SECRET')])
   expect(configProblems({ ASTRA_SECRET: 'x'.repeat(32), ASTRA_AUTH_MODE: 'dev', NODE_ENV: 'production' })).toHaveLength(1)
 })
+
+test('an identity provider whose issuer ends in a slash can sign people in', async () => {
+  await signInWith({ groups: ['/ASTRA/Admins'], iss: `${ISSUER}/`, sub: 'slash-issuer' })
+  expect((await db().select().from(users)).map((u) => u.subject).join(' ')).toContain('slash-issuer')
+})

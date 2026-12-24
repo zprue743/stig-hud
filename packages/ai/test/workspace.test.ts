@@ -133,3 +133,19 @@ describe('Workspace.fromDirectory', () => {
     }
   })
 })
+
+describe('archive limits', () => {
+  it('an archive that unpacks to more than the total size limit is refused with a clear message', async () => {
+    const entries = Array.from({ length: 6 }, (_, i) => ({ name: `${TOP}f${i}.txt`, content: 'x'.repeat(900) }))
+    await expect(Workspace.fromTarGz(await tarGz(entries), { ...opts, maxTotalBytes: 3000 })).rejects.toThrow(/too large/i)
+  })
+  it('an archive with more files than the limit is refused', async () => {
+    const entries = Array.from({ length: 6 }, (_, i) => ({ name: `${TOP}f${i}.txt`, content: 'x' }))
+    await expect(Workspace.fromTarGz(await tarGz(entries), { ...opts, maxFiles: 5 })).rejects.toThrow(/too many files/i)
+  })
+  it('files over the per-file limit do not count toward the total, since they are not kept', async () => {
+    const w = await Workspace.fromTarGz(await tarGz([{ name: `${TOP}big.txt`, content: 'x'.repeat(5000) }, { name: `${TOP}a.txt`, content: 'a' }]), { ...opts, maxTotalBytes: 2000 })
+    expect(w.list('').length).toBeGreaterThan(0)
+    w.dispose()
+  })
+})

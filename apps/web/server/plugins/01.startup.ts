@@ -55,10 +55,10 @@ export default defineNitroPlugin(async (nitro) => {
     const r = await refreshAllProviders(db)
     if (r.refreshed + r.failed) console.info(`[providers] model lists refreshed for ${r.refreshed} provider(s), ${r.failed} did not answer`)
   })
-  // Reporting reads these instead of replaying history for days that already have one.
-  await scheduleJob(boss, 'status-snapshot', '45 2 * * *', async () => {
+  // Just after midnight UTC, the day that has ended gets its snapshot: what was true at the close of that day.
+  await scheduleJob(boss, 'status-snapshot', '5 0 * * *', async () => {
     const now = new Date()
-    const n = await writeSnapshots(db, now.toISOString().slice(0, 10), now)
+    const n = await writeSnapshots(db, new Date(now.getTime() - 86_400_000).toISOString().slice(0, 10), now)
     console.info(`[reporting] snapshot written for ${n} checklist(s)`)
   })
   // Scans run here, one at a time per process; each scan runs its own workers in parallel.
