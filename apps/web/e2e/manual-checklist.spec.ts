@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { ensureTeam, signIn } from './helpers/session'
+import { ensureTeam, seedChecklist, signIn } from './helpers/session'
 
 test('a reviewer adds a repository, starts a checklist, marks a rule Open and exports it', async ({ page }) => {
   const session = await signIn(page)
@@ -52,4 +52,26 @@ test('a reviewer adds a repository, starts a checklist, marks a rule Open and ex
   await expect(page.getByText('Imported 1 answer from edited.cklb.')).toBeVisible()
   await page.getByPlaceholder('Search by rule ID').fill('V-222400')
   await expect(page.getByRole('row').filter({ hasText: 'V-222400' })).toContainText('Not applicable')
+})
+
+test('the repository switcher and the page agree on which repository is open', async ({ page }) => {
+  const session = await signIn(page)
+  const { repositoryId } = await seedChecklist(session, 'Demo team', 'acme/switcher')
+  await page.goto(`/repos/${repositoryId}`)
+  const switcher = page.getByLabel('Repository').first()
+  await expect(switcher).toHaveText(/acme\/switcher/)
+  await expect(page.getByRole('link', { name: 'Checklist' })).toBeVisible()
+
+  // Back on the list no repository is open, so the switcher must not go on naming one.
+  await page.getByRole('link', { name: 'Repositories', exact: true }).click()
+  await expect(page).toHaveURL(/\/$/)
+  await expect(switcher).toHaveText(/Choose a repository/)
+  await expect(page.getByRole('link', { name: 'Checklist' })).toHaveCount(0)
+
+  // The whole row opens the repository and says where it stands.
+  const row = page.getByRole('link', { name: /acme\/switcher/ })
+  await expect(row).toContainText(/rules, none reviewed yet|not reviewed/)
+  await row.click()
+  await expect(page).toHaveURL(new RegExp(`/repos/${repositoryId}`))
+  await expect(switcher).toHaveText(/acme\/switcher/)
 })

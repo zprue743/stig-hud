@@ -7,6 +7,13 @@ const { data: repos, refresh } = await useFetch('/api/repositories', { key: 'rep
 const byTeam = computed(() => (boot.value?.teams ?? []).map((t) => ({ ...t, repos: (repos.value ?? []).filter((r) => r.teamId === t.id) })))
 const canAdd = computed(() => (boot.value?.teams ?? []).filter((t) => allowed('repository.connect', t.id)))
 
+/** One line on where a repository stands, for its row in the list. */
+function progress(c: { total: number; open: number; notReviewed: number } | null): string {
+  if (!c) return 'No checklist yet'
+  if (c.notReviewed === c.total) return `${c.total} rules, none reviewed yet`
+  return `${c.open} open, ${c.notReviewed} of ${c.total} not reviewed`
+}
+
 const adding = ref(false)
 const form = reactive({ teamId: '', fullPath: '' })
 const busy = ref(false)
@@ -72,8 +79,10 @@ async function add() {
       <p v-if="t.repos.length === 0" class="muted">No repositories yet.</p>
       <ul v-else class="repo-list">
         <li v-for="r in t.repos" :key="r.id">
-          <NuxtLink :to="`/repos/${r.id}`" class="repo">{{ r.fullPath }}</NuxtLink>
-          <span class="muted">{{ r.codeHostId ? 'Connected' : 'Tracked by hand' }}</span>
+          <NuxtLink :to="`/repos/${r.id}`" class="repo-row">
+            <span class="repo">{{ r.fullPath }}</span>
+            <span class="muted">{{ progress(r.checklist) }}{{ r.codeHostId ? '' : ', tracked by hand' }}</span>
+          </NuxtLink>
         </li>
       </ul>
     </section>
@@ -84,7 +93,11 @@ async function add() {
 .top { align-items: flex-start; }
 .grow { flex: 1; min-width: 220px; }
 .repo-list { list-style: none; margin: 0; padding: 0; }
-.repo-list li { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--astra-line); }
+.repo-list li { border-bottom: 1px solid var(--astra-line); }
+/* The whole row opens the repository, not only its name. */
+.repo-row { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; padding: 10px 8px; margin: 0 -8px; border-radius: var(--astra-radius-panel); text-decoration: none; color: inherit; }
+.repo-row:hover { background: var(--astra-hover); }
+.repo-row .repo { color: var(--astra-accent); text-decoration: underline; }
 .repo-list li:last-child { border-bottom: 0; }
 .repo { font-weight: 600; }
 </style>
