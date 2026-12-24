@@ -1,0 +1,28 @@
+import { expect, test } from 'vitest'
+import { tokenBreakdown, tokensPerRule, type ScanRow } from '../app/utils/scans'
+
+const scan = (tokensUsed: number, counters: ScanRow['counters'], state = 'completed') => ({ tokensUsed, counters, state }) as ScanRow
+
+test('the cost of a rule is taken from earlier scans of the repository, the middle one when there are several', () => {
+  expect(tokensPerRule([])).toBeNull()
+  expect(tokensPerRule([scan(200_000, { open: 10, notAFinding: 25, notApplicable: 5 })])).toBe(5000)
+  expect(tokensPerRule([
+    scan(200_000, { open: 10, notAFinding: 25, notApplicable: 5 }),
+    scan(90_000, { open: 10 }),
+    scan(60_000, { notAFinding: 20 }),
+  ])).toBe(5000)
+})
+
+test('scans that settled too few rules, failed or are still running say nothing about cost', () => {
+  expect(tokensPerRule([scan(50_000, { open: 2 })])).toBeNull()
+  expect(tokensPerRule([scan(50_000, { open: 20 }, 'failed'), scan(50_000, { open: 20 }, 'running')])).toBeNull()
+  expect(tokensPerRule([scan(0, { open: 20 })])).toBeNull()
+})
+
+test('the breakdown names each phase that used tokens and how much of the input was cached', () => {
+  expect(tokenBreakdown(undefined)).toBeNull()
+  expect(tokenBreakdown({ profile: 12_000, assess: 180_000, verify: 0, input: 185_000, cachedInput: 140_000, output: 7000, reasoning: 0 }))
+    .toBe('Reading the system 12k, assessing rules 180k. Of 185k tokens sent to the model, 140k were a repeat of earlier steps that the provider had cached. The model wrote 7,000.')
+  expect(tokenBreakdown({ profile: 0, assess: 5000, verify: 800, input: 5000, cachedInput: 0, output: 800, reasoning: 300 }))
+    .toBe('Assessing rules 5,000, second review 800. The model was sent 5,000 tokens and wrote 800, 300 of them reasoning.')
+})

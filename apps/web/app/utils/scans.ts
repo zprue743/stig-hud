@@ -38,7 +38,9 @@ export const PHASE_LABEL: Record<string, string> = {
 }
 export const PHASES = ['profile', 'applicability', 'assess', 'verify', 'record']
 
-export interface ScanCounters { planned?: number; answered?: number; assessed?: number; open?: number; notAFinding?: number; notApplicable?: number; undetermined?: number; tokens?: number }
+export interface ScanCounters { planned?: number; answered?: number; assessed?: number; open?: number; notAFinding?: number; notApplicable?: number; undetermined?: number; tokens?: number; tokenDetail?: TokenDetail }
+/** Where a scan's tokens went: by phase, and by what was sent and written. Cached input is part of input, reasoning part of output. */
+export interface TokenDetail { profile: number; assess: number; verify: number; input: number; cachedInput: number; output: number; reasoning: number }
 export interface ScanRow {
   id: string; ref: string; commitSha: string | null; trigger: string; scope: { kind: string; groupIds?: string[] }; depth: string; state: string; phase: string | null
   counters: ScanCounters; tokensUsed: number; tokenBudget: number; models: Record<string, string>; error: string | null
@@ -65,4 +67,33 @@ export function startedBy(s: { trigger: string; startedByName?: string | null })
   if (s.trigger === 'agent') return s.startedByName ? `${s.startedByName}, through an agent` : 'An outside agent'
   if (s.startedByName) return s.startedByName
   return ({ manual: 'Someone who has left', push: 'A push', pull_request: 'A change request', weekly: 'The weekly scan', fix_verification: 'A fix check' } as Record<string, string>)[s.trigger] ?? s.trigger
+}
+
+/** Scans that settled fewer rules than this say too little about what a rule costs. */
+const MIN_SETTLED = 5
+
+/**
+ * About how many tokens one rule has cost in this repository's finished scans: the middle value of
+ * tokens used over rules settled. Rules a scan left undecided are not counted, so the figure errs high.
+ */
+export function tokensPerRule(scans: readonly ScanRow[]): number | null {
+  const each = scans.flatMap((s) => {
+    const settled = (s.counters.open ?? 0) + (s.counters.notAFinding ?? 0) + (s.counters.notApplicable ?? 0)
+    const finished = s.state === 'completed' || s.state === 'budget_exhausted' || s.state === 'stopped'
+    return finished && settled >= MIN_SETTLED && s.tokensUsed > 0 ? [s.tokensUsed / settled] : []
+  }).sort((a, b) => a - b)
+  return each.length ? Math.round(each[Math.floor((each.length - 1) / 2)]!) : null
+}
+
+/** One or two sentences on where a scan's tokens went, or null for a scan that recorded no breakdown. */
+export function tokenBreakdown(d: TokenDetail | undefined): string | null {
+  if (!d) return null
+  const phases = [['Reading the system', d.profile], ['assessing rules', d.assess], ['second review', d.verify]] as const
+  const used = phases.filter(([, n]) => n > 0).map(([label, n]) => `${label} ${compact(n)}`).join(', ')
+  if (!used) return null
+  const wrote = `wrote ${compact(d.output)}${d.reasoning > 0 ? `, ${compact(d.reasoning)} of them reasoning` : ''}.`
+  const sent = d.cachedInput > 0
+    ? `Of ${compact(d.input)} tokens sent to the model, ${compact(d.cachedInput)} were a repeat of earlier steps that the provider had cached. The model ${wrote}`
+    : `The model was sent ${compact(d.input)} tokens and ${wrote}`
+  return `${used[0]!.toUpperCase()}${used.slice(1)}. ${sent}`
 }

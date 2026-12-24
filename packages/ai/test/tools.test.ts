@@ -34,8 +34,9 @@ describe('repository tools', () => {
 
   it('lists files by glob', async () => {
     const r = await run.list_files!({ glob: 'src/reports/*.ts' })
-    expect(r.files.map((f: { path: string }) => f.path)).toEqual(['src/reports/reportRepository.ts', 'src/reports/routes.ts'])
-    expect(r.files[0].size).toBeGreaterThan(0)
+    // One short line per file, size then path: the list is sent back to the model on every later step.
+    expect(r.files.map((f: string) => f.replace(/^\d+ /, ''))).toEqual(['src/reports/reportRepository.ts', 'src/reports/routes.ts'])
+    expect(Number(r.files[0].split(' ')[0])).toBeGreaterThan(0)
     const capped = await run.list_files!({ limit: 3 })
     expect(capped.files).toHaveLength(3)
     expect(capped.truncated).toBe(true)
@@ -70,10 +71,10 @@ describe('repository tools', () => {
 
   it('searches with a regular expression and reports the line', async () => {
     const r = await run.search_code!({ pattern: "SELECT .* '\" \\+" })
-    expect(r.matches).toEqual([expect.objectContaining({ path: 'src/reports/reportRepository.ts', line: 21 })])
+    expect(r.matches).toEqual([expect.stringMatching(/^src\/reports\/reportRepository\.ts:21: .*SELECT/)])
     expect(r.truncated).toBe(false)
     const scoped = await run.search_code!({ pattern: 'select', glob: 'src/users/**' })
-    expect(scoped.matches.every((m: { path: string }) => m.path.startsWith('src/users/'))).toBe(true)
+    expect(scoped.matches.every((m: string) => m.startsWith('src/users/'))).toBe(true)
     expect(scoped.matches.length).toBeGreaterThan(0)
   })
 

@@ -1,7 +1,27 @@
 import { generateText, isStepCount, type LanguageModel, type ModelMessage, type ToolSet } from 'ai'
 
 /** Tokens a whole scan may spend. Shared by every worker of the scan and added to as they run. */
-export interface Budget { limit: number; used: number }
+export interface Budget { limit: number; used: number; detail?: TokenDetail }
+
+/** Where a scan's tokens went. The three phases add up to the total, and so do input and output; cached input is part of input, reasoning part of output. */
+export interface TokenDetail { profile: number; assess: number; verify: number; input: number; cachedInput: number; output: number; reasoning: number }
+export type TokenPhase = 'profile' | 'assess' | 'verify'
+
+interface Usage { inputTokens?: number; outputTokens?: number; inputTokenDetails?: { cacheReadTokens?: number }; outputTokenDetails?: { reasoningTokens?: number } }
+
+/** Adds one model call to the budget and to its breakdown. Returns the tokens the call spent. */
+export function spend(budget: Budget, usage: Usage, phase: TokenPhase): number {
+  const input = usage.inputTokens ?? 0
+  const output = usage.outputTokens ?? 0
+  const d = (budget.detail ??= { profile: 0, assess: 0, verify: 0, input: 0, cachedInput: 0, output: 0, reasoning: 0 })
+  d[phase] += input + output
+  d.input += input
+  d.cachedInput += usage.inputTokenDetails?.cacheReadTokens ?? 0
+  d.output += output
+  d.reasoning += usage.outputTokenDetails?.reasoningTokens ?? 0
+  budget.used += input + output
+  return input + output
+}
 
 export interface AgentEvent { kind: 'tool_call' | 'tool_result' | 'text' | 'retry' | 'error'; name?: string; summary: string }
 
@@ -56,6 +76,8 @@ export async function runAgent(opts: {
   prompt: string
   tools: ToolSet
   budget: Budget
+  /** The part of a scan this conversation belongs to, for the token breakdown. */
+  phase?: TokenPhase
   maxSteps?: number
   signal?: AbortSignal
   onEvent?: (e: AgentEvent) => void
@@ -94,9 +116,7 @@ export async function runAgent(opts: {
     }
     if (!result) return { stopReason: 'error', tokens, error: 'The provider gave no reply.', invalidCalls }
 
-    const spent = (result.usage.inputTokens ?? 0) + (result.usage.outputTokens ?? 0)
-    tokens += spent
-    budget.used += spent
+    tokens += spend(budget, result.usage, opts.phase ?? 'assess')
 
     let calledTool = false
     for (const part of result.content) {

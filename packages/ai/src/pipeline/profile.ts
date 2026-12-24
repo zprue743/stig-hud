@@ -75,7 +75,7 @@ export async function runProfile(input: ScanInput, onEvent: (e: AgentEvent) => v
   const fixed = locked.size ? `\n\nThese facts were set by a person and will not change: ${[...locked].map((f) => `${f}=${facts[f]}`).join(', ')}.` : ''
   const out = await runAgent({
     model: input.models.profile, system: SYSTEM, prompt: `Map this repository and record its profile.${known}${fixed}`, tools,
-    budget: input.budget, maxSteps: PROFILE_STEPS, signal: input.signal, onEvent, finished: () => recorded, sleep: input.sleep,
+    budget: input.budget, phase: 'profile', maxSteps: PROFILE_STEPS, signal: input.signal, onEvent, finished: () => recorded, sleep: input.sleep,
   })
   return { facts, notes, failure: out.stopReason === 'error' ? { role: 'profile', error: out.error ?? 'failed', status: out.status } : undefined }
 }

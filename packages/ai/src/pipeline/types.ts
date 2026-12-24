@@ -1,6 +1,6 @@
 import type { Assessment, ParsedRule } from '@astra/core'
 import type { LanguageModel } from 'ai'
-import type { AgentEvent, Budget } from '../agent'
+import type { AgentEvent, Budget, TokenDetail } from '../agent'
 import type { Fact, FactValue, Pack } from '../pack'
 import type { Workspace } from '../workspace'
 
@@ -36,7 +36,7 @@ export interface ScanInput {
 
 export type Phase = 'profile' | 'applicability' | 'assess' | 'verify' | 'record'
 /** `answered` counts rules a worker has answered or the profile settled; `assessed` counts the ones whose result has been checked and is final. */
-export interface Counters { planned: number; answered: number; assessed: number; open: number; notAFinding: number; notApplicable: number; undetermined: number; tokens: number }
+export interface Counters { planned: number; answered: number; assessed: number; open: number; notAFinding: number; notApplicable: number; undetermined: number; tokens: number; tokenDetail?: TokenDetail }
 
 export type ScanEvent =
   | { kind: 'phase'; phase: Phase }

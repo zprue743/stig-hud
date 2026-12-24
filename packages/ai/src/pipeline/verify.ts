@@ -1,7 +1,7 @@
 import { verifyAssessment, type Assessment, type Confidence, type ParsedRule } from '@astra/core'
 import { generateText, Output } from 'ai'
 import { z } from 'zod'
-import { scrub } from '../agent'
+import { scrub, spend } from '../agent'
 import { WorkspaceError, type Workspace } from '../workspace'
 import type { ModelFailure, ScanInput } from './types'
 
@@ -50,7 +50,7 @@ export async function challenge(input: ScanInput, rule: ParsedRule, a: Assessmen
         ...code,
       ].join('\n\n'),
     })
-    input.budget.used += (result.usage.inputTokens ?? 0) + (result.usage.outputTokens ?? 0)
+    spend(input.budget, result.usage, 'verify')
     const v = result.output
     if (!v.refuted) return { assessment: a, ran: true, agreed: true }
     return { ran: true, agreed: false, assessment: { ...a, confidence: LOWER[a.confidence], rationale: `${a.rationale}\n\nA second review disagreed: ${v.reason}`.trim() } }

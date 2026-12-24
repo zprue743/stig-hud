@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { CAT_LABEL } from '~/utils/labels'
 import type { Severity } from '@astra/core'
-import { SCAN_STATE_LABEL, compact, scopeLabel, type ScanRow, type SystemProfile } from '~/utils/scans'
+import { SCAN_STATE_LABEL, compact, scopeLabel, tokensPerRule, type ScanRow, type SystemProfile } from '~/utils/scans'
 
 const { repo, repoId, active, base, canRead, canScan, canDecide, canFix, canManage } = await useRepoChecklist()
 useHead({ title: () => `${repo.value.fullPath} scans` })
@@ -14,7 +14,7 @@ interface Options {
   checklistId: string | null; defaultBranch: string; defaultTokenBudget: number; workerCount: number
   models: { profile: string; assess: string; verify: string } | null; ready: boolean; notReadyReason: string | null
   total: number; scannable: number
-  rules: { groupId: string; stigId: string; title: string; severity: Severity; family: string; scannable: boolean }[]
+  rules: { groupId: string; stigId: string; title: string; severity: Severity; family: string; scannable: boolean; evaluated: boolean }[]
   lastCompleted: { id: string; finishedAt: string; commitSha: string | null } | null
 }
 const scansReq = useFetch<ScanRow[]>('/api/scans', { query: { repositoryId: repoId }, key: `scans-${repoId}`, default: () => [] })
@@ -36,11 +36,16 @@ const form = reactive({ ref: '', scope: fromQuery.length ? 'rules' : 'full', dep
 const picked = ref<Set<string>>(new Set(fromQuery))
 const search = ref('')
 const pickable = computed(() => (options.value?.rules ?? []).filter((r) => r.scannable))
+// Rules no person or scan has evaluated: what is left after a scan that covered only part of the checklist.
+const unevaluated = computed(() => pickable.value.filter((r) => !r.evaluated))
+const onlyUnevaluated = ref(false)
+const pool = computed(() => (onlyUnevaluated.value ? unevaluated.value : pickable.value))
 const shown = computed(() => {
   const q = search.value.trim().toLowerCase()
-  return q ? pickable.value.filter((r) => `${r.groupId} ${r.stigId} ${r.title}`.toLowerCase().includes(q)) : pickable.value
+  return q ? pool.value.filter((r) => `${r.groupId} ${r.stigId} ${r.title}`.toLowerCase().includes(q)) : pool.value
 })
-const categories = computed(() => categoryPicks(pickable.value, picked.value))
+const categories = computed(() => categoryPicks(pool.value, picked.value))
+const chosen = computed(() => (form.scope === 'unevaluated' ? unevaluated.value.map((r) => r.groupId) : [...picked.value]))
 const shownIds = computed(() => shown.value.map((r) => r.groupId))
 const allShown = computed(() => shownIds.value.length > 0 && shownIds.value.every((id) => picked.value.has(id)))
 function toggle(groupId: string, on: boolean) {
@@ -50,9 +55,16 @@ function toggle(groupId: string, on: boolean) {
   picked.value = next
 }
 
+// What the scan is likely to use, from what earlier scans of this repository used for each rule.
+const perRule = computed(() => tokensPerRule(scans.value))
+const estimate = computed(() => {
+  const count = form.scope === 'full' ? (options.value?.scannable ?? 0) : form.scope === 'changed' ? 0 : chosen.value.length
+  return perRule.value && count ? { count, tokens: perRule.value * count } : null
+})
+
 const starting = ref(false)
 const error = ref('')
-const canStart = computed(() => !!options.value?.ready && (form.scope !== 'rules' || picked.value.size > 0))
+const canStart = computed(() => !!options.value?.ready && (form.scope === 'full' || form.scope === 'changed' || chosen.value.length > 0))
 async function start() {
   starting.value = true
   error.value = ''
@@ -61,7 +73,7 @@ async function start() {
       method: 'POST',
       body: {
         repositoryId: repoId, ...(form.ref.trim() ? { ref: form.ref.trim() } : {}),
-        scope: form.scope === 'rules' ? [...picked.value] : form.scope, depth: form.depth, ...(form.budget ? { tokenBudget: Number(form.budget) } : {}),
+        scope: form.scope === 'rules' || form.scope === 'unevaluated' ? chosen.value : form.scope, depth: form.depth, ...(form.budget ? { tokenBudget: Number(form.budget) } : {}),
       },
     })
     await navigateTo(`${base}/scans/${id}`)
@@ -128,13 +140,19 @@ const factCount = computed(() => Object.keys(profile.value?.facts ?? {}).length)
           <GhostSegmentedControl v-model="form.scope" aria-labelledby="scope-l" class="choices">
             <GhostSegmentedControlItem value="full" class="btn">Every rule</GhostSegmentedControlItem>
             <GhostSegmentedControlItem value="changed" class="btn" :disabled="!options.lastCompleted">Files changed since the last scan</GhostSegmentedControlItem>
+            <GhostSegmentedControlItem value="unevaluated" class="btn" :disabled="!unevaluated.length">Rules not evaluated yet ({{ unevaluated.length }})</GhostSegmentedControlItem>
             <GhostSegmentedControlItem value="rules" class="btn">Selected rules</GhostSegmentedControlItem>
           </GhostSegmentedControl>
+          <p v-if="form.scope === 'unevaluated'" class="muted hint">The rules that have no status, no proposal and no scan result yet, including the ones an earlier scan ran out of tokens for.</p>
           <p v-if="!options.lastCompleted" class="muted hint">Scanning only what changed needs one completed scan first.</p>
         </div>
 
         <fieldset v-if="form.scope === 'rules'" class="picker">
           <legend>{{ picked.size }} of {{ pickable.length }} rules selected</legend>
+          <label v-if="unevaluated.length && unevaluated.length < pickable.length" class="only">
+            <GhostCheckbox v-model="onlyUnevaluated" />
+            <span>Show only the {{ unevaluated.length }} not evaluated yet</span>
+          </label>
           <div class="quick" role="group" aria-label="Select a whole category">
             <GhostButton v-for="c in categories" :key="c.severity" type="button" class="btn" data-size="sm" :aria-pressed="c.all" @click="picked = togglePicks(picked, c.ids)">
               {{ c.all ? 'Remove' : 'All' }} {{ c.label }} ({{ c.ids.length }})
@@ -167,6 +185,10 @@ const factCount = computed(() => Object.keys(profile.value?.facts ?? {}).length)
         <GhostField class="field">
           <GhostFieldLabel>Stop when the scan has used this many tokens</GhostFieldLabel>
           <GhostFieldControl v-slot="f"><input v-bind="f" v-model.number="form.budget" class="input" type="number" min="10000" step="10000" inputmode="numeric"></GhostFieldControl>
+          <p v-if="estimate" class="muted hint" :data-over="estimate.tokens > form.budget">
+            Earlier scans here used about {{ compact(perRule ?? 0) }} tokens a rule, so {{ estimate.count }} {{ estimate.count === 1 ? 'rule needs' : 'rules need' }} about {{ compact(estimate.tokens) }}.
+            <template v-if="estimate.tokens > form.budget">That is more than this limit. The scan will stop when it reaches it, and the rest can be finished later with "Rules not evaluated yet".</template>
+          </p>
         </GhostField>
 
         <div class="profile">
@@ -209,6 +231,8 @@ const factCount = computed(() => Object.keys(profile.value?.facts ?? {}).length)
 .picker { border: 1px solid var(--astra-line); border-radius: var(--astra-radius-panel); padding: 10px 12px; margin: 0; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .quick { display: flex; flex-wrap: wrap; gap: 6px; }
 .quick .btn[aria-pressed='true'] { border-color: var(--astra-accent); }
+.only { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+.hint[data-over='true'] { color: var(--astra-open-text); }
 .picker legend { padding: 0 6px; font-weight: 500; }
 .picker ul { list-style: none; margin: 0; padding: 0; max-height: 280px; overflow: auto; display: grid; gap: 2px; }
 .picker label { display: flex; gap: 8px; align-items: baseline; padding: 4px 2px; cursor: pointer; min-height: var(--astra-control-h-sm); }

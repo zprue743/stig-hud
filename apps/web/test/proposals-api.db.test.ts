@@ -213,3 +213,24 @@ test('a reviewer cannot ask for more tokens than the installation allows for one
   const more = await admin.send('POST', '/api/scans', { repositoryId: s.repositoryId, scope: 'full', depth: 'standard', tokenBudget: ceiling + 1_000_000 })
   expect((await db().select().from(scans).where(eq(scans.id, more.body.id)))[0]!.tokenBudget).toBe(ceiling + 1_000_000)
 })
+
+test('the new-scan form is told which rules no scan or person has evaluated yet', async () => {
+  const s = await setup()
+  const evaluated = async () => Object.fromEntries(((await s.reviewer.get(`/api/scans/options?repositoryId=${s.repositoryId}`)).body.rules as { groupId: string; evaluated: boolean }[]).map((r) => [r.groupId, r.evaluated]))
+  expect(await evaluated()).toMatchObject({ [CAT1]: false, [COOKIE]: false })
+
+  // A rule the scan ran out of budget for was never looked at; one it looked at and could not settle was.
+  await db().insert(scanEvents).values({ scanId: s.scanId, seq: 1, kind: 'finished', payload: { state: 'budget_exhausted', undetermined: [CAT1, COOKIE], reasons: { [CAT1]: 'model', [COOKIE]: 'budget' } } })
+  expect(await evaluated()).toMatchObject({ [CAT1]: true, [COOKIE]: false })
+
+  await s.record([a(COOKIE)])
+  expect(await evaluated()).toMatchObject({ [CAT1]: true, [COOKIE]: true })
+})
+
+test('a status set by hand counts as evaluated', async () => {
+  const s = await setup()
+  await db().update(checklistItems).set({ status: 'not_applicable' }).where(eq(checklistItems.id, (await s.itemOf(COOKIE)).id))
+  const rules = (await s.reviewer.get(`/api/scans/options?repositoryId=${s.repositoryId}`)).body.rules as { groupId: string; evaluated: boolean }[]
+  expect(rules.find((r) => r.groupId === COOKIE)?.evaluated).toBe(true)
+  expect(rules.find((r) => r.groupId === CAT1)?.evaluated).toBe(false)
+})

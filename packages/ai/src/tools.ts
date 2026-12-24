@@ -47,12 +47,12 @@ export function buildRepoTools(ctx: RepoToolsContext): ToolSet {
   const { workspace } = ctx
   const tools: ToolSet = {
     list_files: tool({
-      description: 'List files in the repository with their sizes. Use a glob such as src/**/*.ts to narrow the list.',
+      description: 'List files in the repository, one per line as "<size in bytes> <path>". Use a glob such as src/**/*.ts to narrow the list.',
       inputSchema: z.object({ glob: z.string().optional(), limit: z.number().int().min(1).max(MAX_LISTED).optional() }),
       execute: async ({ glob, limit }) => {
         const all = workspace.list(glob)
         const cap = limit ?? MAX_LISTED
-        return { files: all.slice(0, cap).map((f) => ({ path: f.path, size: f.size, ...(f.readable ? {} : { readable: false }) })), total: all.length, truncated: all.length > cap }
+        return { files: all.slice(0, cap).map((f) => `${f.size} ${f.path}${f.readable ? '' : ' (not readable)'}`), total: all.length, truncated: all.length > cap }
       },
     }),
 
@@ -72,7 +72,7 @@ export function buildRepoTools(ctx: RepoToolsContext): ToolSet {
     }),
 
     search_code: tool({
-      description: `Search readable files with a case-insensitive regular expression. Returns path, line number and line for each match, at most ${MAX_MATCHES}.`,
+      description: `Search readable files with a case-insensitive regular expression. Returns one "<path>:<line number>: <line>" per match, at most ${MAX_MATCHES}.`,
       inputSchema: z.object({ pattern: z.string().min(1).max(500), glob: z.string().optional(), limit: z.number().int().min(1).max(MAX_MATCHES).optional() }),
       execute: async ({ pattern, glob, limit }) => {
         let re: RegExp
@@ -83,7 +83,8 @@ export function buildRepoTools(ctx: RepoToolsContext): ToolSet {
         }
         const cap = limit ?? MAX_MATCHES
         const started = Date.now()
-        const matches: { path: string; line: number; text: string }[] = []
+        // Results stay in the conversation and are sent again with every later step, so each is one short line.
+        const matches: string[] = []
         let truncated = false
         let timedOut = false
         search: for (const file of workspace.list(glob)) {
@@ -100,7 +101,7 @@ export function buildRepoTools(ctx: RepoToolsContext): ToolSet {
               truncated = true
               break search
             }
-            matches.push({ path: file.path, line: i + 1, text: lines[i]!.trim().slice(0, MAX_LINE_CHARS) })
+            matches.push(`${file.path}:${i + 1}: ${lines[i]!.trim().slice(0, MAX_LINE_CHARS)}`)
           }
         }
         return { matches, truncated, ...(timedOut ? { timed_out: true, message: 'The search stopped at its time limit. Narrow it with a glob.' } : {}) }

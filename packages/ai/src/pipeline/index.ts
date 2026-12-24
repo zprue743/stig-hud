@@ -36,7 +36,7 @@ export async function runScan(input: ScanInput, onEvent: (e: ScanEvent) => void)
   const catI = new Set(input.treatAsCatI ?? [])
   // Answers that wait for their check count as answered, not yet as assessed.
   const raw = new Map<string, Assessment>()
-  const counters = () => onEvent({ kind: 'counters', counters: countersOf(planned.length, decided.values(), spent(), [...raw.keys()].filter((g) => !decided.has(g)).length) })
+  const counters = () => onEvent({ kind: 'counters', counters: { ...countersOf(planned.length, decided.values(), spent(), [...raw.keys()].filter((g) => !decided.has(g)).length), ...(budget.detail ? { tokenDetail: { ...budget.detail } } : {}) } })
 
   // 1. Profile
   onEvent({ kind: 'phase', phase: 'profile' })

@@ -323,6 +323,13 @@ describe('runScan', () => {
     expect(out.assessments.every((a) => a.status === 'not_applicable' || a.status === 'undetermined')).toBe(true)
   })
 
+  it('reports where the tokens went, by phase and by kind', async () => {
+    const c = collect()
+    await runScan(input(), c.on)
+    const last = c.events.filter((e) => e.kind === 'counters').at(-1)!
+    expect(last.counters.tokenDetail).toEqual({ profile: 100, assess: 200, verify: 0, input: 150, cachedInput: 0, output: 150, reasoning: 0 })
+  })
+
   it('counts tokens against the shared budget', async () => {
     const budget = { limit: 1_000_000, used: 0 }
     const out = await runScan(input({ budget }), () => {})

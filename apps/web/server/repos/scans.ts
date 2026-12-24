@@ -167,6 +167,29 @@ export async function startScan(db: Db, req: StartScanRequest, actorId: string |
   return row!.id
 }
 
+/** Why a scan left a rule without an answer when it never got to look at it. Such a rule has not been evaluated. */
+const NEVER_REACHED = new Set(['budget', 'stopped', 'provider_error'])
+
+/**
+ * The rules of a checklist that a person or a scan has evaluated: a status other than Not reviewed, a
+ * proposal in any state, a flag for a decision, or a scan that assessed the rule and could not settle it.
+ * A rule a scan was cut off before reaching is not among them.
+ */
+export async function evaluatedRules(db: Db, checklistId: string): Promise<Set<string>> {
+  const done = new Set<string>()
+  const items = await db.select({ id: checklistItems.id, groupId: checklistItems.groupId, status: checklistItems.status, needsDecision: checklistItems.needsDecision }).from(checklistItems).where(eq(checklistItems.checklistId, checklistId))
+  const proposed = new Set((await db.selectDistinct({ id: proposals.checklistItemId }).from(proposals).innerJoin(checklistItems, eq(proposals.checklistItemId, checklistItems.id)).where(eq(checklistItems.checklistId, checklistId))).map((p) => p.id))
+  for (const i of items) if (i.status !== 'not_reviewed' || i.needsDecision || proposed.has(i.id)) done.add(i.groupId)
+  const finished = await db.select({ payload: scanEvents.payload }).from(scanEvents).innerJoin(scans, eq(scanEvents.scanId, scans.id)).where(and(eq(scans.checklistId, checklistId), eq(scanEvents.kind, 'finished')))
+  for (const f of finished) {
+    const p = f.payload as { undetermined?: unknown; reasons?: Record<string, unknown> }
+    for (const g of Array.isArray(p.undetermined) ? p.undetermined : []) {
+      if (typeof g === 'string' && !NEVER_REACHED.has(String(p.reasons?.[g] ?? 'no_answer'))) done.add(g)
+    }
+  }
+  return done
+}
+
 /** The scope the pipeline runs: a changed-files scope needs what changed, earlier evidence and the rules never assessed. */
 export async function resolveScope(db: Db, scan: ScanRow, changedPaths: string[] | null): Promise<ScanScope> {
   const stored = scan.scope as StoredScope
@@ -418,14 +441,15 @@ export async function scanOptions(db: Db, repositoryId: string) {
   }
   if (!checklist) notReadyReason = 'This repository has no checklist yet.'
   else if (!repo.codeHostId) notReadyReason ??= 'This repository is not connected to a code host, so there is no code to scan. An admin connects it under Admin, Code hosts.'
-  let rules: { groupId: string; stigId: string; title: string; severity: string; family: string; scannable: boolean }[] = []
+  let rules: { groupId: string; stigId: string; title: string; severity: string; family: string; scannable: boolean; evaluated: boolean }[] = []
   if (checklist) {
+    const evaluated = await evaluatedRules(db, checklist.id)
     const version = await getVersion(db, checklist.benchmarkVersionId)
     if (version) {
       const pack = await d.pack(version.slug)
       rules = (await getRules(db, version.id)).map((r) => {
         const o = overlayFor(r, pack)
-        return { groupId: r.groupId, stigId: r.stigId, title: r.title, severity: r.severity, family: o.family, scannable: scannable(o) }
+        return { groupId: r.groupId, stigId: r.stigId, title: r.title, severity: r.severity, family: o.family, scannable: scannable(o), evaluated: evaluated.has(r.groupId) }
       })
     }
   }

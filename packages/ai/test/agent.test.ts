@@ -2,7 +2,7 @@ import { tool } from 'ai'
 import { MockLanguageModelV4 } from 'ai/test'
 import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
-import { runAgent, type AgentEvent, type Budget } from '../src/agent'
+import { runAgent, spend, type AgentEvent, type Budget } from '../src/agent'
 
 const usage = (input = 100, output = 20) => ({ inputTokens: { total: input, noCache: input, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: output, text: output, reasoning: 0 } })
 const finish = (unified: 'stop' | 'tool-calls') => ({ unified, raw: undefined })
@@ -148,5 +148,17 @@ describe('runAgent', () => {
     const out = await runAgent({ ...base, model: s.model, budget: budget(), finished: () => true })
     expect(out.stopReason).toBe('done')
     expect(s.calls()).toBe(1)
+  })
+})
+
+describe('spend', () => {
+  it('adds a call to the budget and keeps the part that was cached, written and reasoned apart', () => {
+    const budget: Budget = { limit: 1000, used: 10 }
+    const spent = spend(budget, { inputTokens: 100, outputTokens: 20, inputTokenDetails: { cacheReadTokens: 80 }, outputTokenDetails: { reasoningTokens: 5 } }, 'assess')
+    expect(spent).toBe(120)
+    expect(budget.used).toBe(130)
+    expect(budget.detail).toEqual({ profile: 0, assess: 120, verify: 0, input: 100, cachedInput: 80, output: 20, reasoning: 5 })
+    spend(budget, { inputTokens: undefined, outputTokens: 7 }, 'verify')
+    expect(budget.detail).toMatchObject({ verify: 7, output: 27, input: 100 })
   })
 })
