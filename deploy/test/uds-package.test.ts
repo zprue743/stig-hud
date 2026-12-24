@@ -220,7 +220,10 @@ describe.skipIf(!hasHelm)('the UDS package', () => {
       const base = { domain: 'uds.dev', required_groups: [], admin_groups: ['/UDS Core/Admin'], teams: [], all_teams: [], code_hosts: [], bedrock: { region: '', fips: false, endpoint: '', role_arn: '' } }
       const file = path.join(dir, 'out.yaml')
 
-      writeFileSync(file, JSON.stringify(vars(base)))
+      const defaults = vars(base)
+      // Empty lists, not nulls: the generated values schema accepts only arrays here.
+      expect(defaults.access).toEqual({ teams: [], allTeams: [] })
+      writeFileSync(file, JSON.stringify(defaults))
       const plain = one(render(configChart, [], [file]), 'Package').spec as Doc
       expect(plain.sso[0].groups).toBeUndefined()
       expect((plain.network.allow as Doc[]).filter((r) => r.remoteHost)).toEqual([])

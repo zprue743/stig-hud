@@ -7,7 +7,7 @@ sso:
   adminGroups: [{{ range $i, $g := .vars.admin_groups }}{{ if $i }}, {{ end }}{{ printf "%q" $g }}{{ end }}]
 
 access:
-  teams:
+  teams:{{ if not .vars.teams }} []{{ end }}
     {{- range .vars.teams }}
     - name: {{ printf "%q" .name }}
       groups:
@@ -15,7 +15,7 @@ access:
         - { group: {{ printf "%q" .group }}, role: {{ printf "%q" .role }} }
         {{- end }}
     {{- end }}
-  allTeams:
+  allTeams:{{ if not .vars.all_teams }} []{{ end }}
     {{- range .vars.all_teams }}
     - { group: {{ printf "%q" .group }}, role: {{ printf "%q" .role }} }
     {{- end }}
