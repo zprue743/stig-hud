@@ -2,11 +2,17 @@
 
 Notes for the GhostVue team from building ASTRA: friction, gaps, and things we built ourselves because GhostVue did not have them. The project owner passes this file on to the GhostVue team. Clear it only when the owner asks.
 
-How to add an entry: newest first, one entry per issue, with the GhostVue version, what we were doing, what got in the way, what we did instead, and what would have helped. If a workaround was built in this repo, give its path so it can be deleted when GhostVue ships the feature.
+How to add an entry: put it under "New, not sent yet", newest first, one entry per issue, with the GhostVue version, what we were doing, what got in the way, what we did instead, and what would have helped. If a workaround was built in this repo, give its path so it can be deleted when GhostVue ships the feature.
+
+When the file has been passed on, move the entries under "New, not sent yet" to a "Sent to the GhostVue team, <date>" section and keep them. A sent entry goes away only when a GhostVue release makes its workaround unnecessary, or when the file is cleared. If a sent entry needs more detail, add a new entry that names it, so the addition is not missed.
 
 Last cleared: 2026-12-23.
 
-## Open
+## New, not sent yet
+
+Nothing yet.
+
+## Sent to the GhostVue team, 2026-12-24
 
 ### GhostSelect does not size its menu, and opens with the chosen option out of sight
 
@@ -92,7 +98,7 @@ Last cleared: 2026-12-23.
 - **Did instead:** native `dragenter`, `dragover` and `drop` handlers on the page root in `apps/web/app/pages/repos/[repo]/checklist/index.vue`, with `GhostFileUpload` and its trigger for the button. The dropzone is used as intended on the start panel (`StartChecklist.vue`).
 - **Would help:** a `clickToOpen` prop (default true) on the dropzone.
 
-## Hover card does nothing on a touch screen
+### Hover card does nothing on a touch screen
 
 `GhostHoverCard` opens on hover and on keyboard focus. A tap on the trigger does not open it, so on a phone the content is unreachable unless the app builds a second path. Checked: the hover-card props (`open`, `openDelay`, `closeDelay`) and the examples; there is no touch or "open on tap" option, and switching one card between controlled and uncontrolled per input type is awkward with 286 of them.
 
@@ -100,7 +106,7 @@ Workaround: `apps/web/app/components/RuleStrip.vue` notes the pointer type on `p
 
 Would help: an option for the trigger to open the card on tap (first tap opens, the link inside the card navigates), or a documented pattern for it.
 
-## No responsive navigation shell or breakpoint helper
+### No responsive navigation shell or breakpoint helper
 
 There is no component for the common "side rail on a wide screen, menu button and drawer on a narrow one" layout, and no breakpoint composable or tokens. Checked: the component list (drawer, toolbar, menubar, tabs, scroll-area) and the theme tokens.
 
@@ -108,7 +114,7 @@ Workaround: `apps/web/app/components/AppShell.vue` renders the rail content twic
 
 Would help: a navigation shell built on the drawer, or at least a `closeOnNavigate` option on the drawer and shared breakpoint tokens.
 
-## Control sizes do not grow for touch
+### Control sizes do not grow for touch
 
 Controls take their height from `--ghost-control-size-*-min`, which is fine, but nothing raises them on a coarse pointer, so every app has to remember the 44 pixel rule itself.
 
@@ -116,7 +122,7 @@ Workaround: `apps/web/app/theme/astra.css` raises the control height tokens insi
 
 Would help: a theme option, or documentation of the tokens to override for touch.
 
-## Code block cannot start at a given line or mark lines
+### Code block cannot start at a given line or mark lines
 
 Scan evidence is a quote from a file: it has to show the file's own line numbers (starting at, say, line 40) and mark the quoted lines. Checked `GhostCodeBlock`: it takes the raw `code`, a title, a language label, copy and fold options, but has no option for the first line number and none for marked lines.
 
@@ -124,7 +130,7 @@ Workaround: `apps/web/app/components/EvidenceCode.vue` renders the lines itself,
 
 Would help: `startLine` and `highlightLines` (or a per-line slot) on `GhostCodeBlock`.
 
-## Stepper is for moving between steps, not for showing progress
+### Stepper is for moving between steps, not for showing progress
 
 A running scan goes through five phases that nobody can click. Checked `GhostStepper`: it renders each step as a button for navigation ("lets people move between steps"), and `disabled` keeps the buttons. There is no read-only progress variant.
 
@@ -132,7 +138,7 @@ Workaround: the phase list in `apps/web/app/pages/repos/[repo]/scans/[id].vue` i
 
 Would help: a display-only mode on `GhostStepper` that renders list items instead of buttons.
 
-## Headless progress bar has no fill element
+### Headless progress bar has no fill element
 
 `GhostProgress` from `@ghostvue/vue` gives the progressbar semantics but renders nothing inside the track, so the filled part has to be drawn by the app. The themed one draws it, but this app styles the headless parts with its own tokens.
 
@@ -140,35 +146,35 @@ Workaround: `apps/web/app/pages/repos/[repo]/scans/[id].vue` passes the percenta
 
 Would help: the headless component exposing the percentage as a CSS custom property (or a child element) so a fill can be styled without computing it again.
 
-## No chart components (stacked columns, line, bar)
+### No chart components (stacked columns, line, bar)
 
 - **Needed:** the Reporting page shows a stacked column chart, a small line chart and two bar rows, each with hover details and a table view.
 - **Checked:** the `ghostvue` MCP component list and the `@ghostvue/vue` and `@ghostvue/themes` exports for chart, graph, sparkline, bar and meter parts. `GhostProgress` is the nearest and draws a single value only.
 - **Workaround:** `apps/web/app/components/StackedColumns.vue`, `apps/web/app/components/TrendLine.vue` and the bar rows inside `apps/web/app/components/ReportView.vue`, drawn with plain elements and theme tokens.
 - **Would help:** a small set of themed chart primitives (column, stacked column, line) with a built-in hover readout and an accessible table fallback, or documented chart color tokens (series, grid, status) so hand-built charts stay in step with the theme.
 
-## No tooltip that follows a list of marks
+### No tooltip that follows a list of marks
 
 - **Needed:** hover and keyboard-focus details for each column of a chart.
 - **Checked:** `GhostTooltip` wraps one trigger each; a chart needs one per column, which mounts a tooltip root for every mark. Collision handling at the chart's edges was not tried.
 - **Workaround:** a CSS popup inside each column in `apps/web/app/components/StackedColumns.vue`, aligned left, centre or right by position.
 - **Would help:** one tooltip that can be shared by a group of triggers and moves between them.
 
-## No diff view
+### No diff view
 
 - **Needed:** the fix review page shows each changed file as a diff: added and removed lines marked, a few lines of context, and a marker where lines are skipped.
 - **Checked:** the `ghostvue` component list in `@ghostvue/vue` and `@ghostvue/themes` for a diff or compare component (none), and `GhostCodeBlock`, which renders one text and has no per-line state (see the entry on line marks above).
 - **Workaround:** `apps/web/app/components/DiffView.vue` (file diffs with context, using the `diff` package) beside the earlier `apps/web/app/components/TextDiff.vue` (two short texts), both drawn with theme tokens.
 - **Would help:** a `GhostDiff` that takes a before and an after text, or a per-line slot on `GhostCodeBlock` that would let one be built on it.
 
-## A select cannot be cleared from outside
+### A select cannot be cleared from outside
 
 - **Needed:** the repository switcher shows "Choose a repository" again when the page being shown is not a repository's.
 - **Checked:** `GhostSelect` with `model-value` set back to `undefined`: it keeps showing the option it had, so the switcher named a repository while the rest of the page showed none. The typed props take no `null`.
 - **Workaround:** a `key` on `GhostSelect` in `apps/web/app/components/AppSelect.vue` that changes when the value becomes empty, so the select is created again.
 - **Would help:** `model-value` of `undefined` or `null` meaning "nothing selected" and showing the placeholder.
 
-## GhostSpinner draws nothing with a custom theme
+### GhostSpinner draws nothing with a custom theme
 
 - **Where:** the running rows of the scan history (`apps/web/app/pages/repos/[repo]/scans/index.vue`).
 - **What happened:** `GhostSpinner` from `@ghostvue/themes/components` renders an empty `role="status"` element with a hidden label. Without one of the flagship theme stylesheets nothing is visible, and no warning says so. The `--ghost-action-spinner-*` tokens exist only for the spinner inside a button.
