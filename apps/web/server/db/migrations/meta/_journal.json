@@ -43,6 +43,13 @@
       "when": 1798077369725,
       "tag": "0005_spicy_overlord",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798078033548,
+      "tag": "0006_silky_marauders",
+      "breakpoints": true
     }
   ]
 }

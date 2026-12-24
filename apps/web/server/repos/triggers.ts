@@ -169,16 +169,22 @@ export async function weeklyScans(db: Db): Promise<number> {
 }
 
 const CAT: Record<string, string> = { high: 'CAT I', medium: 'CAT II', low: 'CAT III' }
+/** A comment longer than this is hard to read and can pass a host's size limit. */
+const COMMENT_RULES = 50
+
 /** The summary comment of a pull request scan: the rules that are not Open today and would be if this merged. */
 export function scanComment(commit: string, wouldOpen: { rule: Pick<ParsedRule, 'groupId' | 'severity' | 'title'>; assessment: Assessment }[], requestName: string): string {
   const lines = [`**ASTRA scan of \`${commit.slice(0, 7)}\`**`, '']
   if (wouldOpen.length === 0) lines.push(`No rule would become Open if this ${requestName} merged.`)
   else {
     lines.push(`${wouldOpen.length} ${wouldOpen.length === 1 ? 'rule' : 'rules'} would become Open if this ${requestName} merged:`, '')
-    for (const w of wouldOpen) {
+    const rank = { high: 0, medium: 1, low: 2 } as Record<string, number>
+    const sorted = [...wouldOpen].sort((a, b) => (rank[a.rule.severity] ?? 3) - (rank[b.rule.severity] ?? 3))
+    for (const w of sorted.slice(0, COMMENT_RULES)) {
       const where = w.assessment.citations[0] ? ` (\`${w.assessment.citations[0].path}\` line ${w.assessment.citations[0].startLine})` : ''
       lines.push(`- **${w.rule.groupId}** (${CAT[w.rule.severity] ?? w.rule.severity}): ${w.rule.title}${where}`)
     }
+    if (sorted.length > COMMENT_RULES) lines.push('', `...and ${sorted.length - COMMENT_RULES} more. The full list is in ASTRA.`)
   }
   lines.push('', '_A preview from an AI model reading the changed code. It changes nothing in the checklist; the scan after the merge proposes answers for a reviewer._')
   return lines.join('\n')

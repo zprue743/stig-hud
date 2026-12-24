@@ -53,3 +53,10 @@ export async function seedFix(repositoryId: string): Promise<string> {
     await db.end()
   }
 }
+
+/** A share link to a frozen copy of one repository's report, made through the API. */
+export async function seedShare(s: { csrf: string; request: APIRequestContext }, repositoryId: string): Promise<string> {
+  const made = await s.request.post('/api/reports/share', { data: { repositoryId }, headers: { 'x-csrf-token': s.csrf } })
+  if (!made.ok()) throw new Error(`Share failed: ${made.status()}`)
+  return (await made.json()).path
+}

@@ -4,9 +4,10 @@ import { AGE_LABEL, CAUSE_PLAIN, TREND_WORDS, isWeekly, longDay, longMonth, perc
 
 /**
  * The leadership report (spec 8B). With a repository it reports on that one; without, the reader
- * picks a team, a repository or everything they can see.
+ * picks a team, a repository or everything they can see. Given `frozen`, it shows that copy as it
+ * was and offers nothing that reads or changes live data.
  */
-const props = defineProps<{ repositoryId?: string; checklistId?: string; checklistBase?: string; canDecide?: boolean }>()
+const props = defineProps<{ repositoryId?: string; checklistId?: string; checklistBase?: string; canDecide?: boolean; frozen?: ReportResponse }>()
 const route = useRoute()
 const router = useRouter()
 const api = useApi()
@@ -39,7 +40,10 @@ const query = computed(() => {
     teamId: !props.repositoryId && kind === 'team' ? id : undefined,
   }
 })
-const { data, error, refresh } = await useFetch<ReportResponse>('/api/reports', { query, key: `report-${props.repositoryId ?? 'any'}` })
+const live = props.frozen ? null : await useFetch<ReportResponse>('/api/reports', { query, key: `report-${props.repositoryId ?? 'any'}` })
+const data = computed(() => props.frozen ?? live?.data.value)
+const error = computed(() => live?.error.value)
+const refresh = () => live?.refresh()
 watch([period, customFrom, customTo, scope], () => {
   void router.replace({ query: {
     ...(period.value !== 'year' ? { period: period.value } : {}),
@@ -47,7 +51,7 @@ watch([period, customFrom, customTo, scope], () => {
     ...(!props.repositoryId && scope.value !== 'all' ? { scope: scope.value } : {}),
   } })
 })
-useLive(['item.changed', 'checklist.changed'], useBatched(() => refresh(), 800))
+if (!props.frozen) useLive(['item.changed', 'checklist.changed'], useBatched(() => refresh(), 800))
 
 const r = computed(() => data.value?.report)
 const weekly = computed(() => (r.value ? isWeekly(r.value.period) : false))
@@ -87,7 +91,7 @@ const evidenceRows = computed(() => {
     { label: 'Entered by hand, no evidence attached', n: e.none },
   ]
 })
-const periodWord = computed(() => (period.value === 'quarter' ? 'this quarter' : period.value === 'year' ? 'this year' : 'in this period'))
+const periodWord = computed(() => (props.frozen ? 'in this period' : period.value === 'quarter' ? 'this quarter' : period.value === 'year' ? 'this year' : 'in this period'))
 const ageTop = computed(() => Math.max(1, ...(r.value?.ages ?? []).map((a) => a.count)))
 
 // Evening out a heavy month: the plan is shown first, and nothing moves until it is confirmed.
@@ -118,10 +122,30 @@ async function applyPlan() {
 }
 function print() { window.print() }
 
+// A share link opens a copy of the report as it reads now, for people who can already see these teams.
+const shareBusy = ref(false)
+const shareLink = ref('')
+const shareNote = ref('')
+const shareError = ref('')
+async function share() {
+  shareBusy.value = true
+  shareError.value = ''
+  shareNote.value = ''
+  try {
+    const { path } = await api<{ path: string }>('/api/reports/share', { method: 'POST', body: query.value })
+    shareLink.value = `${window.location.origin}${path}`
+    try {
+      await navigator.clipboard.writeText(shareLink.value)
+      shareNote.value = 'Link copied.'
+    } catch { shareNote.value = 'Copy this link:' }
+  } catch (e) { shareError.value = errorText(e) } finally { shareBusy.value = false }
+}
+
 // The POA&M covers one repository, or a whole team in one workbook.
 const { busy: poamBusy, error: poamError, download } = useDownload()
 const poamUrl = computed(() => {
   const rows = r.value?.repositories ?? []
+  if (props.frozen) return ''
   if (rows.length === 1) return rows[0]!.checklistId ? `/api/checklists/${rows[0]!.checklistId}/poam` : ''
   const teams = new Set(rows.map((x) => x.teamId))
   return teams.size === 1 ? `/api/teams/${[...teams][0]}/poam` : ''
@@ -132,25 +156,33 @@ const plannedTotal = computed(() => Object.values(r.value?.plansDue ?? {}).reduc
 <template>
   <div class="report">
     <div class="controls row">
-      <AppSelect v-if="!repositoryId && scopeOptions.length > 2" v-model="scope" :options="scopeOptions" label="What to report on" />
-      <div class="row tight" role="group" aria-label="Period">
-        <GhostButton class="btn" :aria-pressed="period === 'quarter'" @click="period = 'quarter'">This quarter</GhostButton>
-        <GhostButton class="btn" :aria-pressed="period === 'year'" @click="period = 'year'">This year</GhostButton>
-        <GhostButton class="btn" :aria-pressed="period === 'custom'" @click="period = 'custom'">Custom range</GhostButton>
-      </div>
-      <div v-if="period === 'custom'" class="row tight">
-        <label class="visually-hidden" for="rep-from">From</label><input id="rep-from" v-model="customFrom" type="date" class="input" :max="customTo">
-        <span class="muted">to</span>
-        <label class="visually-hidden" for="rep-to">To</label><input id="rep-to" v-model="customTo" type="date" class="input" :min="customFrom" :max="today">
-      </div>
+      <template v-if="!frozen">
+        <AppSelect v-if="!repositoryId && scopeOptions.length > 2" v-model="scope" :options="scopeOptions" label="What to report on" />
+        <div class="row tight" role="group" aria-label="Period">
+          <GhostButton class="btn" :aria-pressed="period === 'quarter'" @click="period = 'quarter'">This quarter</GhostButton>
+          <GhostButton class="btn" :aria-pressed="period === 'year'" @click="period = 'year'">This year</GhostButton>
+          <GhostButton class="btn" :aria-pressed="period === 'custom'" @click="period = 'custom'">Custom range</GhostButton>
+        </div>
+        <div v-if="period === 'custom'" class="row tight">
+          <label class="visually-hidden" for="rep-from">From</label><input id="rep-from" v-model="customFrom" type="date" class="input" :max="customTo">
+          <span class="muted">to</span>
+          <label class="visually-hidden" for="rep-to">To</label><input id="rep-to" v-model="customTo" type="date" class="input" :min="customFrom" :max="today">
+        </div>
+      </template>
       <div class="row tight push">
         <GhostButton class="btn" :aria-pressed="asTable" @click="asTable = !asTable">Show as table</GhostButton>
         <GhostButton v-if="poamUrl && r?.current.needsWork" class="btn" title="Plan of Action and Milestones: one row per Open item" :loading="poamBusy !== ''" @click="download(poamUrl)">Download POA&amp;M</GhostButton>
+        <GhostButton v-if="!frozen && r?.total" class="btn" :loading="shareBusy" @click="share">Copy share link</GhostButton>
         <GhostButton class="btn" data-variant="primary" @click="print">Print or save as PDF</GhostButton>
       </div>
     </div>
+    <p v-if="shareError" class="panel error-text" role="alert">The link could not be made. {{ shareError }}</p>
+    <div v-else-if="shareLink" class="panel share" role="status">
+      <p><b>{{ shareNote }}</b> It opens a copy of this report as it reads now. The copy does not change, and it opens only for people who are signed in and can already see {{ teamsShown > 1 ? 'these teams' : 'this team' }}.</p>
+      <input class="input" readonly :value="shareLink" aria-label="Share link" @focus="($event.target as HTMLInputElement).select()">
+    </div>
     <p v-if="poamError" class="panel error-text" role="alert">{{ poamError }}</p>
-    <p v-else-if="!poamUrl && several && r?.current.needsWork" class="muted asof">To download a POA&amp;M, choose one team or one repository.</p>
+    <p v-else-if="!frozen && !poamUrl && several && r?.current.needsWork" class="muted asof">To download a POA&amp;M, choose one team or one repository.</p>
 
     <p v-if="error" class="panel error-text" role="alert">The report could not be loaded. {{ errorText(error) }}</p>
     <p v-else-if="!r || r.total === 0" class="panel muted">There is nothing to report on yet. The report fills in once a repository has a checklist.</p>
@@ -277,7 +309,7 @@ const plannedTotal = computed(() => Object.values(r.value?.plansDue ?? {}).reduc
             <thead><tr><th scope="col">Repository</th><th v-if="teamsShown > 1" scope="col">Team</th><th scope="col" class="right">Settled</th><th scope="col" class="right">Need work</th><th scope="col" class="right">Most serious, open</th><th scope="col">Since the period began</th></tr></thead>
             <tbody>
               <tr v-for="x in r.repositories" :key="x.repositoryId">
-                <th scope="row"><NuxtLink :to="`/repos/${x.repositoryId}/reporting`">{{ x.fullPath }}</NuxtLink></th>
+                <th scope="row"><span v-if="frozen">{{ x.fullPath }}</span><NuxtLink v-else :to="`/repos/${x.repositoryId}/reporting`">{{ x.fullPath }}</NuxtLink></th>
                 <td v-if="teamsShown > 1">{{ x.teamName }}</td>
                 <td class="right">{{ x.total ? `${percent(x.settled, x.total)}%` : 'No checklist' }}</td><td class="right">{{ x.needsWork }}</td><td class="right">{{ x.seriousOpen }}</td>
                 <td>{{ x.total ? TREND_WORDS[x.trend] : '' }}</td>
@@ -286,7 +318,7 @@ const plannedTotal = computed(() => Object.values(r.value?.plansDue ?? {}).reduc
           </table>
         </div>
       </section>
-      <p v-else-if="!repositoryId && oneRepo" class="muted note"><NuxtLink :to="`/repos/${oneRepo}/reporting`">Open this repository's own report</NuxtLink></p>
+      <p v-else-if="!frozen && !repositoryId && oneRepo" class="muted note"><NuxtLink :to="`/repos/${oneRepo}/reporting`">Open this repository's own report</NuxtLink></p>
     </template>
 
     <ConfirmDialog v-model:open="planOpen" title="Move these review dates earlier?" confirm-label="Move the dates" :busy="planBusy" @confirm="applyPlan">
@@ -356,4 +388,7 @@ tbody th { font-weight: 400; text-align: left; }
   .figures .figure, .trio .panel { margin: 0; }
   .meter i, .slot .bar i { print-color-adjust: exact; }
 }
+.share { display: grid; gap: 8px; margin-bottom: 14px; }
+.share p { margin: 0; max-width: 75ch; }
+.share .input { width: 100%; max-width: 640px; }
 </style>

@@ -1,10 +1,11 @@
 import { expect, test, type Page } from '@playwright/test'
-import { seedChecklist, seedFix, signIn } from './helpers/session'
+import { seedChecklist, seedFix, seedShare, signIn } from './helpers/session'
 
 /** Every page works from 360 pixels wide (spec section 13B). A new page is added to `pages` below. */
 const WIDTHS = [360, 768, 1280, 1920]
 let repositoryId = ''
 let fixId = ''
+let sharePath = ''
 const pages = (): { name: string; path: string; primary?: { role: 'button' | 'link'; name: string | RegExp } }[] => [
   { name: 'repositories', path: '/', primary: { role: 'button', name: 'Add a repository' } },
   { name: 'overview', path: `/repos/${repositoryId}`, primary: { role: 'link', name: 'CKLB' } },
@@ -16,6 +17,7 @@ const pages = (): { name: string; path: string; primary?: { role: 'button' | 'li
   { name: 'system profile', path: `/repos/${repositoryId}/profile`, primary: { role: 'button', name: 'Save the profile' } },
   { name: 'repository report', path: `/repos/${repositoryId}/reporting`, primary: { role: 'button', name: 'Print or save as PDF' } },
   { name: 'reporting', path: '/reporting', primary: { role: 'button', name: 'Print or save as PDF' } },
+  { name: 'shared report', path: sharePath, primary: { role: 'button', name: 'Print or save as PDF' } },
   { name: 'library', path: '/library' },
   { name: 'admin', path: '/admin' },
   { name: 'admin people', path: '/admin/people' },
@@ -28,6 +30,7 @@ async function open(page: Page, path: string) {
   const session = await signIn(page)
   repositoryId = (await seedChecklist(session, 'Layout team', 'acme/layout')).repositoryId
   fixId = await seedFix(repositoryId)
+  sharePath = await seedShare(session, repositoryId)
   await page.goto(path === '' ? '/' : path)
 }
 

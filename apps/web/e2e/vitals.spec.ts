@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { seedChecklist, seedFix, signIn } from './helpers/session'
+import { seedChecklist, seedFix, seedShare, signIn } from './helpers/session'
 import { collectVitals, readVitals, throttle, trackScripts } from './helpers/vitals'
 
 /**
@@ -15,6 +15,7 @@ const SCRIPT_BYTES = 200 * 1024
 test.describe.configure({ mode: 'serial' })
 let repositoryId = ''
 let fixId = ''
+let sharePath = ''
 const pages = (): { name: string; path: string }[] => [
   { name: 'repositories', path: '/' },
   { name: 'overview', path: `/repos/${repositoryId}` },
@@ -26,6 +27,7 @@ const pages = (): { name: string; path: string }[] => [
   { name: 'system profile', path: `/repos/${repositoryId}/profile` },
   { name: 'repository report', path: `/repos/${repositoryId}/reporting` },
   { name: 'reporting', path: '/reporting' },
+  { name: 'shared report', path: sharePath },
   { name: 'library', path: '/library' },
   { name: 'admin', path: '/admin' },
   { name: 'AI providers', path: '/admin/providers' },
@@ -36,10 +38,11 @@ test.beforeEach(async ({ page, context }) => {
   const session = await signIn(page)
   repositoryId = (await seedChecklist(session, 'Speed team', 'acme/speed')).repositoryId
   fixId = await seedFix(repositoryId)
+  sharePath = await seedShare(session, repositoryId)
   await collectVitals(context)
 })
 
-for (const index of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]) {
+for (const index of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]) {
   test(`page ${index} loads within the LCP, CLS and script budgets`, async ({ page }) => {
     const target = pages()[index]!
     await throttle(page)

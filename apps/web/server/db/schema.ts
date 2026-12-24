@@ -342,6 +342,18 @@ export const fixes = pgTable('fixes', {
 
 // Reporting (spec 8B)
 
+/** A frozen copy of a report behind a link. The link's token is kept only as a hash. */
+export const reportShares = pgTable('report_shares', {
+  ...base,
+  tokenHash: text('token_hash').notNull().unique(),
+  /** Every team whose repositories are in the report. A reader must be able to see all of them. */
+  teamIds: uuid('team_ids').array().notNull(),
+  /** What the report covers, in words, as its maker saw it. */
+  scope: text('scope').notNull(),
+  data: jsonb('data').notNull(),
+  createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+})
+
 export const statusSnapshots = pgTable('status_snapshots', {
   ...base,
   checklistId: uuid('checklist_id').notNull().references(() => checklists.id, { onDelete: 'cascade' }),
