@@ -11,7 +11,7 @@ const pages = (): { name: string; path: string; primary?: { role: 'button' | 'li
   { name: 'overview', path: `/repos/${repositoryId}`, primary: { role: 'link', name: 'CKLB' } },
   { name: 'checklist', path: `/repos/${repositoryId}/checklist`, primary: { role: 'button', name: 'Import a checklist file' } },
   { name: 'rule', path: `/repos/${repositoryId}/checklist/V-222607`, primary: { role: 'button', name: 'Save decision' } },
-  { name: 'scans', path: `/repos/${repositoryId}/scans`, primary: { role: 'button', name: 'Start scan' } },
+  { name: 'scans', path: `/repos/${repositoryId}/scans`, primary: { role: 'button', name: 'New scan' } },
   { name: 'fixes', path: `/repos/${repositoryId}/fixes` },
   { name: 'fix', path: `/repos/${repositoryId}/fixes/${fixId}`, primary: { role: 'button', name: 'Open pull request' } },
   { name: 'system profile', path: `/repos/${repositoryId}/profile`, primary: { role: 'button', name: 'Save the profile' } },

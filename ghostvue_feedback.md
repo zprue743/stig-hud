@@ -153,3 +153,11 @@ Would help: the headless component exposing the percentage as a CSS custom prope
 - **Checked:** `GhostSelect` with `model-value` set back to `undefined`: it keeps showing the option it had, so the switcher named a repository while the rest of the page showed none. The typed props take no `null`.
 - **Workaround:** a `key` on `GhostSelect` in `apps/web/app/components/AppSelect.vue` that changes when the value becomes empty, so the select is created again.
 - **Would help:** `model-value` of `undefined` or `null` meaning "nothing selected" and showing the placeholder.
+
+## GhostSpinner draws nothing with a custom theme
+
+- **Where:** the running rows of the scan history (`apps/web/app/pages/repos/[repo]/scans/index.vue`).
+- **What happened:** `GhostSpinner` from `@ghostvue/themes/components` renders an empty `role="status"` element with a hidden label. Without one of the flagship theme stylesheets nothing is visible, and no warning says so. The `--ghost-action-spinner-*` tokens exist only for the spinner inside a button.
+- **Checked:** the component's type declarations (one `label` prop) and the theme stylesheets for a standalone spinner rule.
+- **Workaround:** a ring and rotation for `.ghost-spinner` in `apps/web/app/theme/astra.css`.
+- **Would help:** a minimal default look in `base.css` driven by tokens (size, width, duration), or a documented note that the consumer must draw it.

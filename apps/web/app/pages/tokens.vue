@@ -3,7 +3,8 @@
 interface Token { id: string; name: string; hint: string; createdAt: string; expiresAt: string; lastUsedAt: string | null }
 useHead({ title: 'API tokens' })
 const api = useApi()
-const { when } = useWhen()
+const { when, mounted } = useWhen()
+
 const { data: tokens, refresh } = await useFetch<Token[]>('/api/tokens', { default: () => [] })
 
 const name = ref('')
@@ -85,14 +86,14 @@ const config = computed(() => JSON.stringify({ mcpServers: { astra: { command: '
       <p v-if="tokens.length === 0" class="muted">You have no tokens.</p>
       <div v-else class="table-scroll">
         <table class="plain">
-          <thead><tr><th>Name</th><th>Ends in</th><th>Made</th><th>Last used</th><th>Stops working</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
+          <thead><tr><th>Name</th><th>Token</th><th>Made</th><th>Last used</th><th>Expires</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
           <tbody>
             <tr v-for="t in tokens" :key="t.id">
               <th scope="row">{{ t.name }}</th>
-              <td class="mono">{{ t.hint }}</td>
+              <td class="mono"><span aria-hidden="true">{{ maskedToken(t.hint) }}</span><span class="visually-hidden">ends in {{ t.hint }}</span></td>
               <td>{{ when(t.createdAt) }}</td>
               <td>{{ t.lastUsedAt ? when(t.lastUsedAt) : 'Never' }}</td>
-              <td>{{ when(t.expiresAt) }}</td>
+              <td><template v-if="mounted">{{ expiresIn(t.expiresAt, Date.now()) }}<span class="muted exact">{{ when(t.expiresAt) }}</span></template><template v-else>{{ when(t.expiresAt) }}</template></td>
               <td class="right"><GhostButton class="btn" data-size="sm" @click="askRevoke(t)">Revoke<span class="visually-hidden"> {{ t.name }}</span></GhostButton></td>
             </tr>
           </tbody>
@@ -114,6 +115,7 @@ const config = computed(() => JSON.stringify({ mcpServers: { astra: { command: '
 </template>
 
 <style scoped>
+.exact { display: block; font-size: 12px; }
 .made { margin-bottom: 20px; border-color: var(--astra-accent); }
 .made p { margin: 0 0 10px; }
 .token { flex: 1 1 320px; }

@@ -31,6 +31,11 @@ export type ScanState = 'queued' | 'running' | 'completed' | 'stopped' | 'failed
 export const SCAN_STATE_LABEL: Record<string, string> = {
   queued: 'Waiting to start', running: 'Running', completed: 'Completed', stopped: 'Stopped', failed: 'Failed', budget_exhausted: 'Stopped at the token limit',
 }
+/** How far a running scan is, as a whole percent of its planned rules; null before the plan is known. */
+export function scanProgress(c: ScanCounters): number | null {
+  if (!c.planned) return null
+  return Math.max(0, Math.min(100, Math.round(100 * (c.answered ?? c.assessed ?? 0) / c.planned)))
+}
 export const scanActive = (state: string) => state === 'queued' || state === 'running'
 
 export const PHASE_LABEL: Record<string, string> = {

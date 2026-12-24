@@ -1,5 +1,5 @@
-import { expect, test } from 'vitest'
-import { quietMinutes, rawTokens, tokenBreakdown, tokensPerRule, type ScanRow } from '../app/utils/scans'
+import { describe, expect, it, test } from 'vitest'
+import { quietMinutes, scanProgress, rawTokens, tokenBreakdown, tokensPerRule, type ScanRow } from '../app/utils/scans'
 
 const scan = (tokensUsed: number, counters: ScanRow['counters'], state = 'completed') => ({ tokensUsed, counters, state }) as ScanRow
 
@@ -40,4 +40,18 @@ test('the raw total is shown beside the counted one only when caching made them 
   expect(rawTokens(d, 400)).toBe(1000)
   expect(rawTokens({ ...d, cachedInput: 0 }, 1000)).toBeNull()
   expect(rawTokens(undefined, 400)).toBeNull()
+})
+
+describe('scanProgress', () => {
+  it('is null until the scan knows how many rules it will read', () => {
+    expect(scanProgress({})).toBeNull()
+    expect(scanProgress({ planned: 0, answered: 0 })).toBeNull()
+  })
+  it('is the share of planned rules answered, as a whole percent', () => {
+    expect(scanProgress({ planned: 246, answered: 56 })).toBe(23)
+    expect(scanProgress({ planned: 10, assessed: 3 })).toBe(30)
+  })
+  it('never passes 100', () => {
+    expect(scanProgress({ planned: 4, answered: 9 })).toBe(100)
+  })
 })
