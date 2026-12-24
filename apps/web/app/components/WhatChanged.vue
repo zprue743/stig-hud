@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { CAUSE_LABEL, FACT_QUESTION, type RegressionView } from '~/utils/scans'
+import { requestLabel } from '~/utils/fixes'
 
 /** Why a rule that was Not a finding is now proposed Open: facts from git and the database, never the model's guess (spec 8.1). */
 const props = defineProps<{ regression: RegressionView }>()
@@ -40,7 +41,7 @@ const range = computed(() => (!props.regression.fromCommit ? '' : same.value ? `
             <span class="c-subject">{{ subject(c.message) }}</span>
           </p>
           <p class="muted c-meta">
-            {{ c.author }}, {{ when(c.date) }}<template v-if="c.prNumber">, <a v-if="c.prUrl" :href="c.prUrl" target="_blank" rel="noopener noreferrer">request {{ c.prNumber }}</a><template v-else>request {{ c.prNumber }}</template></template>
+            {{ c.author }}, {{ when(c.date) }}<template v-if="c.prNumber">, <a v-if="c.prUrl" :href="c.prUrl" target="_blank" rel="noopener noreferrer">{{ requestLabel(regression.requestName, c.prNumber) }}</a><template v-else>{{ requestLabel(regression.requestName, c.prNumber) }}</template></template>
           </p>
           <p class="mono c-files">{{ c.files.filter((f) => regression.relevantFiles.includes(f)).join(', ') }}</p>
         </li>

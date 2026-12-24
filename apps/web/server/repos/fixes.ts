@@ -1,7 +1,7 @@
 import { branchName, draftFix as realDraftFix, reviewFix as realReviewFix, pullRequestBody, runScan as realRunScan, type FindingCheck, type FixChange, type Model, type ModelRoleName, type Pack, type ScanInput, type ScanResult, type Workspace } from '@astra/ai'
 import { structuredPatch } from 'diff'
 import { patchOf } from './fix-patch'
-import { and, desc, eq, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm'
+import { and, arrayContains, desc, eq, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm'
 import type { Db } from '../db/client'
 import { checklistItems, codeHosts, fixes, repositories, users } from '../db/schema'
 import { codeHostFor } from '../codehost'
@@ -253,9 +253,15 @@ const summaryOf = (f: FixRow, kind: string | null, name: string | null): FixSumm
 const joined = (db: Db) => db.select({ fix: fixes, kind: codeHosts.kind, capabilities: codeHosts.capabilities, name: users.name, defaultBranch: repositories.defaultBranch }).from(fixes)
   .innerJoin(repositories, eq(repositories.id, fixes.repositoryId)).leftJoin(codeHosts, eq(codeHosts.id, repositories.codeHostId)).leftJoin(users, eq(users.id, fixes.createdBy))
 
-export async function listFixes(db: Db, repositoryId: string, limit = 100): Promise<FixSummary[]> {
-  const rows = await joined(db).where(eq(fixes.repositoryId, repositoryId)).orderBy(desc(fixes.createdAt)).limit(limit)
+/** A repository's fixes, newest first; with a group ID, only those for that rule. */
+export async function listFixes(db: Db, repositoryId: string, groupId?: string, limit = 100): Promise<FixSummary[]> {
+  const rows = await joined(db).where(and(eq(fixes.repositoryId, repositoryId), groupId ? arrayContains(fixes.groupIds, [groupId]) : undefined)).orderBy(desc(fixes.createdAt)).limit(limit)
   return rows.map((r) => summaryOf(r.fix, r.kind, r.name))
+}
+
+/** What a request is called on the repository's code host, also when it has no fixes yet. */
+export async function requestNameOf(db: Db, repositoryId: string): Promise<string> {
+  return requestName((await repositoryOf(db, repositoryId)).hostKind)
 }
 
 /** The drafted change as a patch for `git apply`, with the name to save it under. */

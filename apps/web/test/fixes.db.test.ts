@@ -371,6 +371,17 @@ test('the screens say merge request for a GitLab repository', async () => {
   expect((await listFixes(db(), s.repositoryId))[0]!.requestName).toBe('merge request')
 })
 
+test('the list can be narrowed to one rule, and names the request before any fix exists', async () => {
+  const s = await setup()
+  await db().update(codeHosts).set({ kind: 'gitlab' })
+  const viewer = await signInAs(db(), { teams: { [s.teamId]: 'viewer' } })
+  const list = async (groupId?: string) => (await viewer.send('GET', `/api/fixes?repositoryId=${s.repositoryId}${groupId ? `&groupId=${groupId}` : ''}`)).body
+  expect(await list()).toEqual({ requestName: 'merge request', fixes: [] })
+  const id = await startFix(db(), { repositoryId: s.repositoryId, groupIds: [COOKIE] }, s.userId)
+  expect((await list(COOKIE)).fixes.map((f: { id: string }) => f.id)).toEqual([id])
+  expect((await list(SAML)).fixes).toEqual([])
+})
+
 test('fixes belong to a team: reviewers of the team work with them, viewers and other teams do not', async () => {
   const s = await setup()
   const reviewer = await signInAs(db(), { teams: { [s.teamId]: 'reviewer' } })

@@ -10,6 +10,8 @@ export interface RegressionView {
   causes: RegressionCause[]; commits: RegressionCommit[]; relevantFiles: string[]; changedFacts: string[]
   modelChanged: boolean; packChanged: boolean; fromCommit: string; toCommit: string; compared: boolean; modelFrom: string; modelTo: string
   ruleText?: { before: string; after: string } | null
+  /** "pull request" or "merge request", as the repository's code host calls it. */
+  requestName: string
 }
 /** The spec's wording for each cause (section 8.1). */
 export const CAUSE_LABEL: Record<RegressionCause, string> = {

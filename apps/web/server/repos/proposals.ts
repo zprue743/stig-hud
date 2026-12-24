@@ -1,7 +1,7 @@
 import { isCatI, type Confidence, type Severity, type Status } from '@astra/core'
 import { and, asc, eq, inArray } from 'drizzle-orm'
 import { webLinks } from '../codehost/links'
-import type { CodeHostKind } from '../codehost/types'
+import { CHANGE_REQUEST_NAME, type CodeHostKind } from '../codehost/types'
 import type { Db } from '../db/client'
 import type { StoredRegression } from './scans'
 import { checklistItems, checklists, codeHosts, evidence, itemEvents, proposals, repositories, rules, scans } from '../db/schema'
@@ -182,6 +182,7 @@ export async function regressionView(db: Db, itemId: string, regression: StoredR
   }
   return {
     ...regression,
+    requestName: CHANGE_REQUEST_NAME[(row?.hostKind as CodeHostKind | null) ?? 'github'],
     commits: regression.commits.map((c) => ({ ...c, url: links?.commit(c.sha) ?? null, prUrl: links && c.prNumber ? links.changeRequest(c.prNumber) : null })),
     ruleText,
   }
