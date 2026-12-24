@@ -147,6 +147,43 @@ describe.skipIf(!hasHelm)('the Helm chart', () => {
     expect(fail(['baseUrl=https://astra.example.test', 'existingSecret=astra']).stderr).toMatch(/auth\.oidc\.issuer/)
   })
 
+  test('the address can come from a domain and a host prefix instead of baseUrl', () => {
+    const base = ['existingSecret=astra', 'auth.oidc.issuer=https://sso.example.test/realms/main', 'auth.oidc.clientId=astra', 'auth.oidc.adminGroup=/ASTRA/Admins']
+    expect(env(render(['domain=apps.example.test'], base)).NUXT_PUBLIC_BASE_URL.value).toBe('https://astra.apps.example.test')
+    expect(env(render(['domain=apps.example.test', 'subdomain=stig'], base)).NUXT_PUBLIC_BASE_URL.value).toBe('https://stig.apps.example.test')
+    expect(env(render(['domain=apps.example.test'])).NUXT_PUBLIC_BASE_URL.value).toBe('https://astra.example.test')
+  })
+
+  test('OIDC settings can all come from a Secret the identity platform writes', () => {
+    const docs = render(['auth.oidc.existingSecret=astra-sso'], ['baseUrl=https://astra.example.test', 'existingSecret=astra', 'auth.oidc.adminGroup=/ASTRA/Admins'])
+    const e = env(docs)
+    for (const name of ['ASTRA_OIDC_ISSUER', 'ASTRA_OIDC_CLIENT_ID', 'ASTRA_OIDC_CLIENT_SECRET']) expect(e[name].valueFrom.secretKeyRef, name).toEqual({ name: 'astra-sso', key: name })
+    expect((container(docs).env as Doc[]).filter((v) => v.name === 'ASTRA_OIDC_CLIENT_SECRET')).toHaveLength(1)
+  })
+
+  test('the access file can come from a ConfigMap that already exists', () => {
+    const docs = render(['accessConfigMap=astra-access'], ['baseUrl=https://astra.example.test', 'existingSecret=astra', 'auth.oidc.issuer=https://sso.example.test/realms/main', 'auth.oidc.clientId=astra'])
+    const pod = one(docs, 'Deployment').spec.template.spec
+    const volume = (pod.volumes as Doc[]).find((v) => v.configMap?.name === 'astra-access')!
+    const mount = (container(docs).volumeMounts as Doc[]).find((m) => m.name === volume.name)!
+    expect(mount.readOnly).toBe(true)
+    expect(env(docs).ASTRA_ACCESS_FILE.value).toBe(`${mount.mountPath}/astra.access.yaml`)
+    const both = spawnSync('helm', ['template', 'astra', chart, ...[...REQUIRED, 'accessConfigMap=a', 'accessFile=teams: []'].flatMap((s) => ['--set-string', s])], { encoding: 'utf8' })
+    expect(both.stderr).toMatch(/accessFile or accessConfigMap/)
+  })
+
+  test('extra volumes and mounts are passed through, for a trust bundle the platform provides', () => {
+    const docs = render(['extraVolumes[0].name=trust', 'extraVolumes[0].configMap.name=trust-bundle', 'extraVolumeMounts[0].name=trust', 'extraVolumeMounts[0].mountPath=/etc/trust'])
+    expect(one(docs, 'Deployment').spec.template.spec.volumes).toContainEqual({ name: 'trust', configMap: { name: 'trust-bundle' } })
+    expect(container(docs).volumeMounts).toContainEqual({ name: 'trust', mountPath: '/etc/trust' })
+  })
+
+  test('a Bedrock role is put on the service account for the cluster to hand out credentials', () => {
+    const docs = render(['bedrock.region=us-gov-west-1', 'bedrock.roleArn=arn:aws-us-gov:iam::111122223333:role/astra-bedrock', 'serviceAccount.annotations.example\\.test/role=reader'])
+    expect(one(docs, 'ServiceAccount').metadata.annotations).toEqual({ 'example.test/role': 'reader', 'eks.amazonaws.com/role-arn': 'arn:aws-us-gov:iam::111122223333:role/astra-bedrock' })
+    expect(one(render(), 'ServiceAccount').metadata.annotations).toBeUndefined()
+  })
+
   test('the chart passes helm lint', () => {
     const r = spawnSync('helm', ['lint', chart, ...REQUIRED.flatMap((s) => ['--set-string', s])], { encoding: 'utf8' })
     expect(r.stdout + r.stderr).toMatch(/0 chart\(s\) failed/)

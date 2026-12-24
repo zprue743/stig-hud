@@ -15,6 +15,9 @@ replicaCount: 1
 
 # Required. The address people use to reach ASTRA, with no trailing slash, for example https://astra.example.com.
 baseUrl: ""
+# Instead of baseUrl: with a domain set and baseUrl empty, the address is https://<subdomain>.<domain>.
+domain: ""
+subdomain: astra
 
 # Required. Name of a Secret in the same namespace with these keys:
 #   ASTRA_SECRET              at least 32 random characters; signs sessions and encrypts stored keys
@@ -33,6 +36,10 @@ auth:
     # Members of this identity-provider group are ASTRA admins.
     adminGroup: ""
     groupsClaim: groups
+    # Instead of issuer, clientId and the client secret in existingSecret: the name of a Secret with the keys
+    # ASTRA_OIDC_ISSUER, ASTRA_OIDC_CLIENT_ID and ASTRA_OIDC_CLIENT_SECRET, for a platform that registers
+    # the client and writes the Secret itself. The pod waits until the Secret exists.
+    existingSecret: ""
   github:
     clientId: ""
     # Web address of a GitHub Enterprise Server to sign in against. Empty means github.com.
@@ -40,6 +47,8 @@ auth:
 
 # Optional. Teams and group mappings as YAML, applied at every start (the access file of docs/configuration.md).
 accessFile: ""
+# Instead of accessFile: the name of an existing ConfigMap with the key astra.access.yaml.
+accessConfigMap: ""
 
 # Optional. PEM certificates of a private certificate authority, for an identity provider, code host
 # or AI endpoint whose certificate public authorities do not vouch for (a self-managed GitLab, for example).
@@ -58,6 +67,9 @@ bedrock:
   fips: false
   # Host of a VPC interface endpoint, for a cluster with no route to the public AWS endpoints.
   endpoint: ""
+  # On Amazon EKS with IAM roles for service accounts: the role to assume. Sets the
+  # eks.amazonaws.com/role-arn annotation on the service account.
+  roleArn: ""
 
 # Where STIG releases may come from. Use "bundled,upload" on a network with no route to DISA.
 stigSources: ""
@@ -96,6 +108,10 @@ scratchSizeLimit: 2Gi
 
 # Extra environment variables, as a list of {name, value} or {name, valueFrom}. For example a proxy.
 additionalEnv: []
+
+# Extra volumes and mounts for the pod, in Kubernetes form. For example a certificate bundle the platform provides.
+extraVolumes: []
+extraVolumeMounts: []
 
 podAnnotations: {}
 podLabels: {}

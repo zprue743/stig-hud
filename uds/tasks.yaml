@@ -1,0 +1,69 @@
+# Entry points for `uds run`, from this folder. The shared tasks are referenced by address at a
+# pinned version, not copied here.
+# yaml-language-server: $schema=https://raw.githubusercontent.com/defenseunicorns/uds-cli/refs/heads/main/tasks.schema.json
+includes:
+  - test: ./tasks/test.yaml
+  - create: https://raw.githubusercontent.com/defenseunicorns/uds-common/v1.35.0/tasks/create.yaml
+  - deploy: https://raw.githubusercontent.com/defenseunicorns/uds-common/v1.35.0/tasks/deploy.yaml
+  - setup: https://raw.githubusercontent.com/defenseunicorns/uds-common/v1.35.0/tasks/setup.yaml
+  - lint: https://raw.githubusercontent.com/defenseunicorns/uds-common/v1.35.0/tasks/lint.yaml
+  - upgrade: https://raw.githubusercontent.com/defenseunicorns/uds-common/v1.35.0/tasks/upgrade.yaml
+
+variables:
+  - name: NEXT_MODE
+    default: "true"
+  - name: IMAGE
+    default: "zarf.internal/astra:0.1.0"
+
+tasks:
+  - name: default
+    description: Build everything, start a local cluster with UDS Core, deploy the bundle and run the tests
+    actions:
+      - task: create-dev-package
+      - task: setup:k3d-test-cluster
+      - task: deploy-and-test
+
+  - name: build-image
+    description: Build the ASTRA image from this repository into the local Docker daemon
+    actions:
+      - cmd: docker build -t "${IMAGE}" ..
+
+  - name: create-dev-package
+    description: Build the image and the package
+    actions:
+      - task: build-image
+      - task: create:package
+        with:
+          options: "--skip-sbom"
+
+  - name: deploy-and-test
+    description: Deploy the bundle to the current cluster and run the tests
+    actions:
+      - task: create:test-bundle
+      - task: deploy:test-bundle
+      - task: test:all
+
+  - name: dev
+    description: Rebuild and redeploy on a cluster that is already running
+    actions:
+      - task: create-dev-package
+      - task: create:test-bundle
+      - task: deploy:test-bundle
+
+  # The two names release validation expects.
+  - name: test-install
+    description: Deploy this build to a new cluster and test it
+    actions:
+      - task: create-dev-package
+      - task: setup:k3d-test-cluster
+      - task: deploy-and-test
+
+  - name: test-upgrade
+    description: Deploy the latest published release, then this build over it, and test. Needs a published release, so it cannot pass before the first one.
+    actions:
+      - task: upgrade:create-latest-tag-bundle
+      - task: setup:k3d-test-cluster
+      - task: deploy:test-bundle
+      - task: test:before-upgrade
+      - task: create-dev-package
+      - task: deploy-and-test

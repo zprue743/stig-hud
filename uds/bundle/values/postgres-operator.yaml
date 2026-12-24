@@ -1,0 +1,17 @@
+# One small Postgres cluster for ASTRA. The user is named <namespace>.<user>, which makes the
+# operator write its credentials Secret into ASTRA's namespace.
+uds-postgres-config:
+  postgresql:
+    enabled: true
+    teamId: "uds"
+    version: "15"
+    numberOfInstances: 2
+    volume:
+      size: "10Gi"
+    users:
+      astra.astra: []
+    databases:
+      astra: astra.astra
+    # The database side of the network rule: let ASTRA's namespace in.
+    ingress:
+      - remoteNamespace: astra

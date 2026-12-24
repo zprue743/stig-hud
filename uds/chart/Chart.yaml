@@ -1,0 +1,5 @@
+apiVersion: v2
+name: uds-astra-config
+description: What ASTRA needs from UDS Core. The Package resource, the access file, and the Secret that carries the database address.
+type: application
+version: 0.1.0

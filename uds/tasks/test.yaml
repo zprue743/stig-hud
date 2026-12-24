@@ -1,0 +1,116 @@
+# What `uds run test:all` checks on a cluster where the bundle is deployed.
+# yaml-language-server: $schema=https://raw.githubusercontent.com/defenseunicorns/uds-cli/refs/heads/main/tasks.schema.json
+includes:
+  - setup: https://raw.githubusercontent.com/defenseunicorns/uds-common/v1.35.0/tasks/setup.yaml
+
+variables:
+  - name: TEST_PASSWORD
+    default: "unicorn123!@#UN"
+
+tasks:
+  - name: all
+    actions:
+      - task: ready
+      - task: reachable
+      - task: keycloak
+      - task: journey
+
+  - name: ready
+    description: The Package resource is Ready and the app is running
+    actions:
+      - description: ASTRA Package resource
+        wait:
+          cluster:
+            kind: Package
+            name: astra
+            namespace: astra
+            condition: "'{.status.phase}'=Ready"
+      - description: ASTRA Deployment
+        wait:
+          cluster:
+            kind: Deployment
+            name: astra
+            namespace: astra
+            condition: Available
+
+  - name: reachable
+    description: ASTRA answers through the tenant gateway
+    actions:
+      - maxRetries: 30
+        cmd: |
+          STATUS=$(curl -L -o /dev/null -s -w "%{http_code}" https://astra.uds.dev/api/health)
+          echo "ASTRA health: ${STATUS}"
+          if [ "${STATUS}" != "200" ]; then
+            sleep 10
+            exit 1
+          fi
+
+  - name: keycloak
+    description: The groups and people the tests sign in as
+    actions:
+      - task: setup:keycloak-admin-user
+      - description: Make the test groups
+        cmd: |
+          PASSWORD=$(./zarf tools kubectl get secret -n keycloak keycloak-admin-password -o jsonpath='{.data.password}' | base64 -d)
+          TOKEN=$(curl -sSf "https://keycloak.admin.uds.dev/realms/master/protocol/openid-connect/token" \
+            --data-urlencode "username=admin" --data-urlencode "password=${PASSWORD}" \
+            --data-urlencode "client_id=admin-cli" --data-urlencode "grant_type=password" | ./zarf tools yq .access_token)
+          for GROUP in astra-payments astra-ledger astra-leadership; do
+            # 409 means the group is already there.
+            CODE=$(curl -sS -o /dev/null -w "%{http_code}" "https://keycloak.admin.uds.dev/admin/realms/uds/groups" \
+              -H "Authorization: Bearer ${TOKEN}" -H "Content-Type: application/json" --data "{\"name\": \"${GROUP}\"}")
+            if [ "${CODE}" != "201" ] && [ "${CODE}" != "409" ]; then
+              echo "Could not make the group ${GROUP}: HTTP ${CODE}"
+              exit 1
+            fi
+          done
+      - task: setup:keycloak-user
+        with:
+          username: astra-admin
+          group: "/UDS Core/Admin"
+          password: ${TEST_PASSWORD}
+      - task: setup:keycloak-user
+        with:
+          username: astra-payments
+          group: "/astra-payments"
+          password: ${TEST_PASSWORD}
+      - task: setup:keycloak-user
+        with:
+          username: astra-ledger
+          group: "/astra-ledger"
+          password: ${TEST_PASSWORD}
+      - task: setup:keycloak-user
+        with:
+          username: astra-leader
+          group: "/astra-leadership"
+          password: ${TEST_PASSWORD}
+      - task: setup:keycloak-user
+        with:
+          username: astra-nobody
+          group: ""
+          password: ${TEST_PASSWORD}
+
+  - name: journey
+    description: Sign in through Keycloak and use ASTRA in a browser
+    actions:
+      - dir: tests
+        cmd: |
+          docker run --rm --network=host --shm-size=1g \
+            --user "$(id -u):$(id -g)" -e HOME=/tmp -e NPM_CONFIG_CACHE=/tmp/.npm \
+            -e TEST_PASSWORD="${TEST_PASSWORD}" \
+            -v "$(pwd)":/tests -w /tests \
+            mcr.microsoft.com/playwright:v1.63.0 \
+            bash -c "npm install --no-audit --no-fund && npx playwright test"
+
+  - name: before-upgrade
+    description: Leave a checklist behind on the old release, for the upgrade test to find
+    actions:
+      - task: keycloak
+      - dir: tests
+        cmd: |
+          docker run --rm --network=host --shm-size=1g \
+            --user "$(id -u):$(id -g)" -e HOME=/tmp -e NPM_CONFIG_CACHE=/tmp/.npm \
+            -e TEST_PASSWORD="${TEST_PASSWORD}" \
+            -v "$(pwd)":/tests -w /tests \
+            mcr.microsoft.com/playwright:v1.63.0 \
+            bash -c "npm install --no-audit --no-fund && npx playwright test journey.spec.ts"

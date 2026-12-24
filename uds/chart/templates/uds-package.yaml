@@ -1,0 +1,111 @@
+{{- /*
+  How ASTRA joins UDS Core: one exposed address, one sign-in client, and the few places it may call.
+  Every rule names the app's pods, a port and a reason. Nothing is opened to "Anywhere".
+*/ -}}
+{{- $app := dict "app.kubernetes.io/name" "astra" -}}
+{{- $address := printf "https://%s.%s" .Values.subdomain .Values.domain -}}
+{{- $outside := list -}}
+{{- range .Values.codeHosts }}{{ $outside = append $outside (dict "host" . "why" (printf "Code host %s" .)) }}{{ end -}}
+{{- with .Values.bedrock.region -}}
+{{- $fips := ternary "-fips" "" (default false $.Values.bedrock.fips) -}}
+{{- if $.Values.bedrock.endpoint -}}
+{{- $outside = append $outside (dict "host" $.Values.bedrock.endpoint "why" "Amazon Bedrock through the private endpoint") -}}
+{{- else -}}
+{{- $outside = append $outside (dict "host" (printf "bedrock-runtime%s.%s.amazonaws.com" $fips .) "why" "Amazon Bedrock model calls") -}}
+{{- $outside = append $outside (dict "host" (printf "bedrock%s.%s.amazonaws.com" $fips .) "why" "Amazon Bedrock model listing") -}}
+{{- end -}}
+{{- $outside = append $outside (dict "host" (printf "sts.%s.amazonaws.com" .) "why" "AWS credentials for the service account") -}}
+{{- end -}}
+{{- if and (not .Values.postgres.internal) (not .Values.postgres.remoteCidr) -}}
+{{- fail "With postgres.internal=false, set postgres.remoteCidr to the network range of the database (for example its subnet), so the network rule can name it." -}}
+{{- end -}}
+apiVersion: uds.dev/v1alpha1
+kind: Package
+metadata:
+  name: astra
+  namespace: {{ .Release.Namespace }}
+spec:
+  # The trust bundle UDS Core writes into this namespace. A change to it restarts the pod.
+  caBundle:
+    configMap:
+      name: uds-trust-bundle
+      key: ca-bundle.pem
+      labels:
+        uds.dev/pod-reload: "true"
+  network:
+    serviceMesh:
+      mode: ambient
+    expose:
+      - service: astra
+        selector:
+          {{- toYaml $app | nindent 10 }}
+        gateway: tenant
+        host: {{ .Values.subdomain | quote }}
+        port: 80
+        targetPort: 3000
+        uptime:
+          checks:
+            paths:
+              - /api/health
+    allow:
+      - description: "ASTRA database"
+        direction: Egress
+        selector:
+          {{- toYaml $app | nindent 10 }}
+        {{- if .Values.postgres.internal }}
+        remoteNamespace: {{ .Values.postgres.namespace | quote }}
+        remoteSelector:
+          {{- toYaml .Values.postgres.selector | nindent 10 }}
+        {{- else }}
+        remoteCidr: {{ .Values.postgres.remoteCidr | quote }}
+        {{- end }}
+        port: {{ .Values.postgres.port }}
+      # Native sign-in talks to Keycloak from the server, which the operator does not open by itself.
+      - description: "Keycloak, inside the cluster"
+        direction: Egress
+        selector:
+          {{- toYaml $app | nindent 10 }}
+        remoteNamespace: keycloak
+        remoteSelector:
+          app.kubernetes.io/name: keycloak
+        port: 8080
+      - description: "Keycloak issuer address, through the tenant gateway"
+        direction: Egress
+        selector:
+          {{- toYaml $app | nindent 10 }}
+        remoteNamespace: istio-tenant-gateway
+        remoteSelector:
+          app: tenant-ingressgateway
+        port: 443
+      {{- range $outside }}
+      - description: {{ .why | quote }}
+        direction: Egress
+        selector:
+          {{- toYaml $app | nindent 10 }}
+        serviceAccount: astra
+        remoteHost: {{ .host | quote }}
+        remoteProtocol: TLS
+        port: 443
+      {{- end }}
+      {{- with .Values.additionalNetworkAllow }}
+      {{- toYaml . | nindent 6 }}
+      {{- end }}
+  sso:
+    - name: ASTRA Login
+      clientId: uds-astra
+      protocol: openid-connect
+      redirectUris:
+        - {{ printf "%s/auth/oidc" $address | quote }}
+      {{- with .Values.sso.requiredGroups }}
+      groups:
+        anyOf:
+          {{- toYaml . | nindent 10 }}
+      {{- end }}
+      secretConfig:
+        name: astra-sso
+        labels:
+          uds.dev/pod-reload: "true"
+        template:
+          ASTRA_OIDC_ISSUER: {{ printf "https://sso.%s/realms/uds" .Values.domain | quote }}
+          ASTRA_OIDC_CLIENT_ID: "clientField(clientId)"
+          ASTRA_OIDC_CLIENT_SECRET: "clientField(secret)"

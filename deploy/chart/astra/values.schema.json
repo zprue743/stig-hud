@@ -15,6 +15,11 @@
     "replicaCount": { "type": "integer", "minimum": 1 },
     "baseUrl": { "type": "string", "pattern": "^$|^https?://[^/]+" },
     "existingSecret": { "type": "string" },
+    "domain": { "type": "string" },
+    "subdomain": { "type": "string", "minLength": 1 },
+    "accessConfigMap": { "type": "string" },
+    "extraVolumes": { "type": "array", "items": { "type": "object" } },
+    "extraVolumeMounts": { "type": "array", "items": { "type": "object" } },
     "auth": {
       "type": "object",
       "properties": {
@@ -25,7 +30,8 @@
             "issuer": { "type": "string" },
             "clientId": { "type": "string" },
             "adminGroup": { "type": "string" },
-            "groupsClaim": { "type": "string", "minLength": 1 }
+            "groupsClaim": { "type": "string", "minLength": 1 },
+            "existingSecret": { "type": "string" }
           },
           "additionalProperties": false
         },
@@ -46,7 +52,7 @@
     },
     "bedrock": {
       "type": "object",
-      "properties": { "region": { "type": "string" }, "fips": { "type": "boolean" }, "endpoint": { "type": "string" } },
+      "properties": { "region": { "type": "string" }, "fips": { "type": "boolean" }, "endpoint": { "type": "string" }, "roleArn": { "type": "string" } },
       "additionalProperties": false
     },
     "stigSources": { "type": "string" },

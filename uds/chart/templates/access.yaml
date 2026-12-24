@@ -1,0 +1,17 @@
+{{- /* ASTRA's access file: who the admins are, and which groups belong to which team. Applied at every start. */ -}}
+{{- $access := dict "admins" (dict "groups" (.Values.sso.adminGroups | default list)) -}}
+{{- with .Values.access.teams }}{{ $_ := set $access "teams" . }}{{ end -}}
+{{- with .Values.access.allTeams }}{{ $_ := set $access "allTeams" . }}{{ end -}}
+{{- if not .Values.sso.adminGroups -}}
+{{- fail "Set sso.adminGroups to at least one Keycloak group, or nobody could administer ASTRA." -}}
+{{- end -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: astra-access
+  namespace: {{ .Release.Namespace }}
+  labels:
+    uds.dev/pod-reload: "true"
+data:
+  astra.access.yaml: |
+    {{- toYaml $access | nindent 4 }}

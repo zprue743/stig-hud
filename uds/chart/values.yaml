@@ -1,0 +1,64 @@
+# Inputs to the UDS side of ASTRA. docs/configuration.md explains each one.
+
+# Base domain of the cluster. ASTRA is served at https://<subdomain>.<domain> and signs in at https://sso.<domain>.
+domain: "uds.dev"
+subdomain: "astra"
+
+sso:
+  # Keycloak groups whose members may sign in at all. Empty means anyone in the realm reaches ASTRA,
+  # which then refuses people who are in no mapped group.
+  requiredGroups: []
+  # Keycloak groups whose members are ASTRA admins.
+  adminGroups:
+    - "/UDS Core/Admin"
+
+# Teams and the groups that belong to them, in the form of ASTRA's access file:
+#   teams:
+#     - name: Payments
+#       groups:
+#         - { group: /Payments/Engineers, role: reviewer }
+#   allTeams:
+#     - { group: /Security Office, role: viewer }
+access:
+  teams: []
+  allTeams: []
+
+postgres:
+  # true: a Postgres cluster in this Kubernetes cluster (the postgres-operator package of the bundle).
+  # false: a database outside the cluster. Set host and remoteCidr, and create the credentials Secret yourself.
+  internal: true
+  host: "pg-cluster.postgres.svc.cluster.local"
+  port: 5432
+  database: "astra"
+  # Appended to the connection string, for example "?sslmode=require" for an outside database.
+  connectionOptions: ""
+  # Where the pods of an in-cluster database are, for the network rule.
+  namespace: "postgres"
+  selector:
+    cluster-name: pg-cluster
+  # The network range of an outside database, for example the database subnet: "10.0.8.0/24".
+  remoteCidr: ""
+  # A Secret in ASTRA's namespace holding the user name and password. The default is the one postgres-operator writes.
+  credentialsSecret:
+    name: "astra.astra.pg-cluster.credentials.postgresql.acid.zalan.do"
+    usernameKey: username
+    passwordKey: password
+  # For development only: a user name and password given directly. They end up in the stored package values, so use the Secret anywhere real.
+  username: ""
+  password: ""
+
+# Host names of the code hosts ASTRA may reach: a self-managed GitLab, a GitHub Enterprise Server,
+# or the public ones (api.github.com, github.com, codeload.github.com, gitlab.com) when they are wanted.
+codeHosts: []
+
+# Amazon Bedrock with no stored key. Set the region to turn it on.
+bedrock:
+  region: ""
+  fips: false
+  # Host of a VPC interface endpoint, for a cluster with no route to the public Bedrock endpoints.
+  endpoint: ""
+  # IAM role for ASTRA's service account (IAM roles for service accounts on EKS).
+  roleArn: ""
+
+# Extra network rules, in the form of the Package resource's network.allow entries.
+additionalNetworkAllow: []

@@ -1,0 +1,29 @@
+# Package values for ASTRA, filled from the bundle variables when the bundle is deployed.
+# Only built-in template functions are used here.
+domain: {{ printf "%q" .vars.domain }}
+
+sso:
+  requiredGroups: [{{ range $i, $g := .vars.required_groups }}{{ if $i }}, {{ end }}{{ printf "%q" $g }}{{ end }}]
+  adminGroups: [{{ range $i, $g := .vars.admin_groups }}{{ if $i }}, {{ end }}{{ printf "%q" $g }}{{ end }}]
+
+access:
+  teams:
+    {{- range .vars.teams }}
+    - name: {{ printf "%q" .name }}
+      groups:
+        {{- range .groups }}
+        - { group: {{ printf "%q" .group }}, role: {{ printf "%q" .role }} }
+        {{- end }}
+    {{- end }}
+  allTeams:
+    {{- range .vars.all_teams }}
+    - { group: {{ printf "%q" .group }}, role: {{ printf "%q" .role }} }
+    {{- end }}
+
+codeHosts: [{{ range $i, $h := .vars.code_hosts }}{{ if $i }}, {{ end }}{{ printf "%q" $h }}{{ end }}]
+
+bedrock:
+  region: {{ printf "%q" .vars.bedrock.region }}
+  fips: {{ .vars.bedrock.fips }}
+  endpoint: {{ printf "%q" .vars.bedrock.endpoint }}
+  roleArn: {{ printf "%q" .vars.bedrock.role_arn }}

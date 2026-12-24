@@ -1,0 +1,5 @@
+# The image of the upstream flavor. Nothing else belongs in this file.
+image:
+  repository: zarf.internal/astra
+  tag: "0.1.0"
+  pullPolicy: IfNotPresent

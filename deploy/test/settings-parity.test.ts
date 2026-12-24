@@ -5,7 +5,7 @@ import { expect, test } from 'vitest'
 /**
  * One table in docs/configuration.md lists every setting. This test keeps it honest: a setting the
  * server reads must be in the table, and the table and .env.example must name the same settings.
- * The Helm chart is held to the same table; the UDS package joins when it exists.
+ * The Helm chart and the optional UDS package are held to the same table.
  */
 const root = path.join(import.meta.dirname, '../..')
 const read = (f: string) => readFileSync(path.join(root, f), 'utf8')
@@ -76,4 +76,45 @@ test('the Helm chart can set every setting, and sets none that is not documented
   expect([...set].filter((n) => !table.has(n)).sort()).toEqual([])
   const expected = [...table].filter((n) => !DEVELOPMENT_ONLY.has(n) && !COMPOSE_ONLY.has(n) && !(n in NOT_IN_CHART))
   expect(expected.filter((n) => !set.has(n)).sort()).toEqual([])
+})
+
+/** Settings the optional UDS package decides itself, each for a stated reason. Everything else the chart offers, a deployer of the package can set. */
+const FIXED_BY_UDS_PACKAGE: Record<string, string> = {
+  NUXT_PUBLIC_BASE_URL: 'built from the domain and the host prefix, the same ones the gateway and the sign-in client use',
+  ASTRA_SECRET: 'made once by the config chart and kept in a Secret',
+  DATABASE_URL: 'put together by the config chart from the database credentials',
+  ASTRA_AUTH_MODE: 'UDS requires sign-in through its Keycloak',
+  ASTRA_OIDC_ISSUER: 'written by the UDS operator into the sign-in Secret',
+  ASTRA_OIDC_CLIENT_ID: 'written by the UDS operator into the sign-in Secret',
+  ASTRA_OIDC_CLIENT_SECRET: 'written by the UDS operator into the sign-in Secret',
+  ASTRA_OIDC_ADMIN_GROUP: 'admin groups are set with sso.adminGroups, which becomes the access file',
+  ASTRA_OIDC_GROUPS_CLAIM: 'the UDS realm always uses "groups"',
+  GITHUB_APP_CLIENT_ID: 'GitHub sign-in is not offered on UDS',
+  GITHUB_APP_CLIENT_SECRET: 'GitHub sign-in is not offered on UDS',
+  ASTRA_GITHUB_URL: 'GitHub sign-in is not offered on UDS',
+  ASTRA_ACCESS_FILE: 'rendered by the config chart from sso.adminGroups and access',
+  NODE_EXTRA_CA_CERTS: 'points at the trust bundle UDS Core provides',
+}
+
+test('the UDS package lets a deployer set every chart setting it does not fix for a stated reason', () => {
+  const deployment = read('deploy/chart/astra/templates/deployment.yaml')
+  const excluded = new Set([...read('uds/common/zarf.yaml').matchAll(/^\s+- "\.([A-Za-z]+)"$/gm)].map((m) => m[1]!))
+  expect(excluded.size).toBeGreaterThan(5)
+  // Each environment variable in the chart, with the top-level chart value that decides it.
+  const fixed = new Set<string>()
+  const lines = deployment.split('\n')
+  lines.forEach((line, i) => {
+    const name = /^\s+- name: ([A-Z][A-Z0-9_]+)$/.exec(line)?.[1]
+    if (!name) return
+    // The value is named on the line that opens the block (`with` or `if`), or on the lines of the entry itself.
+    let end = i + 1
+    while (end < lines.length && !/- name: |\{\{-? ?(with|if|end|else|range)/.test(lines[end]!)) end++
+    const own = [lines[i - 1]!, ...lines.slice(i, end)].join('\n')
+    const value = /\.Values\.([A-Za-z]+)|include "astra\.(baseUrl)"/.exec(own)
+    if (!value || excluded.has(value[1] ?? value[2]!)) fixed.add(name)
+  })
+  // Rendered in a loop from the sign-in Secret, so no line names them one by one.
+  for (const name of ['ASTRA_OIDC_ISSUER', 'ASTRA_OIDC_CLIENT_ID', 'ASTRA_OIDC_CLIENT_SECRET']) fixed.add(name)
+  expect([...fixed].filter((n) => !(n in FIXED_BY_UDS_PACKAGE)).sort()).toEqual([])
+  expect(Object.keys(FIXED_BY_UDS_PACKAGE).filter((n) => !fixed.has(n)).sort()).toEqual([])
 })

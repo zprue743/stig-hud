@@ -1,0 +1,39 @@
+# The optional UDS Package for ASTRA. Written from the documented package layout; see README.md.
+# yaml-language-server: $schema=https://raw.githubusercontent.com/defenseunicorns/zarf/main/zarf.schema.json
+kind: ZarfPackageConfig
+metadata:
+  name: astra
+  description: "ASTRA: review repositories against DISA STIGs, on UDS Core"
+  # Stays "dev" in source. A release writes the real version.
+  version: "dev"
+  annotations:
+    dev.uds.title: ASTRA
+    dev.uds.tagline: "Track, fix and audit application STIG findings"
+    dev.uds.categories: "Security, Software Dev"
+    dev.uds.keywords: "STIG, ASD STIG, Compliance, Checklist, POA&M, Code Review"
+    dev.uds.icon: ""
+
+values:
+  files:
+    - zarf-values.yaml
+  schema: zarf-values.schema.json
+
+documentation:
+  configuration: docs/configuration.md
+  justifications: docs/justifications.md
+
+components:
+  - name: astra
+    required: true
+    description: "ASTRA with its own image"
+    import:
+      path: common
+    only:
+      flavor: upstream
+    charts:
+      - name: astra
+        valuesFiles:
+          - values/upstream-values.yaml
+    images:
+      # Built from this repository by `uds run build-image`. The .internal name can never be pulled from the internet by mistake.
+      - zarf.internal/astra:0.1.0

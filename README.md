@@ -49,6 +49,12 @@ The three required settings are `DATABASE_URL` (Compose sets it for you), `ASTRA
 
 Scanning needs steps 3 and 4. The checklist, import and export, reporting and the POA&M work without them.
 
+## Ways to deploy
+
+- **Docker Compose** on one host: the quick start above.
+- **Any Kubernetes cluster**: the Helm chart in `deploy/chart/astra`. [`docs/deploy.md`](docs/deploy.md) walks through an installation, including a self-managed GitLab.
+- **A cluster running UDS Core** (optional): the UDS Package in [`uds/`](uds/README.md) wraps the same Helm chart and adds the gateway, Keycloak sign-in, network rules and a bundle with Postgres. It is written but not yet deployed anywhere.
+
 ## Development
 
 Node 22.22 or newer and pnpm 10.
@@ -86,4 +92,4 @@ The layout is `packages/core` (STIG parsing, checklist rules, file formats, repo
 - The MCP server was run against a local ASTRA with the built command, but has not been used from a real agent session.
 - The catalog sync workflow has not run on GitHub yet. Its script was run locally, where DISA cannot be reached.
 - ASTRA has not been scanned with ASTRA: that needs a model key.
-- Planned and not yet built: an optional UDS package that wraps the Helm chart.
+- The optional UDS package in `uds/` is written but has never been built or deployed. Its charts render and are checked against each other by tests; `uds/README.md` says item by item what is unchecked.

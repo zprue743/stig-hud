@@ -1,0 +1,56 @@
+# What a deployer may set, with the defaults. docs/configuration.md explains every value.
+# Every value here reaches both charts. Anything left out keeps its chart default.
+
+domain: "uds.dev"
+subdomain: "astra"
+
+sso:
+  requiredGroups: []
+  adminGroups:
+    - "/UDS Core/Admin"
+
+access:
+  teams: []
+  allTeams: []
+
+postgres:
+  internal: true
+  host: "pg-cluster.postgres.svc.cluster.local"
+  port: 5432
+  database: "astra"
+  connectionOptions: ""
+  namespace: "postgres"
+  selector:
+    cluster-name: pg-cluster
+  remoteCidr: ""
+  credentialsSecret:
+    name: "astra.astra.pg-cluster.credentials.postgresql.acid.zalan.do"
+    usernameKey: username
+    passwordKey: password
+
+codeHosts: []
+
+bedrock:
+  region: ""
+  fips: false
+  endpoint: ""
+  roleArn: ""
+
+# An airgap has no route to DISA. Add "disa" in front where the cluster can reach dl.dod.cyber.mil,
+# and allow that host with additionalNetworkAllow.
+stigSources: "bundled,upload"
+
+banner:
+  text: ""
+  color: ""
+
+replicaCount: 1
+
+resources:
+  requests:
+    cpu: 250m
+    memory: 512Mi
+  limits:
+    memory: 2Gi
+
+additionalNetworkAllow: []

@@ -1,0 +1,34 @@
+{{- /*
+  The Secret the app chart reads its two secrets from.
+
+  ASTRA_SECRET signs sessions and encrypts stored keys, so it is made once and then kept: an upgrade
+  reads the value already in the cluster. DATABASE_URL is put together from the database's own
+  credentials Secret, which the app cannot read in that form.
+*/ -}}
+{{- $current := lookup "v1" "Secret" .Release.Namespace "astra-env" -}}
+{{- $key := randAlphaNum 48 -}}
+{{- if and $current $current.data (hasKey $current.data "ASTRA_SECRET") }}{{ $key = index $current.data "ASTRA_SECRET" | b64dec }}{{ end -}}
+{{- $pg := .Values.postgres -}}
+{{- $user := $pg.username -}}
+{{- $password := $pg.password -}}
+{{- if not $password -}}
+{{- $credentials := lookup "v1" "Secret" .Release.Namespace $pg.credentialsSecret.name -}}
+{{- if $credentials -}}
+{{- $user = index $credentials.data $pg.credentialsSecret.usernameKey | b64dec -}}
+{{- $password = index $credentials.data $pg.credentialsSecret.passwordKey | b64dec -}}
+{{- else if lookup "v1" "Namespace" "" .Release.Namespace -}}
+{{- /* Rendering against a real cluster (the namespace is there) and the credentials are not: stop with the reason. */ -}}
+{{- fail (printf "The database credentials Secret %q is not in namespace %q. Deploy the database first, or set postgres.credentialsSecret.name to the Secret that holds the user name and password." $pg.credentialsSecret.name .Release.Namespace) -}}
+{{- end -}}
+{{- end -}}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: astra-env
+  namespace: {{ .Release.Namespace }}
+  labels:
+    uds.dev/pod-reload: "true"
+type: Opaque
+stringData:
+  ASTRA_SECRET: {{ $key | quote }}
+  DATABASE_URL: {{ printf "postgres://%s:%s@%s:%v/%s%s" (urlquery $user) (urlquery $password) $pg.host $pg.port $pg.database $pg.connectionOptions | quote }}

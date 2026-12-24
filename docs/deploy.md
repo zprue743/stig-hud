@@ -113,6 +113,20 @@ The role needs `bedrock:InvokeModel`, `bedrock:InvokeModelWithResponseStream`, `
 
 Bedrock support is written against the AWS and AI SDK documentation and tested with stand-ins. It has not been run against a real AWS account, so treat the first connection as a trial.
 
+### Values for a platform that provides the pieces
+
+Some clusters hand an application its address, sign-in client, access file or certificates instead of having you type them. The chart takes each as an ordinary value:
+
+| Value | Instead of | What it expects |
+| --- | --- | --- |
+| `domain`, `subdomain` | `baseUrl` | The address becomes `https://<subdomain>.<domain>` |
+| `auth.oidc.existingSecret` | `auth.oidc.issuer`, `auth.oidc.clientId` and the client secret in `existingSecret` | A Secret with the keys `ASTRA_OIDC_ISSUER`, `ASTRA_OIDC_CLIENT_ID` and `ASTRA_OIDC_CLIENT_SECRET`. The pod waits until it exists |
+| `accessConfigMap` | `accessFile` | A ConfigMap with the key `astra.access.yaml` |
+| `extraVolumes`, `extraVolumeMounts` | `extraCaCerts` | Any volume, for example a certificate bundle; point Node at it with `NODE_EXTRA_CA_CERTS` in `additionalEnv` |
+| `bedrock.roleArn` | the `eks.amazonaws.com/role-arn` annotation under `serviceAccount.annotations` | The IAM role for the service account |
+
+The optional UDS Package in `uds/` is built on exactly these values.
+
 ### What the pod is allowed to do
 
 The container runs as user 1000 with a read-only root filesystem, no added capabilities, no privilege escalation and the default seccomp profile, which meets the `restricted` Pod Security Standard. Its only writable space is an `emptyDir` at `/tmp`, where a repository is unpacked for the length of a scan; `scratchSizeLimit` caps it. It does not use the Kubernetes API and mounts no service account token.

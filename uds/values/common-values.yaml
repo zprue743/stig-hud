@@ -1,0 +1,41 @@
+# What the package fixes in the ASTRA chart on UDS Core, for every flavor. A deployer cannot change these.
+
+# UDS exposes the app through the Package resource, never a chart Ingress.
+ingress:
+  enabled: false
+
+# Rendered by the config chart: ASTRA_SECRET and DATABASE_URL.
+existingSecret: astra-env
+
+auth:
+  # UDS requires sign-in through its Keycloak.
+  mode: oidc
+  oidc:
+    # Written by the UDS operator for the client the Package resource declares.
+    existingSecret: astra-sso
+    groupsClaim: groups
+
+# Rendered by the config chart from sso.adminGroups and access.
+accessConfigMap: astra-access
+
+# The network rules name this service account.
+serviceAccount:
+  create: true
+  name: astra
+
+# The trust bundle UDS Core writes into every package namespace, so private certificate authorities
+# (Keycloak, a self-managed code host, an outside database) are trusted.
+extraVolumes:
+  - name: uds-trust-bundle
+    configMap:
+      name: uds-trust-bundle
+      # Core writes no ConfigMap when no extra authority is configured.
+      optional: true
+extraVolumeMounts:
+  - name: uds-trust-bundle
+    mountPath: /etc/uds/certs
+    readOnly: true
+additionalEnv:
+  # Node adds these to its built-in authorities. A missing file is only a warning.
+  - name: NODE_EXTRA_CA_CERTS
+    value: /etc/uds/certs/ca-bundle.pem

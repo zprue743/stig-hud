@@ -1,0 +1,47 @@
+# Shared by every flavor: the two charts and how package values reach them.
+# Paths are relative to this folder.
+# yaml-language-server: $schema=https://raw.githubusercontent.com/defenseunicorns/zarf/main/zarf.schema.json
+kind: ZarfPackageConfig
+metadata:
+  name: astra-common
+  description: "ASTRA charts shared by every flavor"
+
+components:
+  - name: astra
+    required: true
+    charts:
+      # First, so the Package resource, the access file and the app's Secret exist before the pod starts.
+      - name: uds-astra-config
+        namespace: astra
+        version: 0.1.0
+        localPath: ../chart
+        values:
+          - sourcePath: "."
+            targetPath: "."
+      # The same Helm chart a plain Kubernetes cluster installs, unchanged.
+      - name: astra
+        namespace: astra
+        version: 0.1.0
+        localPath: ../../deploy/chart/astra
+        valuesFiles:
+          - ../values/common-values.yaml
+        values:
+          # Both charts receive every package value, so a setting both need (the domain, Bedrock) is set once.
+          - sourcePath: "."
+            targetPath: "."
+            # What the package fixes. These come only from values/, never from a deployer.
+            excludePaths:
+              - ".image"
+              - ".imagePullSecrets"
+              - ".ingress"
+              - ".service"
+              - ".existingSecret"
+              - ".baseUrl"
+              - ".auth"
+              - ".accessFile"
+              - ".accessConfigMap"
+              - ".extraCaCerts"
+              - ".serviceAccount"
+              - ".additionalEnv"
+              - ".extraVolumes"
+              - ".extraVolumeMounts"
