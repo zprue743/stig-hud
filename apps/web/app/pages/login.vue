@@ -26,7 +26,7 @@ async function devSignIn() {
 
 <template>
   <section class="panel card" aria-labelledby="signin-h">
-    <p class="brand">ASTRA</p>
+    <p class="brand"><AstraMark :size="28" />ASTRA</p>
     <h1 id="signin-h">Sign in</h1>
     <p class="muted">Application Security Tracking, Remediation and Audit.</p>
 
@@ -54,6 +54,6 @@ async function devSignIn() {
 
 <style scoped>
 .card { width: min(420px, 100%); display: grid; gap: 14px; padding: 28px; }
-.brand { font-weight: 700; letter-spacing: 0.02em; }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: 0.02em; }
 .small { font-size: 13px; }
 </style>

@@ -11,6 +11,7 @@
     "typecheck": "nuxt typecheck",
     "test": "vitest run",
     "theme": "node --experimental-strip-types scripts/build-theme.ts",
+    "icons": "node --experimental-strip-types scripts/build-icons.ts",
     "e2e": "node --experimental-strip-types e2e/reset-db.ts && playwright test",
     "smoke": "playwright test --config playwright.smoke.config.ts"
   },

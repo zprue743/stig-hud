@@ -20,19 +20,17 @@ const PATHS = {
   system: 'M3 5h18v12H3zM9 21h6',
   signout: 'M10 4H5v16h5M15 8l4 4-4 4M19 12H9',
   menu: 'M4 7h16M4 12h16M4 17h16',
-  star: 'M12 2l2.2 7.8L22 12l-7.8 2.2L12 22l-2.2-7.8L2 12l7.8-2.2z',
 } as const
 export type IconName = keyof typeof PATHS
 defineProps<{ name: IconName; size?: number }>()
 </script>
 
 <template>
-  <svg class="app-icon" :width="size ?? 18" :height="size ?? 18" viewBox="0 0 24 24" aria-hidden="true" focusable="false" :data-solid="name === 'star' || undefined">
+  <svg class="app-icon" :width="size ?? 18" :height="size ?? 18" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
     <path :d="PATHS[name]" />
   </svg>
 </template>
 
 <style scoped>
 .app-icon { flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-.app-icon[data-solid] { fill: currentColor; stroke: none; }
 </style>

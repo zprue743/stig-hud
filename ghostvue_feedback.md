@@ -19,7 +19,7 @@ Last cleared: 2026-12-23.
 
 - **Version:** 0.7.0. **Doing:** a navigation rail with an icon beside each label, an icon-only theme switch and an icon-only sign-out button.
 - **In the way:** GhostVue has no icon primitive. Checked the component manifests in `@ghostvue/mcp` (nothing named icon, glyph or symbol) and the examples; buttons and links take any slot content but nothing supplies or sizes an icon.
-- **Did instead:** `apps/web/app/components/AppIcon.vue`, sixteen line icons drawn as inline SVG paths, decorative only (`aria-hidden`), colored with `currentColor`.
+- **Did instead:** `apps/web/app/components/AppIcon.vue`, fifteen line icons drawn as inline SVG paths, decorative only (`aria-hidden`), colored with `currentColor`.
 - **Would help:** a small `GhostIcon` that takes a name or an SVG path, sets `aria-hidden` and `focusable="false"`, and sizes with the control it sits in; an icon-only button recipe that insists on an accessible name.
 
 ### A translucent surface color breaks popups that reuse the surface token

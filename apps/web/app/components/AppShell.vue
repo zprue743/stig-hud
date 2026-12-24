@@ -17,7 +17,7 @@ watch(() => route.fullPath, () => { menuOpen.value = false })
   <div class="shell" :style="{ '--astra-banner-h': marking.position === 'off' ? '0px' : '22px' }">
     <MarkingBanner :marking="marking" place="top" />
     <header class="bar">
-      <NuxtLink to="/" class="name"><AppIcon name="star" :size="18" class="mark" />ASTRA</NuxtLink>
+      <NuxtLink to="/" class="name"><AstraMark :size="22" />ASTRA</NuxtLink>
       <GhostDrawer v-model:open="menuOpen" side="start">
         <GhostDrawerTrigger class="btn"><GhostSpinner v-if="busy" class="spin" :label="`${busy} running`" />Menu</GhostDrawerTrigger>
         <GhostDrawerOverlay class="menu-overlay" />
@@ -56,7 +56,7 @@ watch(() => route.fullPath, () => { menuOpen.value = false })
 .content { padding: 26px 32px 56px; min-width: 0; width: 100%; max-width: 1520px; margin-inline: auto; }
 .bar { display: none; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 14px; background: var(--astra-rail); border-bottom: 1px solid var(--astra-line); }
 .name { display: inline-flex; align-items: center; gap: 8px; font-family: var(--astra-display); font-weight: 500; font-size: 14px; color: var(--astra-text); text-decoration: none; letter-spacing: 0.22em; }
-.mark, .spin { color: var(--astra-accent); }
+.spin { color: var(--astra-accent); }
 .menu-overlay { position: fixed; inset: 0; z-index: 50; background: color-mix(in srgb, var(--astra-ground) 70%, transparent); }
 .menu { position: fixed; inset-block: 0; left: 0; z-index: 51; box-sizing: border-box; width: min(300px, calc(100vw - 48px)); padding: 22px 14px; display: flex; flex-direction: column; gap: 22px; overflow-y: auto; background: var(--astra-panel-solid); border-right: 1px solid var(--astra-line); }
 .close { align-self: flex-start; margin-left: 8px; }
