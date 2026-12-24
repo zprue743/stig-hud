@@ -72,4 +72,4 @@ The layout is `packages/core` (STIG parsing, checklist rules, file formats, repo
 - The scan pipeline is covered by tests that use a stand-in model. The accuracy evaluation in `eval/` was run against a real model for a 24-rule sample; a full scan of a real repository by a real model has not yet been run.
 - GitHub Enterprise Server and self-managed GitLab are supported by configuration and tested against simulated responses, not against real servers.
 - The POA&M column names follow the general shape of an eMASS POA&M and should be compared with the template your organization uses. They are defined in one place, `POAM_COLUMNS` in `packages/core/src/poam.ts`.
-- Planned and not yet built: fix pull requests, Amazon Bedrock, a checklist record kept in the repository, webhooks, share links for reports, an MCP server, and a Kubernetes and UDS package.
+- Planned and not yet built: fix pull requests, Amazon Bedrock, a checklist record kept in the repository, webhooks, share links for reports, an MCP server, a Helm chart for Kubernetes (next to be built), and an optional UDS package that wraps the chart.
