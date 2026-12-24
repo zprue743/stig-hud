@@ -88,6 +88,23 @@ describe('runAgent', () => {
     expect(events.filter((e) => e.kind === 'retry')).toHaveLength(1)
   })
 
+  it('gives up on a call the model does not answer in time, tries once more, then reports it', async () => {
+    let calls = 0
+    const model = new MockLanguageModelV4({
+      doGenerate: async (options) => {
+        calls++
+        // A provider that accepts the request and never answers: only the abort signal ends the wait.
+        return new Promise((_, reject) => options.abortSignal?.addEventListener('abort', () => reject(options.abortSignal!.reason)))
+      },
+    })
+    const events: AgentEvent[] = []
+    const out = await runAgent({ ...base, model, budget: budget(), stepTimeoutMs: 20, sleep: async () => {}, onEvent: (e) => events.push(e) })
+    expect(calls).toBe(2)
+    expect(out.stopReason).toBe('error')
+    expect(out.error).toMatch(/did not answer within/)
+    expect(events.filter((e) => e.kind === 'retry')).toHaveLength(1)
+  })
+
   it('gives up after a second failure, with an error that holds no key', async () => {
     const s = scripted([rateLimited(), rateLimited(), done()])
     const events: AgentEvent[] = []

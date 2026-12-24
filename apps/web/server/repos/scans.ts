@@ -363,8 +363,8 @@ export const HEARTBEAT_STALE_MS = 3 * 60_000
 
 /**
  * Finds scans that were cut off: marked `running`, but the process running them has not reported for
- * a while (or never did). Such a scan is queued again and runs from the beginning, since its snapshot
- * and conversation are gone. A scan another replica is still working on keeps reporting and is left alone.
+ * a while (or never did). Such a scan is queued again. Its snapshot and conversations are gone, so it
+ * starts over, except for the rules it had already answered, which are kept. A scan another replica is still working on keeps reporting and is left alone.
  * Runs when a worker starts and every minute after.
  */
 export async function resumeInterruptedScans(db: Db, now: Date = new Date()): Promise<number> {
@@ -381,7 +381,8 @@ export async function resumeInterruptedScans(db: Db, now: Date = new Date()): Pr
     const claimed = await db.update(scans).set({ state: 'queued', phase: null, counters: {}, tokensUsed: 0, error: null, heartbeatAt: null, interruptions: scan.interruptions + 1, updatedAt: new Date() })
       .where(and(eq(scans.id, scan.id), eq(scans.state, 'running'), eq(scans.interruptions, scan.interruptions))).returning({ id: scans.id })
     if (!claimed.length) continue
-    await db.delete(scanEvents).where(eq(scanEvents.scanId, scan.id))
+    // The answers recorded before the cut stay: the next run is given them and does not pay for those rules again.
+    await db.delete(scanEvents).where(and(eq(scanEvents.scanId, scan.id), ne(scanEvents.kind, 'answer')))
     await scanDeps().enqueue(scan.id)
   }
   return cut.length
@@ -420,7 +421,15 @@ export async function scanView(db: Db, scanId: string) {
 export async function listScanEvents(db: Db, scanId: string, after = 0, limit = 1000) {
   const events = await db.select({ seq: scanEvents.seq, at: scanEvents.at, worker: scanEvents.worker, kind: scanEvents.kind, payload: scanEvents.payload })
     .from(scanEvents).where(and(eq(scanEvents.scanId, scanId), gt(scanEvents.seq, after))).orderBy(asc(scanEvents.seq)).limit(limit)
-  return { events, last: events.at(-1)?.seq ?? after }
+  // An answer is stored whole so a restart can reuse it; the page needs only which rule and what was said.
+  const outline = (p: unknown) => { const a = p as { groupId?: string; status?: string; confidence?: string }; return { groupId: a.groupId, status: a.status, confidence: a.confidence } }
+  return { events: events.map((e) => (e.kind === 'answer' ? { ...e, payload: outline(e.payload) } : e)), last: events.at(-1)?.seq ?? after }
+}
+
+/** The answers a scan's workers recorded, whole, in the order they arrived. */
+export async function savedAnswers(db: Db, scanId: string): Promise<Assessment[]> {
+  const rows = await db.select({ payload: scanEvents.payload }).from(scanEvents).where(and(eq(scanEvents.scanId, scanId), eq(scanEvents.kind, 'answer'))).orderBy(asc(scanEvents.seq))
+  return rows.flatMap((r) => { const a = (r.payload as { assessment?: Assessment }).assessment; return a ? [a] : [] })
 }
 
 /** What the new-scan form needs: where code will be sent, what can be scanned, and the defaults. */

@@ -38,6 +38,15 @@ export interface AgentResult {
 }
 
 export const DEFAULT_MAX_STEPS = 60
+/** How long one model call may take. A provider that accepts a request and never answers would otherwise hold a scan for good. */
+export const STEP_TIMEOUT_MS = 3 * 60_000
+
+/** The signal for one model call: the caller's, cut short by the time limit. */
+export function callSignal(signal: AbortSignal | undefined, ms: number): { signal: AbortSignal; timedOut: () => boolean } {
+  const limit = AbortSignal.timeout(ms)
+  return { signal: signal ? AbortSignal.any([signal, limit]) : limit, timedOut: () => limit.aborted && signal?.aborted !== true }
+}
+export const timeoutText = (ms: number) => `The model did not answer within ${ms >= 60_000 ? `${Math.round(ms / 60_000)} minutes` : `${ms} ms`}.`
 const RETRY_WAIT_MS = 2000
 const SUMMARY = 200
 
@@ -85,9 +94,12 @@ export async function runAgent(opts: {
   finished?: () => boolean
   /** The wait before a retry. Replaced in tests. */
   sleep?: (ms: number) => Promise<void>
+  /** The time limit of one model call. Replaced in tests. */
+  stepTimeoutMs?: number
 }): Promise<AgentResult> {
   const { model, system, tools, budget, signal } = opts
   const maxSteps = opts.maxSteps ?? DEFAULT_MAX_STEPS
+  const stepTimeoutMs = opts.stepTimeoutMs ?? STEP_TIMEOUT_MS
   const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)))
   const emit = (e: AgentEvent) => opts.onEvent?.({ ...e, summary: short(e.summary) })
   const messages: ModelMessage[] = [{ role: 'user', content: opts.prompt }]
@@ -100,11 +112,12 @@ export async function runAgent(opts: {
 
     let result: Awaited<ReturnType<typeof generateText>> | undefined
     for (let attempt = 0; attempt < 2 && !result; attempt++) {
+      const limit = callSignal(signal, stepTimeoutMs)
       try {
-        result = await generateText({ model, system, messages, tools, stopWhen: isStepCount(1), maxRetries: 0, abortSignal: signal })
+        result = await generateText({ model, system, messages, tools, stopWhen: isStepCount(1), maxRetries: 0, abortSignal: limit.signal })
       } catch (err) {
-        if (isAbort(err, signal)) return { stopReason: 'aborted', tokens, invalidCalls }
-        const error = scrub(err instanceof Error ? err.message : String(err))
+        if (!limit.timedOut() && isAbort(err, signal)) return { stopReason: 'aborted', tokens, invalidCalls }
+        const error = limit.timedOut() ? timeoutText(stepTimeoutMs) : scrub(err instanceof Error ? err.message : String(err))
         if (attempt === 1) {
           emit({ kind: 'error', summary: error })
           return { stopReason: 'error', tokens, error, status: statusOf(err), invalidCalls }

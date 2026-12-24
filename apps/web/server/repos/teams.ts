@@ -1,6 +1,6 @@
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
 import type { Db } from '../db/client'
-import { repositories, teams } from '../db/schema'
+import { checklistItems, checklists, repositories, teams } from '../db/schema'
 import { ConflictError, NotFoundError } from '../utils/errors'
 
 export type TeamRow = typeof teams.$inferSelect
@@ -77,6 +77,22 @@ export async function listRepositories(db: Db, teamIds: string[]): Promise<Repos
   if (teamIds.length === 0) return []
   return db.select(repoColumns).from(repositories).innerJoin(teams, eq(teams.id, repositories.teamId))
     .where(and(inArray(repositories.teamId, teamIds), isNull(teams.archivedAt))).orderBy(teams.name, repositories.fullPath)
+}
+
+/** For each repository that has an active checklist: how many rules it holds, how many are open and how many nobody has reviewed. */
+export async function checklistProgress(db: Db, repositoryIds: string[]): Promise<Map<string, { total: number; open: number; notReviewed: number }>> {
+  if (repositoryIds.length === 0) return new Map()
+  const rows = await db
+    .select({
+      repositoryId: checklists.repositoryId,
+      total: sql<number>`count(*)::int`,
+      open: sql<number>`(count(*) filter (where ${checklistItems.status} = 'open'))::int`,
+      notReviewed: sql<number>`(count(*) filter (where ${checklistItems.status} = 'not_reviewed'))::int`,
+    })
+    .from(checklistItems).innerJoin(checklists, eq(checklists.id, checklistItems.checklistId))
+    .where(and(inArray(checklists.repositoryId, repositoryIds), eq(checklists.state, 'active')))
+    .groupBy(checklists.repositoryId)
+  return new Map(rows.map(({ repositoryId, ...counts }) => [repositoryId, counts]))
 }
 
 export async function getRepository(db: Db, id: string, teamIds: string[]): Promise<RepositoryRow> {

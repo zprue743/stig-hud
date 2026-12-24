@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Status } from '@astra/core'
-import { CONFIDENCE_LABEL, PHASES, PHASE_LABEL, SCAN_STATE_LABEL, compact, scanActive, scopeLabel, tokenBreakdown, type Confidence, type ScanRow } from '~/utils/scans'
+import { CONFIDENCE_LABEL, PHASES, PHASE_LABEL, SCAN_STATE_LABEL, compact, scanActive, scopeLabel, quietMinutes, tokenBreakdown, type Confidence, type ScanRow } from '~/utils/scans'
 
 const { repo, base, canRead, canScan } = await useRepoChecklist()
 const route = useRoute()
@@ -27,6 +27,13 @@ const activity = ref<ScanEvent[]>([])
 const workers = ref<Map<string, { last: string; tool: string; at: string }>>(new Map())
 const results = ref<Map<string, { status: Status; confidence: Confidence }>>(new Map())
 let last = 0
+// When the scan last showed anything, and a clock that moves while the page is open, to say so when it goes quiet.
+const lastAt = ref<string>()
+const now = ref(Date.now())
+let clockTimer: ReturnType<typeof setInterval> | undefined
+// eslint-disable-next-line no-restricted-globals -- A local clock for the quiet notice. It asks the server for nothing.
+onMounted(() => { clockTimer = setInterval(() => { now.value = Date.now() }, 20_000) })
+onBeforeUnmount(() => clearInterval(clockTimer))
 function take(events: ScanEvent[]) {
   if (events.length === 0) return
   const w = new Map(workers.value)
@@ -34,12 +41,17 @@ function take(events: ScanEvent[]) {
   for (const e of events) {
     if (e.seq <= last) continue
     last = e.seq
-    if (e.kind === 'assessment' && e.payload.groupId && e.payload.status) { if ((e.payload.status as string) !== 'undetermined') r.set(e.payload.groupId, { status: e.payload.status, confidence: e.payload.confidence ?? 'low' }) }
+    lastAt.value = e.at
+    // An answer is what a worker said; the assessment that follows in step 4 is that answer after its citations were checked.
+    if ((e.kind === 'answer' || e.kind === 'assessment') && e.payload.groupId && e.payload.status) {
+      if ((e.payload.status as string) === 'undetermined') r.delete(e.payload.groupId)
+      else r.set(e.payload.groupId, { status: e.payload.status, confidence: e.payload.confidence ?? 'low' })
+    }
     else if (e.worker) w.set(e.worker, { last: e.payload.summary ?? '', tool: e.payload.name ?? e.kind, at: e.at })
   }
   workers.value = w
   results.value = r
-  activity.value = [...activity.value, ...events.filter((e) => e.kind !== 'counters' && e.kind !== 'assessment')].slice(-ACTIVITY_KEPT)
+  activity.value = [...activity.value, ...events.filter((e) => e.kind !== 'counters' && e.kind !== 'assessment' && e.kind !== 'answer')].slice(-ACTIVITY_KEPT)
 }
 take(firstReq.data.value?.events ?? [])
 
@@ -68,6 +80,7 @@ useLive(['scan.progress', 'scan.finished'], (e) => {
 })
 
 const active = computed(() => scanActive(scan.value!.state))
+const quiet = computed(() => (scan.value!.state === 'running' ? quietMinutes(lastAt.value, now.value) : null))
 const heading = computed(() => (scan.value!.state === 'running' ? 'The scan is running' : scan.value!.state === 'queued' ? 'The scan is waiting to start' : `Scan: ${(SCAN_STATE_LABEL[scan.value!.state] ?? scan.value!.state).toLowerCase()}`))
 const phaseAt = computed(() => (scan.value!.phase ? PHASES.indexOf(scan.value!.phase) : -1))
 const phaseState = (i: number) => (!active.value && scan.value!.state === 'completed' ? 'done' : i < phaseAt.value ? 'done' : i === phaseAt.value ? (active.value ? 'current' : 'stopped') : 'pending')
@@ -129,6 +142,9 @@ async function stop() {
     </div>
 
     <p v-if="scan.error" class="notice error-text" role="alert">{{ scan.error }}</p>
+    <p v-if="quiet !== null" class="notice" role="status">
+      Nothing has happened for {{ quiet }} minutes. The scan is most likely waiting for the model to answer one request. A request that gets no answer is given up after 3 minutes and tried once more, then the scan carries on without that worker's remaining rules. Every answer so far is saved, and Stop scan keeps them.
+    </p>
     <div v-if="scan.summary" class="notice done" role="status">
       <p>
         <strong>{{ scan.summary.proposals ?? 0 }} {{ scan.summary.proposals === 1 ? 'proposal waits' : 'proposals wait' }} for review.</strong>
@@ -178,7 +194,7 @@ async function stop() {
       <div class="main">
         <section class="panel" aria-labelledby="results-h">
           <h2 id="results-h">{{ active ? 'Results so far' : 'Results' }}</h2>
-          <p v-if="resultRows.length === 0" class="muted">{{ active ? 'Results appear here as each worker finishes a rule.' : 'No rule got a result from the model in this scan.' }}</p>
+          <p v-if="resultRows.length === 0" class="muted">{{ active ? 'Answers appear here as each worker records them. Their citations are checked in step 4 before they become proposals.' : 'No rule got a result from the model in this scan.' }}</p>
           <div v-else class="table-scroll results">
             <table class="plain">
               <thead><tr><th>Rule</th><th>Scan proposes</th><th>Confidence</th></tr></thead>

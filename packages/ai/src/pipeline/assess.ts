@@ -45,12 +45,15 @@ const rulePrompt = (r: ParsedRule) => [
 export interface WorkerOutcome { assessments: Map<string, Assessment>; reasons: Map<string, UndeterminedReason>; failure?: ModelFailure }
 
 /** Runs one conversation over a worker's rules. Rules it leaves unanswered get a reason instead of an assessment. */
-export async function runWorker(input: ScanInput, worker: Worker, profile: string, onEvent: (e: AgentEvent) => void): Promise<WorkerOutcome> {
+export async function runWorker(input: ScanInput, worker: Worker, profile: string, onEvent: (e: AgentEvent) => void, onAnswer: (a: Assessment) => void = () => {}): Promise<WorkerOutcome> {
   const assessments = new Map<string, Assessment>()
   let rejected = 0
   const tools = buildRepoTools({
     workspace: input.workspace, rules: new Map(worker.rules.map((r) => [r.groupId, r])), profile,
-    onAssessment: (a) => assessments.set(a.groupId, a),
+    onAssessment: (a) => {
+      assessments.set(a.groupId, a)
+      onAnswer(a)
+    },
   })
   const skill = input.pack.skills.get(worker.family)
   const out = await runAgent({

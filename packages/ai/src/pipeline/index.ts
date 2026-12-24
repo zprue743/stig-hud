@@ -60,9 +60,10 @@ export async function runScan(input: ScanInput, onEvent: (e: ScanEvent) => void)
 
   // 3. Assess
   onEvent({ kind: 'phase', phase: 'assess' })
-  const toAssess = plan.map((p) => ({ family: p.family, rules: p.rules.filter((r) => !decided.has(r.groupId)) })).filter((p) => p.rules.length)
+  for (const a of input.answered ?? []) if (ruleOf.has(a.groupId) && !decided.has(a.groupId)) raw.set(a.groupId, a)
+  const toAssess = plan.map((p) => ({ family: p.family, rules: p.rules.filter((r) => !decided.has(r.groupId) && !raw.has(r.groupId)) })).filter((p) => p.rules.length)
   await runPool(planWorkers(toAssess), input.workerCount, async (worker) => {
-    const out = await runWorker(input, worker, profile, (event) => onEvent({ kind: 'worker', worker: worker.name, event }))
+    const out = await runWorker(input, worker, profile, (event) => onEvent({ kind: 'worker', worker: worker.name, event }), (assessment) => onEvent({ kind: 'answer', assessment }))
     for (const [g, a] of out.assessments) raw.set(g, a)
     for (const [g, why] of out.reasons) reasons.set(g, why)
     if (out.failure) modelFailures.push(out.failure)

@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { tokenBreakdown, tokensPerRule, type ScanRow } from '../app/utils/scans'
+import { quietMinutes, tokenBreakdown, tokensPerRule, type ScanRow } from '../app/utils/scans'
 
 const scan = (tokensUsed: number, counters: ScanRow['counters'], state = 'completed') => ({ tokensUsed, counters, state }) as ScanRow
 
@@ -25,4 +25,12 @@ test('the breakdown names each phase that used tokens and how much of the input 
     .toBe('Reading the system 12k, assessing rules 180k. Of 185k tokens sent to the model, 140k were a repeat of earlier steps that the provider had cached. The model wrote 7,000.')
   expect(tokenBreakdown({ profile: 0, assess: 5000, verify: 800, input: 5000, cachedInput: 0, output: 800, reasoning: 300 }))
     .toBe('Assessing rules 5,000, second review 800. The model was sent 5,000 tokens and wrote 800, 300 of them reasoning.')
+})
+
+test('a running scan counts as quiet after two minutes with no activity', () => {
+  const now = Date.parse('2026-12-24T03:30:00Z')
+  expect(quietMinutes(undefined, now)).toBeNull()
+  expect(quietMinutes('2026-12-24T03:28:30Z', now)).toBeNull()
+  expect(quietMinutes('2026-12-24T03:28:00Z', now)).toBe(2)
+  expect(quietMinutes('2026-12-24T03:24:26Z', now)).toBe(5)
 })

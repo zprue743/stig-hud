@@ -323,6 +323,23 @@ describe('runScan', () => {
     expect(out.assessments.every((a) => a.status === 'not_applicable' || a.status === 'undetermined')).toBe(true)
   })
 
+  it('reports each answer the moment a worker records it, before any check', async () => {
+    const c = collect()
+    await runScan(input(), c.on)
+    const answers = c.events.filter((e) => e.kind === 'answer')
+    expect(answers.map((e) => e.assessment.groupId).sort()).toEqual([COOKIE.groupId, SECRET.groupId, SQLI.groupId].sort())
+    expect(c.events.findIndex((e) => e.kind === 'answer')).toBeLessThan(c.events.findIndex((e) => e.kind === 'phase' && e.phase === 'verify'))
+  })
+
+  it('does not ask again about rules answered before the scan was cut off', async () => {
+    const track = { now: 0, peak: 0, prompts: [] as string[], systems: [] as string[] }
+    const kept = { groupId: SQLI.groupId, status: 'open' as const, confidence: 'high' as const, rationale: 'Read before the restart.', findingDetails: 'Concatenated SQL.', citations: [{ path: CITES[SQLI.groupId]!.path, startLine: CITES[SQLI.groupId]!.start_line, endLine: CITES[SQLI.groupId]!.end_line, quote: CITES[SQLI.groupId]!.quote }] }
+    const out = await runScan(input({ answered: [kept], models: { profile: profileModel().model, assess: assessModel({}, track), verify: never() } }), () => {})
+    expect(track.prompts.some((p) => p.includes(`<rule id=\\"${SQLI.groupId}\\"`))).toBe(false)
+    expect(out.assessments.find((a) => a.groupId === SQLI.groupId)).toMatchObject({ status: 'open', rationale: 'Read before the restart.' })
+    expect(out.undetermined).toEqual([])
+  })
+
   it('reports where the tokens went, by phase and by kind', async () => {
     const c = collect()
     await runScan(input(), c.on)

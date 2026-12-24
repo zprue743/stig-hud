@@ -97,3 +97,13 @@ export function tokenBreakdown(d: TokenDetail | undefined): string | null {
     : `The model was sent ${compact(d.input)} tokens and ${wrote}`
   return `${used[0]!.toUpperCase()}${used.slice(1)}. ${sent}`
 }
+
+/** A running scan that has shown nothing for this long is waiting on something, usually one model call. */
+const QUIET_AFTER_MS = 2 * 60_000
+
+/** Whole minutes since a running scan last showed activity, once that is long enough to mention; otherwise null. */
+export function quietMinutes(lastActivityAt: string | undefined, now: number): number | null {
+  if (!lastActivityAt) return null
+  const quiet = now - Date.parse(lastActivityAt)
+  return quiet >= QUIET_AFTER_MS ? Math.floor(quiet / 60_000) : null
+}

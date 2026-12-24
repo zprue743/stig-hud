@@ -1,7 +1,7 @@
 import { verifyAssessment, type Assessment, type Confidence, type ParsedRule } from '@astra/core'
 import { generateText, Output } from 'ai'
 import { z } from 'zod'
-import { scrub, spend } from '../agent'
+import { callSignal, scrub, spend, STEP_TIMEOUT_MS, timeoutText } from '../agent'
 import { WorkspaceError, type Workspace } from '../workspace'
 import type { ModelFailure, ScanInput } from './types'
 
@@ -41,9 +41,10 @@ export async function challenge(input: ScanInput, rule: ParsedRule, a: Assessmen
     const lines = (read(c.path) ?? '').split(/\r?\n/).slice(c.startLine - 1, c.endLine)
     return `<code path="${c.path}" lines="${c.startLine}-${c.endLine}">\n${lines.join('\n')}\n</code>`
   })
+  const limit = callSignal(input.signal, STEP_TIMEOUT_MS)
   try {
     const result = await generateText({
-      model: input.models.verify, system: CHALLENGE, maxRetries: 1, abortSignal: input.signal, output: Output.object({ schema: verdict }),
+      model: input.models.verify, system: CHALLENGE, maxRetries: 1, abortSignal: limit.signal, output: Output.object({ schema: verdict }),
       prompt: [
         `<rule id="${rule.groupId}" severity="${rule.severity}">\n<title>${rule.title}</title>\n<check>\n${rule.checkText}\n</check>\n</rule>`,
         `<conclusion status="${a.status}" confidence="${a.confidence}">\n${a.rationale}\n${a.findingDetails}\n</conclusion>`,
@@ -57,6 +58,6 @@ export async function challenge(input: ScanInput, rule: ParsedRule, a: Assessmen
   } catch (err) {
     if (input.signal?.aborted) return skipped
     const status = (err as { statusCode?: unknown } | null)?.statusCode
-    return { ...skipped, failure: { role: 'verify', error: scrub(err instanceof Error ? err.message : String(err)), status: typeof status === 'number' ? status : undefined } }
+    return { ...skipped, failure: { role: 'verify', error: limit.timedOut() ? timeoutText(STEP_TIMEOUT_MS) : scrub(err instanceof Error ? err.message : String(err)), status: typeof status === 'number' ? status : undefined } }
   }
 }

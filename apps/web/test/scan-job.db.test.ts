@@ -8,7 +8,7 @@ import { checklistItems, evidence, proposals, scanEvents, scans, systemProfiles,
 import { beat, runScanJob } from '../server/jobs/scan'
 import { createChecklist, decideItem, listItems } from '../server/repos/checklists'
 import { getProfile, saveProfile } from '../server/repos/profiles'
-import { recordResults, resumeInterruptedScans, setScanDeps, startScan, stopScan, type ScanDeps } from '../server/repos/scans'
+import { listScanEvents, recordResults, resumeInterruptedScans, setScanDeps, startScan, stopScan, type ScanDeps } from '../server/repos/scans'
 import { updateSettings } from '../server/repos/settings'
 import { RoleNotConfiguredError } from '../server/utils/errors'
 import { useTestDb } from './helpers/db'
@@ -241,6 +241,46 @@ test('a scan interrupted while running starts again from the beginning when the 
   expect(await db().select().from(scanEvents).where(eq(scanEvents.scanId, id))).toEqual([])
   await runScanJob(db(), id)
   expect((await scanRow(id)).state).toBe('completed')
+})
+
+test('an answer is saved in full the moment a worker records it, and the page is sent only its outline', async () => {
+  const s = await setup()
+  const a = assessment(COOKIE)
+  setScanDeps(deps({ runScan: async (_input, onEvent) => { onEvent({ kind: 'answer', assessment: a }); return result([a]) } }))
+  const id = await start(s)
+  await runScanJob(db(), id)
+  const saved = (await db().select().from(scanEvents).where(and(eq(scanEvents.scanId, id), eq(scanEvents.kind, 'answer'))))[0]!
+  expect((saved.payload as { assessment: Assessment }).assessment).toEqual(a)
+  const sent = (await listScanEvents(db(), id)).events.find((e) => e.kind === 'answer')!
+  expect(sent.payload).toEqual({ groupId: COOKIE, status: 'open', confidence: 'high' })
+})
+
+test('a scan cut off while running keeps its answers, and the next run is given them and does not lose their place in the log', async () => {
+  const s = await setup()
+  const id = await start(s)
+  const a = assessment(COOKIE)
+  await db().update(scans).set({ state: 'running', phase: 'assess', commitSha: COMMIT }).where(eq(scans.id, id))
+  await db().insert(scanEvents).values([
+    { scanId: id, seq: 1, kind: 'phase', payload: { phase: 'assess' } },
+    { scanId: id, seq: 2, kind: 'answer', payload: { groupId: COOKIE, status: 'open', confidence: 'high', assessment: a } },
+  ])
+  expect(await resumeInterruptedScans(db())).toBe(1)
+  expect((await db().select().from(scanEvents).where(eq(scanEvents.scanId, id))).map((e) => e.kind)).toEqual(['answer'])
+  await runScanJob(db(), id)
+  expect(seenInput?.answered).toEqual([a])
+  expect((await scanRow(id)).state).toBe('completed')
+  const seqs = (await db().select().from(scanEvents).where(eq(scanEvents.scanId, id))).map((e) => e.seq)
+  expect(new Set(seqs).size).toBe(seqs.length)
+})
+
+test('answers kept from another commit are not reused', async () => {
+  const s = await setup()
+  const id = await start(s)
+  await db().update(scans).set({ state: 'running', commitSha: 'b'.repeat(40) }).where(eq(scans.id, id))
+  await db().insert(scanEvents).values({ scanId: id, seq: 1, kind: 'answer', payload: { groupId: COOKIE, assessment: assessment(COOKIE) } })
+  await resumeInterruptedScans(db())
+  await runScanJob(db(), id)
+  expect(seenInput?.answered).toEqual([])
 })
 
 test('a scan cut off a second time is marked failed instead of being run again', async () => {

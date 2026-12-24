@@ -234,3 +234,13 @@ test('a status set by hand counts as evaluated', async () => {
   expect(rules.find((r) => r.groupId === COOKIE)?.evaluated).toBe(true)
   expect(rules.find((r) => r.groupId === CAT1)?.evaluated).toBe(false)
 })
+
+test('the repository list says how far each repository\'s checklist has come', async () => {
+  const s = await setup()
+  const mine = async () => ((await s.reviewer.get('/api/repositories')).body as { id: string; checklist: unknown }[]).find((r) => r.id === s.repositoryId)!.checklist
+  expect(await mine()).toEqual({ total: 3, open: 0, notReviewed: 3 })
+  await db().update(checklistItems).set({ status: 'open' }).where(eq(checklistItems.id, (await s.itemOf(COOKIE)).id))
+  expect(await mine()).toEqual({ total: 3, open: 1, notReviewed: 2 })
+  const bare = ((await s.outsider.get('/api/repositories')).body as { checklist: unknown }[])
+  expect(bare.every((r) => r.checklist === null)).toBe(true)
+})

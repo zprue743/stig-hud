@@ -24,6 +24,8 @@ export interface ScanInput {
   models: Record<ModelRoleName, LanguageModel>
   /** Shared by every model call of the scan. */
   budget: Budget
+  /** Answers kept from an earlier run of this scan on the same commit. Their rules are not assessed again. */
+  answered?: Assessment[]
   workerCount: number
   signal?: AbortSignal
   /** Group IDs of rules a team has raised to CAT I. Rules that are CAT I in the benchmark need not be listed. */
@@ -40,6 +42,8 @@ export interface Counters { planned: number; answered: number; assessed: number;
 
 export type ScanEvent =
   | { kind: 'phase'; phase: Phase }
+  /** A worker has recorded an answer. It is not checked yet; the caller keeps it so a restart does not ask again. */
+  | { kind: 'answer'; assessment: Assessment }
   | { kind: 'worker'; worker: string; event: AgentEvent }
   | { kind: 'assessment'; assessment: Assessment; dropped: number }
   | { kind: 'counters'; counters: Counters }

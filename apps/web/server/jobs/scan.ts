@@ -1,11 +1,11 @@
 import { FACTS, scrub, type Fact, type FactValue, type ScanEvent } from '@astra/ai'
-import { and, eq } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 import type { Db } from '../db/client'
 import { checklistItems, checklists, scanEvents, scans } from '../db/schema'
 import { getRules, getVersion } from '../repos/catalog'
 import { applyScanProfile, getProfile } from '../repos/profiles'
 import { reportModelFailure } from '../repos/providers'
-import { announceScan, HEARTBEAT_EVERY_MS, lastCompletedCommit, recordResults, resolveScope, scanDeps, trackRunning, untrackRunning, type RoleModel } from '../repos/scans'
+import { announceScan, HEARTBEAT_EVERY_MS, lastCompletedCommit, recordResults, resolveScope, savedAnswers, scanDeps, trackRunning, untrackRunning, type RoleModel } from '../repos/scans'
 import { getSettings } from '../repos/settings'
 import { commentOnChangeRequest } from '../repos/triggers'
 import { NotFoundError } from '../utils/errors'
@@ -39,7 +39,9 @@ export async function runScanJob(db: Db, scanId: string): Promise<void> {
   await announceScan(db, scan, 'scan.progress')
 
   // Events arrive from several workers at once; they are written one at a time so `seq` is their order.
-  let seq = 0
+  // A scan that was cut off keeps the answers it had; new events are numbered after them.
+  const kept = scan.interruptions > 0 ? await savedAnswers(db, scanId) : []
+  let seq = scan.interruptions > 0 ? ((await db.select({ last: sql<number>`coalesce(max(${scanEvents.seq}), 0)::int` }).from(scanEvents).where(eq(scanEvents.scanId, scanId)))[0]?.last ?? 0) : 0
   let writes: Promise<unknown> = Promise.resolve()
   let lastAnnounced = 0
   const write = (worker: string, kind: string, payload: Record<string, unknown>, update?: Partial<typeof scans.$inferInsert>) => {
@@ -55,6 +57,7 @@ export async function runScanJob(db: Db, scanId: string): Promise<void> {
   const onEvent = (e: ScanEvent) => {
     if (e.kind === 'phase') write('', 'phase', { phase: e.phase }, { phase: e.phase })
     else if (e.kind === 'worker') write(e.worker, e.event.kind, { name: e.event.name ?? null, summary: e.event.summary })
+    else if (e.kind === 'answer') write('', 'answer', { groupId: e.assessment.groupId, status: e.assessment.status, confidence: e.assessment.confidence, assessment: e.assessment })
     else if (e.kind === 'assessment') write('', 'assessment', { groupId: e.assessment.groupId, status: e.assessment.status, confidence: e.assessment.confidence, dropped: e.dropped })
     else write('', 'counters', { ...e.counters }, { counters: e.counters, tokensUsed: e.counters.tokens })
   }
@@ -77,6 +80,8 @@ export async function runScanJob(db: Db, scanId: string): Promise<void> {
       scope: await resolveScope(db, scan, snap.changedPaths), depth: scan.depth as 'standard' | 'deep',
       models: { profile: models.profile.model, assess: models.assess.model, verify: models.verify.model },
       budget: { limit: scan.tokenBudget, used: 0 }, workerCount: settings.workerCount, signal: controller.signal, treatAsCatI: raised.map((r) => r.groupId),
+      // Answers are tied to the code they were read from: a restart that lands on another commit asks again.
+      answered: scan.commitSha === snap.commit ? kept : [],
     }, onEvent)
     await writes
 
