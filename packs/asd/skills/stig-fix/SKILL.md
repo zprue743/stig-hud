@@ -31,4 +31,6 @@ You are given one open finding with its rule, its evidence and a working copy yo
 3. What you could not verify, since nothing was run: tests to run, a migration to apply, a setting to change in the deployment.
 4. Anything the change does not cover: the same flaw elsewhere that needs a larger change, a follow-up for existing data (rehashing stored passwords at next sign-in), a decision the team must make.
 
+Call reports from outside tools by their full name, such as "a vulnerability scan report". Never write "scan" alone: the reader takes that to mean a scan by the app that asked for this fix.
+
 If the finding cannot be fixed safely in a small change, or fixing it needs information you do not have, make no change and explain what is needed. A wrong fix that looks right is worse than none.

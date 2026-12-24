@@ -1,4 +1,4 @@
-import { branchName, draftFix as realDraftFix, pullRequestBody, runScan as realRunScan, type FixChange, type Model, type ModelRoleName, type Pack, type ScanInput, type ScanResult, type Workspace } from '@astra/ai'
+import { branchName, draftFix as realDraftFix, reviewFix as realReviewFix, pullRequestBody, runScan as realRunScan, type FindingCheck, type FixChange, type Model, type ModelRoleName, type Pack, type ScanInput, type ScanResult, type Workspace } from '@astra/ai'
 import { structuredPatch } from 'diff'
 import { patchOf } from './fix-patch'
 import { and, arrayContains, desc, eq, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm'
@@ -24,12 +24,17 @@ export type FixRow = typeof fixes.$inferSelect
  */
 export type FixState = 'drafting' | 'verifying' | 'verified' | 'verify_failed' | 'failed' | 'pr_open' | 'merged' | 'closed' | 'discarded'
 /** What the re-check said about one rule: its answer on the changed code, the reason, and what the checklist held before. */
-export interface FixVerifyDetail { status: string; was: string; confidence: string; rationale: string; findingDetails: string; citations: { path: string; startLine: number; endLine: number }[] }
+export interface FixVerifyDetail { status: string; was: string; confidence: string; rationale: string; findingDetails: string; citations: { path: string; startLine: number; endLine: number }[]; /** Why an undecided rule was left undecided. */ reason?: string }
 export interface FixVerify {
   fixed: string[]; worse: string[]; unconfirmed: string[]
   /** Every rule the re-check read, and the reasoning for each. Absent on fixes checked before these were kept. */
   checked?: string[]; details?: Record<string, FixVerifyDetail>
+  /** Whether the reported problem itself is gone, per fixed rule. A rule can still need evidence that no code change supplies. */
+  findings?: Record<string, FindingCheck>
 }
+/** Rules the re-check could not settle because code does not hold the answer: the model said so, or ASTRA never assesses them. */
+export const outsideCode = (v: FixVerify): string[] => v.unconfirmed.filter((g) => (v.details?.[g]?.status === 'undetermined' && v.details[g].reason === 'model') || (!!v.checked && !v.checked.includes(g)))
+const answered = (v: FixVerify, as: FindingCheck['addressed']) => Object.entries(v.findings ?? {}).filter(([, f]) => f.addressed === as).map(([g]) => g)
 export const WORKING: FixState[] = ['drafting', 'verifying']
 const DRAFTED: FixState[] = ['verified', 'verify_failed']
 /** A fix with no heartbeat for this long was cut off; nothing is working on it any more. */
@@ -46,6 +51,7 @@ export interface FixDeps {
   /** The default branch as it is now, or the given commit when a kept draft is checked again. */
   snapshot?: (db: Db, repo: RepoRow, commit?: string) => Promise<FixSnapshot>
   draft?: typeof realDraftFix
+  review?: typeof realReviewFix
   runScan?: (input: ScanInput) => Promise<ScanResult>
   host?: (db: Db, codeHostId: string) => Promise<CodeHost>
 }
@@ -70,6 +76,7 @@ export const fixDeps = () => ({
   verifyModels: deps.verifyModels ?? ((db: Db) => scanDeps().models(db, 'standard')),
   snapshot: deps.snapshot ?? defaultSnapshot,
   draft: deps.draft ?? realDraftFix,
+  review: deps.review ?? realReviewFix,
   runScan: deps.runScan ?? ((input: ScanInput) => realRunScan(input, () => {})),
   host: deps.host ?? codeHostFor,
 })
@@ -157,7 +164,7 @@ export async function openFixRequest(db: Db, fixId: string, opts: { evenIfUnconf
     // The record travels with the fix when the repository keeps one, so code and checklist history stay together.
     const record = repo.recordInRepo ? await (await import('./record')).recordChanges(db, host, repoRef(repo), repo.id, row.baseSha) : []
     const opened = await host.openChangeRequest(repoRef(repo), {
-      branch, base: repo.defaultBranch, baseSha: row.baseSha, title: row.title, body: pullRequestBody({ summary: row.summary, changes }, rules, verify, { recordIncluded: record.length > 0 }), draft: true, labels: ['stig'],
+      branch, base: repo.defaultBranch, baseSha: row.baseSha, title: row.title, body: pullRequestBody({ summary: row.summary, changes }, rules, { ...verify, cannotTell: outsideCode(verify), addressed: answered(verify, 'yes'), notAddressed: answered(verify, 'no') }, { recordIncluded: record.length > 0 }), draft: true, labels: ['stig'],
       files: [...changes.map((c) => ({ path: c.path, content: c.after, existed: c.before !== null })), ...record],
     })
     await db.update(fixes).set({ branch, prNumber: opened.number, prUrl: opened.url }).where(eq(fixes.id, fixId))

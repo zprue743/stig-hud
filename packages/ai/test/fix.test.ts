@@ -2,7 +2,7 @@ import type { ParsedRule } from '@astra/core'
 import { MockLanguageModelV4 } from 'ai/test'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { branchName, draftFix, FixEmptyError, pullRequestBody } from '../src/fix'
+import { branchName, draftFix, FixEmptyError, pullRequestBody, reviewFix } from '../src/fix'
 import { Workspace } from '../src/workspace'
 
 const SAMPLE_APP = path.join(import.meta.dirname, '../../../eval/sample-app')
@@ -86,6 +86,31 @@ describe('draftFix', () => {
   })
 })
 
+describe('reviewFix', () => {
+  const answer = { findings: [{ groupId: 'V-222607', addressed: 'yes', reason: 'The query on line 12 now binds its value.', evidenceNeeded: 'A vulnerability scan report.', howToTest: ['Open a report and check it loads.'] }] }
+  const says = (text: string) => new MockLanguageModelV4({ doGenerate: async () => ({ ...done(), content: [{ type: 'text' as const, text }] }) })
+  const ask = (model: MockLanguageModelV4, budget = { limit: 1000, used: 0 }) => reviewFix({ model, budget, rules: [rule], findings: base().findings, patch: '+ db.query(sql, [id])' })
+
+  it('asks whether the reported problem is gone, from the finding and the change alone', async () => {
+    const model = says(JSON.stringify(answer))
+    const budget = { limit: 1000, used: 0 }
+    expect(await ask(model, budget)).toEqual({ 'V-222607': { addressed: 'yes', reason: 'The query on line 12 now binds its value.', evidenceNeeded: 'A vulnerability scan report.', howToTest: ['Open a report and check it loads.'] } })
+    const text = JSON.stringify(model.doGenerateCalls[0]!.prompt)
+    expect(text).toContain('Queries are built by string concatenation.')
+    expect(text).toContain('+ db.query(sql, [id])')
+    expect(budget.used).toBeGreaterThan(0)
+  })
+  it('gives no answer rather than failing the re-check', async () => {
+    expect(await ask(says('not json'))).toEqual({})
+    const unused = says(JSON.stringify(answer))
+    expect(await ask(unused, { limit: 10, used: 10 })).toEqual({})
+    expect(unused.doGenerateCalls).toHaveLength(0)
+  })
+  it('ignores rules it was not asked about', async () => {
+    expect(await ask(says(JSON.stringify({ findings: [{ ...answer.findings[0], groupId: 'V-1' }] })))).toEqual({})
+  })
+})
+
 describe('branchName', () => {
   it('names the branch after the rule and the title', () => {
     expect(branchName(['V-222607'], 'Parameterize report queries')).toBe('stig/V-222607-parameterize-report-queries')
@@ -109,6 +134,16 @@ describe('pullRequestBody', () => {
     expect(body).toMatch(/re-assessed.*V-222607.*Not a finding/s)
     expect(body).toMatch(/does not run code/i)
     expect(body).toMatch(/checklist.*does not change/is)
+  })
+  it('does not call a fix unconfirmed when code alone cannot settle the rule', () => {
+    const body = pullRequestBody(fix, [rule], { fixed: [], worse: [], cannotTell: ['V-222607'], addressed: ['V-222607'] })
+    expect(body).toMatch(/reported problem is fixed.*V-222607 cannot be settled from code alone/s)
+    expect(body).not.toMatch(/did not confirm/i)
+    // Without an answer about the reported problem, it is not claimed to be fixed.
+    expect(pullRequestBody(fix, [rule], { fixed: [], worse: [], cannotTell: ['V-222607'] })).not.toMatch(/reported problem is fixed/)
+  })
+  it('does not claim a fix when the reported problem is still there', () => {
+    expect(pullRequestBody(fix, [rule], { fixed: ['V-222607'], worse: [], notAddressed: ['V-222607'] })).toMatch(/did not confirm.*Reported problem still there: V-222607/s)
   })
   it('says plainly when the check did not confirm the fix', () => {
     const body = pullRequestBody(fix, [rule], { fixed: [], worse: ['V-222602'] })
