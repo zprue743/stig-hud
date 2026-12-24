@@ -1,6 +1,6 @@
 # ASTRA
 
-Application Security Tracking, Remediation and Audit. A self-hosted web app that reviews a repository against the DISA Application Security and Development (ASD) STIG, keeps the checklist, and helps a team close what is open. This repository keeps its original name, `stig-hud`.
+Application Security Tracking, Remediation and Audit. A self-hosted web app that reviews a repository against the DISA Application Security and Development (ASD) STIG, keeps the checklist, and helps a team close what is open.
 
 ## What it does
 
