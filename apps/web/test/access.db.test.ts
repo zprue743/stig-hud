@@ -225,3 +225,12 @@ test('a malformed access file stops with the line number', async () => {
   await expect(applyAccessFile(db(), accessFile('teams: [unclosed'))).rejects.toBeInstanceOf(AccessFileError)
   await expect(applyAccessFile(db(), '/nonexistent/access.yaml')).rejects.toThrow(/could not be read/)
 })
+
+test('the team list counts each team\'s own repositories', async () => {
+  const t = await twoTeams()
+  await seedRepo(db(), t.a, 'acme/alpha-api')
+  await seedTeam(db(), 'Charlie')
+  const admin = await signInAs(db(), { admin: true })
+  const list = (await admin.get('/api/admin/teams')).body as { name: string; repositoryCount: number }[]
+  expect(Object.fromEntries(list.map((x) => [x.name, x.repositoryCount]))).toEqual({ Alpha: 2, Bravo: 1, Charlie: 0 })
+})

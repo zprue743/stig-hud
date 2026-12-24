@@ -20,7 +20,9 @@ export async function listTeams(db: Db, opts: { includeArchived?: boolean } = {}
     .select({
       id: teams.id, name: teams.name, slug: teams.slug, archivedAt: teams.archivedAt, managedByFile: teams.managedByFile,
       monthlyTokenLimit: teams.monthlyTokenLimit, settings: teams.settings,
-      repositoryCount: sql<number>`(select count(*)::int from ${repositories} where ${repositories.teamId} = ${teams.id})`,
+      // The team's id is written with its table name: in a query on one table Drizzle writes a bare "id",
+      // which inside this subquery would mean the repository's own id and count nothing.
+      repositoryCount: sql<number>`(select count(*)::int from ${repositories} where ${repositories}."team_id" = ${teams}."id")`,
     })
     .from(teams)
     .where(opts.includeArchived ? undefined : isNull(teams.archivedAt))
