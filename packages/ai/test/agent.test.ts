@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { runAgent, spend, type AgentEvent, type Budget } from '../src/agent'
 
 const usage = (input = 100, output = 20) => ({ inputTokens: { total: input, noCache: input, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: output, text: output, reasoning: 0 } })
-const finish = (unified: 'stop' | 'tool-calls') => ({ unified, raw: undefined })
+const finish = (unified: 'stop' | 'tool-calls' | 'error') => ({ unified, raw: undefined })
 let n = 0
 const call = (toolName: string, input: unknown) => ({ content: [{ type: 'tool-call' as const, toolCallId: `c${++n}`, toolName, input: JSON.stringify(input) }], finishReason: finish('tool-calls'), usage: usage(), warnings: [] })
 const done = (text = 'Finished.') => ({ content: [{ type: 'text' as const, text }], finishReason: finish('stop'), usage: usage(), warnings: [] })
@@ -131,6 +131,17 @@ describe('runAgent', () => {
     expect(out.status).toBe(429)
     expect(JSON.stringify([out, events])).not.toMatch(/sk-proj|SECRET|Bearer [A-Za-z0-9]/)
     expect(s.calls()).toBe(2)
+  })
+
+  it('asks again when the model garbles a tool call, instead of taking it as finished', async () => {
+    const garbled = { content: [], finishReason: finish('error'), usage: usage(), warnings: [] }
+    const s = scripted([garbled, call('record', { status: 'open' }), done()])
+    const out = await runAgent({ ...base, model: s.model, budget: budget() })
+    expect(out).toMatchObject({ stopReason: 'done', tokens: 360 })
+    expect(s.calls()).toBe(3)
+
+    const twice = scripted([garbled, garbled])
+    expect(await runAgent({ ...base, model: twice.model, budget: budget() })).toMatchObject({ stopReason: 'error', tokens: 240, error: expect.stringMatching(/could not be read/) as string })
   })
 
   it('allows one retry per step, not one per run', async () => {

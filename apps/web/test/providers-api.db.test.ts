@@ -132,6 +132,28 @@ test('a model that cannot call tools is refused for a role', async () => {
   expect(await db().select().from(modelRoles)).toHaveLength(0)
 })
 
+test('a model that failed its tool test is tested again when it is chosen, and the message gives the reason', async () => {
+  const admin = await signInAs(db(), { admin: true })
+  const id = await addOpenAi(admin)
+  let working = false
+  setProviderDeps({
+    fetchImpl: (async () => new Response(JSON.stringify({ data: [{ id: 'gemini-3.8-flash' }] }), { status: 200 })) as typeof fetch,
+    model: (_config, modelId) => new MockLanguageModelV4({
+      modelId,
+      doGenerate: async (o) => {
+        if (!working) throw new Error('Quota exceeded for this project')
+        return o.responseFormat?.type === 'json' ? text('{"ok":true}') : toolCall
+      },
+    }),
+  })
+  const choose = () => admin.send('PUT', '/api/model-roles', { role: 'assess', providerConfigId: id, modelId: 'gemini-3.8-flash' })
+  const failed = await choose()
+  expect(failed.status).toBe(422)
+  expect(failed.text).toContain('Quota exceeded for this project')
+  working = true
+  expect((await choose()).status).toBe(200)
+})
+
 test('key changes and removals are written to the audit log without the key', async () => {
   const admin = await signInAs(db(), { admin: true })
   const id = await addOpenAi(admin)

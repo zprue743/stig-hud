@@ -14,7 +14,8 @@ export interface ProviderDeps { fetchImpl?: typeof fetch; model?: (config: Provi
 let deps: ProviderDeps = {}
 export function setProviderDeps(next: ProviderDeps): void { deps = next }
 
-interface Tested { toolCalling: boolean; structuredOutput: boolean }
+/** `problem` says why the tool test failed. */
+interface Tested { toolCalling: boolean; structuredOutput: boolean; problem?: string }
 /** What the last tests learned. `models` is the provider's own list for the saved key. */
 /** `refused` holds models the provider turned down for this key, with its reason; they are not offered. */
 interface Stored { reachable?: boolean; models?: string[]; tested?: Record<string, Tested>; refused?: Record<string, string>; error?: string }
@@ -216,7 +217,7 @@ export async function testProvider(db: Db, id: string, modelId?: string): Promis
     ...(worked && before.refused?.[modelId] ? { refused: Object.fromEntries(Object.entries(before.refused).filter(([m]) => m !== modelId)) } : {}),
     reachable: result.reachable, error: result.error,
     ...(result.reachable ? { models: result.models } : {}),
-    ...(listed ? { tested: { [modelId]: { toolCalling: result.toolCalling, structuredOutput: result.structuredOutput } } } : {}),
+    ...(listed ? { tested: { [modelId]: { toolCalling: result.toolCalling, structuredOutput: result.structuredOutput, ...(result.toolProblem ? { problem: result.toolProblem } : {}) } } } : {}),
   })
   return result
 }
@@ -235,7 +236,8 @@ export async function listRoles(db: Db): Promise<RoleView[]> {
 
 /**
  * Gives a job to a model. The model must be one the saved key can use and must call tools;
- * a model that has not been tested yet is tested first.
+ * a model that has not passed the tool test yet is tested first, also when an earlier test failed,
+ * because the cause may have been a limit or an outage that has passed.
  */
 export async function setRole(db: Db, role: ModelRole, providerConfigId: string | null, modelId?: string): Promise<void> {
   if (!providerConfigId) {
@@ -244,7 +246,7 @@ export async function setRole(db: Db, role: ModelRole, providerConfigId: string 
   }
   if (!modelId) throw new ProviderRuleError('Choose a model.')
   let row = await rowOf(db, providerConfigId)
-  if (!(row.capabilities as Stored).tested?.[modelId]) {
+  if (!(row.capabilities as Stored).tested?.[modelId]?.toolCalling) {
     const result = await testProvider(db, providerConfigId, modelId)
     if (!result.reachable) throw new ProviderRuleError(`${row.name} could not be reached: ${result.error ?? 'no answer'}`)
     if (!result.models.includes(modelId)) throw new ProviderRuleError(result.error ?? `The saved key cannot use ${modelId}.`)
@@ -252,7 +254,8 @@ export async function setRole(db: Db, role: ModelRole, providerConfigId: string 
   }
   const stored = row.capabilities as Stored
   if (!offered(stored).includes(modelId)) throw new ProviderRuleError(`The saved key cannot use ${modelId}${stored.refused?.[modelId] ? `: ${stored.refused[modelId]}` : '.'}`)
-  if (!stored.tested?.[modelId]?.toolCalling) throw new ProviderRuleError(`${modelId} did not call a tool when tested. Scans need tool calling, so it cannot be given a job.`)
+  const tested = stored.tested?.[modelId]
+  if (!tested?.toolCalling) throw new ProviderRuleError(`${modelId} did not pass the tool test: ${(tested?.problem ?? 'no tool was called').replace(/\.$/, '')}. Scans need tool calling, so it cannot be given a job yet. Choose it again to repeat the test.`)
   await db.insert(modelRoles).values({ role, providerConfigId, modelId })
     .onConflictDoUpdate({ target: modelRoles.role, set: { providerConfigId, modelId } })
 }

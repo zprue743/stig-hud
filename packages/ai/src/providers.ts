@@ -5,7 +5,7 @@ import { createAnthropic } from '@ai-sdk/anthropic'
 import { createGoogleGenerativeAI } from '@ai-sdk/google'
 import { createOpenAI } from '@ai-sdk/openai'
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible'
-import { generateText, Output, tool, type LanguageModel } from 'ai'
+import { generateText, Output, tool, ToolChoiceViolationError, type LanguageModel } from 'ai'
 import { z } from 'zod'
 
 export type ProviderKind = 'openai' | 'anthropic' | 'google' | 'openai_compatible' | 'bedrock'
@@ -27,7 +27,7 @@ export interface BedrockCatalog {
 }
 /** What the Bedrock paths take from outside, so tests never touch AWS or the process environment. */
 export interface ProviderDeps { credentialProvider?: () => Promise<AwsCredentials>; fetchImpl?: typeof fetch; catalog?: BedrockCatalog }
-export interface ProviderCapabilities { reachable: boolean; models: string[]; toolCalling: boolean; structuredOutput: boolean; error?: string }
+export interface ProviderCapabilities { reachable: boolean; models: string[]; toolCalling: boolean; structuredOutput: boolean; /** Why the tool test failed, when it did. */ toolProblem?: string; error?: string }
 /** A model object as the AI SDK builds it (never a gateway model name). */
 export type Model = Exclude<LanguageModel, string>
 
@@ -282,6 +282,14 @@ export function isModelRefusal(e: unknown): boolean {
 }
 
 /**
+ * Output tokens one test call may use. Models that think before answering count the thinking toward this
+ * limit (Gemini does, and thinks by default), so a tight one ends the reply before the tool call. The
+ * model stops when it is done, so a small answer still costs little.
+ */
+const PROBE_OUTPUT_TOKENS = 4096
+const PROBE_TIMEOUT_MS = 60_000
+
+/**
  * Checks that the provider answers, which models the key has, and whether the chosen model
  * can call tools and return structured output. Two very small model calls; a model the key
  * does not list is never called.
@@ -297,20 +305,27 @@ export async function probeProvider(config: ProviderConfig, modelId: string, dep
     return { reachable: true, models, toolCalling: false, structuredOutput: false, error: `This key cannot use ${modelId}. It can use: ${models.slice(0, 20).join(', ') || 'no models'}.` }
   }
   const model = deps.model ?? createModel(config, modelId)
-  const limits = { maxOutputTokens: 200, maxRetries: 0, abortSignal: AbortSignal.timeout(30_000) }
+  const limits = () => ({ maxOutputTokens: PROBE_OUTPUT_TOKENS, maxRetries: 0, abortSignal: AbortSignal.timeout(PROBE_TIMEOUT_MS) })
   let error: string | undefined
-  const toolCalling = await generateText({
+  const toolProblem = await generateText({
     model,
     prompt: 'Call the ping tool with the word "ok".',
     tools: { ping: tool({ description: 'Answers a ping.', inputSchema: z.object({ word: z.string() }) }) },
     toolChoice: 'required',
-    ...limits,
-  }).then((r) => r.toolCalls.some((c) => c.toolName === 'ping'), (e: unknown) => { error = scrub(messageOf(e), config); return false })
+    ...limits(),
+  }).then((r) => (r.toolCalls.some((c) => c.toolName === 'ping') ? undefined : 'the model called a tool it was not given'), (e: unknown) => {
+    // The AI SDK throws this when a reply holds no tool call though one was required; anything else is the provider's own error.
+    if (!ToolChoiceViolationError.isInstance(e)) return (error = scrub(messageOf(e), config) || 'the call failed without a reason')
+    if (e.finishReason === 'length') return `the reply was cut off at ${PROBE_OUTPUT_TOKENS} output tokens, thinking included, before any tool call`
+    if (e.finishReason === 'stop') return 'the model answered in text instead of calling the tool'
+    return `the model stopped without calling the tool (${e.finishReason})`
+  })
   const structuredOutput = await generateText({
     model,
     prompt: 'Answer with the JSON object {"ok": true}.',
     output: Output.object({ schema: z.object({ ok: z.boolean() }) }),
-    ...limits,
-  }).then((r) => typeof r.output.ok === 'boolean', (e: unknown) => { error ??= scrub(messageOf(e), config); return false })
-  return { reachable: true, models, toolCalling, structuredOutput, ...(error ? { error } : {}) }
+    ...limits(),
+  }).then((r) => typeof r.output.ok === 'boolean') // reading `output` throws when the reply held none
+    .catch((e: unknown) => { error ??= scrub(messageOf(e), config); return false })
+  return { reachable: true, models, toolCalling: !toolProblem, structuredOutput, ...(toolProblem ? { toolProblem } : {}), ...(error ? { error } : {}) }
 }
