@@ -105,6 +105,23 @@ describe('runAgent', () => {
     expect(events.filter((e) => e.kind === 'retry')).toHaveLength(1)
   })
 
+  it('keeps trying through a network that drops for a moment, waiting longer each time', async () => {
+    const dropped = () => new TypeError('fetch failed', { cause: Object.assign(new Error('connect timeout'), { code: 'UND_ERR_CONNECT_TIMEOUT' }) })
+    const s = scripted([dropped(), dropped(), dropped(), done()])
+    const waits: number[] = []
+    const out = await runAgent({ ...base, model: s.model, budget: budget(), sleep: async (ms) => { waits.push(ms) } })
+    expect(out.stopReason).toBe('done')
+    expect(waits).toEqual([2000, 5000, 15000])
+  })
+
+  it('gives up on a network that stays down after the fourth try', async () => {
+    const dropped = () => new TypeError('fetch failed', { cause: Object.assign(new Error('x'), { code: 'ENETUNREACH' }) })
+    const s = scripted([dropped(), dropped(), dropped(), dropped(), done()])
+    const out = await runAgent({ ...base, model: s.model, budget: budget() })
+    expect(out.stopReason).toBe('error')
+    expect(s.calls()).toBe(4)
+  })
+
   it('gives up after a second failure, with an error that holds no key', async () => {
     const s = scripted([rateLimited(), rateLimited(), done()])
     const events: AgentEvent[] = []

@@ -67,12 +67,33 @@ export function whyUnreachable(e: unknown): string {
   return `${words} (${codes.join(', ')})`
 }
 
-export async function hostFetch(fetchImpl: typeof fetch, url: string, init: RequestInit, hostName: string): Promise<HostResponse> {
-  let r: Response
-  try {
-    r = await fetchImpl(url, { ...init, signal: init.signal ?? AbortSignal.timeout(60_000) })
-  } catch (e) {
-    throw new CodeHostError('unreachable', `${hostName} could not be reached: ${whyUnreachable(e)}`)
+/** Failures where no connection was made, so nothing reached the host and any request can be sent again. */
+const NEVER_CONNECTED = new Set(['UND_ERR_CONNECT_TIMEOUT', 'ETIMEDOUT', 'ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ENETUNREACH', 'EHOSTUNREACH'])
+/** Failures after the request went out. Only a request that changes nothing is sent again. */
+const CUT_OFF = new Set(['ECONNRESET', 'UND_ERR_SOCKET', 'EPIPE'])
+/** The waits before the second and third try. A network that drops for a moment is back within these. */
+export const RETRY_WAITS_MS = [1000, 4000]
+
+function codesOf(e: unknown, depth = 0): string[] {
+  if (!e || typeof e !== 'object' || depth > 4) return []
+  const code = (e as { code?: unknown }).code
+  return [...(typeof code === 'string' ? [code] : []), ...((e as { errors?: unknown[] }).errors ?? []).flatMap((x) => codesOf(x, depth + 1)), ...codesOf((e as { cause?: unknown }).cause, depth + 1)]
+}
+
+export async function hostFetch(fetchImpl: typeof fetch, url: string, init: RequestInit, hostName: string, retry: { waits?: number[]; sleep?: (ms: number) => Promise<void> } = {}): Promise<HostResponse> {
+  const waits = retry.waits ?? RETRY_WAITS_MS
+  const sleep = retry.sleep ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)))
+  const readOnly = !init.method || init.method === 'GET' || init.method === 'HEAD'
+  let r: Response | undefined
+  for (let attempt = 0; !r; attempt++) {
+    try {
+      r = await fetchImpl(url, { ...init, signal: init.signal ?? AbortSignal.timeout(60_000) })
+    } catch (e) {
+      const codes = codesOf(e)
+      const again = codes.length > 0 && codes.every((c) => NEVER_CONNECTED.has(c) || (readOnly && CUT_OFF.has(c)))
+      if (!again || attempt >= waits.length || init.signal?.aborted) throw new CodeHostError('unreachable', `${hostName} could not be reached: ${whyUnreachable(e)}`)
+      await sleep(waits[attempt]!)
+    }
   }
   if (r.ok) return { status: r.status, headers: r.headers, json: <T>() => r.json() as Promise<T>, bytes: (limit = MAX_ARCHIVE_BYTES) => readCapped(r, limit, hostName), cancel: async () => { await r.body?.cancel() } }
   let detail = ''

@@ -38,6 +38,14 @@ export interface AgentResult {
 }
 
 export const DEFAULT_MAX_STEPS = 60
+const NETWORK_WAITS_MS = [2000, 5000, 15_000]
+const NO_CONNECTION = new Set(['UND_ERR_CONNECT_TIMEOUT', 'ETIMEDOUT', 'ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ECONNRESET', 'ENETUNREACH', 'EHOSTUNREACH', 'UND_ERR_SOCKET'])
+/** True when a call failed because the network did, not because the provider said no. */
+function neverConnected(err: unknown, depth = 0): boolean {
+  if (!err || typeof err !== 'object' || depth > 5) return false
+  const e = err as { code?: unknown; cause?: unknown; errors?: unknown[] }
+  return (typeof e.code === 'string' && NO_CONNECTION.has(e.code)) || neverConnected(e.cause, depth + 1) || (e.errors ?? []).some((x) => neverConnected(x, depth + 1))
+}
 /** How long one model call may take. A provider that accepts a request and never answers would otherwise hold a scan for good. */
 export const STEP_TIMEOUT_MS = 3 * 60_000
 
@@ -111,19 +119,22 @@ export async function runAgent(opts: {
     if (budget.used >= budget.limit) return { stopReason: 'budget', tokens, invalidCalls }
 
     let result: Awaited<ReturnType<typeof generateText>> | undefined
-    for (let attempt = 0; attempt < 2 && !result; attempt++) {
+    for (let attempt = 0; !result; attempt++) {
       const limit = callSignal(signal, stepTimeoutMs)
       try {
         result = await generateText({ model, system, messages, tools, stopWhen: isStepCount(1), maxRetries: 0, abortSignal: limit.signal })
       } catch (err) {
         if (!limit.timedOut() && isAbort(err, signal)) return { stopReason: 'aborted', tokens, invalidCalls }
         const error = limit.timedOut() ? timeoutText(stepTimeoutMs) : scrub(err instanceof Error ? err.message : String(err))
-        if (attempt === 1) {
+        // A provider that answered with an error, or did not answer in time, gets one more try. A connection that
+        // could not be made is a network that dropped, which often comes back within seconds, so it gets three more.
+        const waits = !limit.timedOut() && neverConnected(err) ? NETWORK_WAITS_MS : [RETRY_WAIT_MS]
+        if (attempt >= waits.length) {
           emit({ kind: 'error', summary: error })
           return { stopReason: 'error', tokens, error, status: statusOf(err), invalidCalls }
         }
-        emit({ kind: 'retry', summary: `The provider failed (${error}). Trying once more.` })
-        await sleep(RETRY_WAIT_MS)
+        emit({ kind: 'retry', summary: `The provider failed (${error}). Trying ${attempt + 1 === waits.length ? 'once more' : 'again'}.` })
+        await sleep(waits[attempt]!)
         if (signal?.aborted) return { stopReason: 'aborted', tokens, invalidCalls }
       }
     }
