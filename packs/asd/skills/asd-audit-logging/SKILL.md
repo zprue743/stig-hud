@@ -33,7 +33,7 @@ Many of these rules are met by a logging platform rather than by application cod
 
 Find the logger setup, then check each event the rule names at the place it happens (the sign-in handler, the account service, the permission change). Search for `logger`, `log.`, `audit`, `winston`, `pino`, `slf4j`, `logback`, `serilog`, `logging.`, `zap`, `logrus`, and for the event words (`login`, `logout`, `created`, `deleted`, `role`). Then search for output that goes around the logger: `console.`, `print`, `stderr`, `System.out`, `fmt.Print`, and read the error handler.
 
-A rule about what a log record holds (a time stamp, who, from where, the outcome) covers every place the application writes a log, not only the audit logger. One error handler that writes `console.error(err)` with no time is enough for that rule to be open, however good the audit records are. Before recording Not a finding on such a rule, name each place that writes a log and say what each one records.
+A rule about what a log record holds (a time stamp, who, from where, the outcome) covers every place the application writes a log, not only the audit logger. One place that writes a record without what the rule requires is enough for that rule to be open, however good the audit records are. Before recording Not a finding on such a rule, name each place that writes a log and say what each one records.
 
 - **Node:** `pino` or `winston` configuration (time stamp format, transports, redaction), `morgan` request logs, audit calls in auth and admin handlers, whether failures are logged as well as successes.
 - **Java and Spring:** `logback.xml` or `log4j2.xml` patterns and appenders, Spring Security `AuthenticationEventPublisher` and audit listeners, MDC fields for user and request, `@Audited`.
