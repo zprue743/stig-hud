@@ -30,6 +30,16 @@ describe('isTextModel', () => {
   })
 })
 
+describe('isTextModel on a Google key', () => {
+  it('drops models made for music, images, video, voice, robots and driving a browser', () => {
+    for (const id of ['nano-banana-pro-preview', 'gemini-nano-banana-2.1', 'gemini-omni-1.1-flash', 'lyria-3.5', 'lyria-3-clip-preview', 'gemini-robotics-er-2-preview', 'gemini-2.5-computer-use-preview-10-2025', 'deep-research-preview-04-2026', 'antigravity-preview-09-2026', 'gemini-3.8-live', 'gemini-3.5-live-translate-preview']) expect(isTextModel(id), id).toBe(false)
+  })
+
+  it('keeps the general models', () => {
+    for (const id of ['gemini-4-helium', 'gemini-3.8-flash', 'gemini-3.5-flash-lite', 'qwen3-omni-30b', 'olive-7b']) expect(isTextModel(id), id).toBe(true)
+  })
+})
+
 describe('isModelRefusal', () => {
   it('recognises a provider saying the key may not use the model', () => {
     const refusals = [

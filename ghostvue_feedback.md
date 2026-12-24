@@ -8,6 +8,13 @@ Last cleared: 2026-12-23.
 
 ## Open
 
+### GhostSelect does not size its menu, and opens with the chosen option out of sight
+
+- **Version:** 0.7.0. **Doing:** a select with about fifty options in groups (`apps/web/app/pages/admin/providers.vue`).
+- **In the way:** the select recipe lets the menu grow to nearly the whole window, whatever room there is above or below the button. Flip only picks a side, so the menu runs off the window. It is centered on the button and as wide as its longest option, with no way to match the button. A long list also opens at its start: the chosen option gets focus but is not scrolled to. Checked the props of `GhostSelectContent` (`placement`, `offset`, `flip`, `shift`, `strategy`), `recipes/select.css` and the date picker, which does have an available-height variable, but an internal one.
+- **Did instead:** `apps/web/app/components/AppSelect.vue` measures the button when the menu opens, caps the menu at just under half the window (that always fits on one side), scrolls to the chosen option, keeps the group label in view, and makes the button as wide as its longest option.
+- **Would help:** `--ghost-select-available-height` and `--ghost-select-trigger-width` on the content, with the recipe using both; scrolling the chosen option into view on open; `bottom-start` as the themed default.
+
 ### Unstyled GhostButton and GhostProgress show no movement
 
 - **Version:** 0.7.0. **Doing:** showing that work is under way: a button while its request runs, and a bar for work whose length is not known yet.

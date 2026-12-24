@@ -249,8 +249,9 @@ export async function listModels(config: ProviderConfig, fetchImpl: typeof fetch
   return parsed.data.data.map((m) => m.id)
 }
 
-// Models a provider lists that cannot review code: embeddings, speech, images, video, moderation and the old completion-only models.
-const NOT_TEXT = /embed|rerank|whisper|transcri|tts|audio|realtime|speech|dall-e|image|imagen|sora|veo|video|moderation|^(babbage|davinci|ada|curie)\b/i
+// Models a provider lists that cannot review code: embeddings, speech, images, music, video, moderation, robots, live
+// voice, agents with a fixed job (driving a browser, writing research reports) and the old completion-only models.
+const NOT_TEXT = /nano-banana|lyria|gemini-omni|robotics|computer-use|deep-research|antigravity|-live\b|embed|rerank|whisper|transcri|tts|audio|realtime|speech|dall-e|image|imagen|sora|veo|video|moderation|^(babbage|davinci|ada|curie)\b/i
 export function isTextModel(modelId: string): boolean {
   return !NOT_TEXT.test(modelId)
 }

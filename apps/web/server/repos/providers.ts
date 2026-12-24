@@ -1,4 +1,4 @@
-import { createModel, isModelRefusal, open, probeProvider, usableModels, ProviderConfigError, seal, type AwsConfig, type BedrockCatalog, type Model, type ProviderConfig, type ProviderKind } from '@astra/ai'
+import { createModel, isModelRefusal, isTextModel, open, probeProvider, usableModels, ProviderConfigError, seal, type AwsConfig, type BedrockCatalog, type Model, type ProviderConfig, type ProviderKind } from '@astra/ai'
 import { asc, eq } from 'drizzle-orm'
 import type { Db } from '../db/client'
 import { modelRoles, providerConfigs } from '../db/schema'
@@ -32,12 +32,12 @@ interface StoredAws { region: string; auth: AwsConfig['auth']; accessKeyId?: str
 export interface AwsView { region: string; auth: AwsConfig['auth']; accessKeyId: string | null; endpoint: string | null; fips: boolean }
 const awsView = (a: StoredAws | null): AwsView | null => a ? { region: a.region, auth: a.auth, accessKeyId: a.accessKeyId ?? null, endpoint: a.endpoint ?? null, fips: !!a.fips } : null
 
-/** The only shape of a provider that leaves the server: no key and no ciphertext. */
+/** The only shape of a provider that leaves the server: no key and no ciphertext. A list saved by an older version may still hold models that cannot review code. */
 export function view(row: Row): ProviderView {
   const c = row.capabilities as Stored
   return {
     id: row.id, kind: row.kind as ProviderKind, name: row.name, baseUrl: row.baseUrl, hasKey: !!row.keyCiphertext, keyLast4: row.keyLast4, aws: awsView(row.aws as StoredAws | null),
-    reachable: c.reachable ?? null, models: offered(c), tested: c.tested ?? {}, refused: c.refused ?? {}, error: c.error ?? null, lastTestedAt: row.lastTestedAt,
+    reachable: c.reachable ?? null, models: offered(c).filter(isTextModel), tested: c.tested ?? {}, refused: c.refused ?? {}, error: c.error ?? null, lastTestedAt: row.lastTestedAt,
   }
 }
 
