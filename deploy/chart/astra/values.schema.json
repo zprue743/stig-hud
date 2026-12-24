@@ -44,6 +44,11 @@
       "properties": { "text": { "type": "string" }, "color": { "type": "string" } },
       "additionalProperties": false
     },
+    "bedrock": {
+      "type": "object",
+      "properties": { "region": { "type": "string" }, "fips": { "type": "boolean" }, "endpoint": { "type": "string" } },
+      "additionalProperties": false
+    },
     "stigSources": { "type": "string" },
     "service": {
       "type": "object",

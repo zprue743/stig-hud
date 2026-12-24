@@ -2,9 +2,11 @@
 useHead({ title: 'AI providers' })
 const api = useApi()
 
-type Kind = 'openai' | 'anthropic' | 'google' | 'openai_compatible'
+import type { AwsView, BedrockSave } from '~/components/BedrockCard.vue'
+
+type Kind = 'openai' | 'anthropic' | 'google' | 'openai_compatible' | 'bedrock'
 interface Provider {
-  id: string; kind: Kind; name: string; baseUrl: string | null; hasKey: boolean; keyLast4: string | null
+  id: string; kind: Kind; name: string; baseUrl: string | null; hasKey: boolean; keyLast4: string | null; aws: AwsView | null
   reachable: boolean | null; models: string[]; tested: Record<string, { toolCalling: boolean; structuredOutput: boolean }>; refused: Record<string, string>; error: string | null; lastTestedAt: string | null
 }
 interface Role { role: 'profile' | 'assess' | 'verify' | 'fix'; providerConfigId: string | null; modelId: string | null; label: string | null; structuredOutput: boolean | null; available: boolean | null }
@@ -22,12 +24,13 @@ const providers = computed(() => data.value?.providers ?? [])
 const roles = computed(() => data.value?.roles ?? [])
 useLive(['settings.changed'], (e) => { if (e.type === 'resync' || (e.type === 'settings.changed' && e.area === 'providers')) void refresh() })
 
-const HOSTED: { kind: Exclude<Kind, 'openai_compatible'>; name: string; blurb: string }[] = [
+const HOSTED: { kind: Exclude<Kind, 'openai_compatible' | 'bedrock'>; name: string; blurb: string }[] = [
   { kind: 'openai', name: 'OpenAI', blurb: 'Add an API key to use GPT models.' },
   { kind: 'anthropic', name: 'Anthropic', blurb: 'Add an API key to use Claude models.' },
   { kind: 'google', name: 'Google', blurb: 'Add an API key to use Gemini models.' },
 ]
 const hosted = computed(() => HOSTED.map((h) => ({ ...h, provider: providers.value.find((p) => p.kind === h.kind) ?? null })))
+const bedrock = computed(() => providers.value.find((p) => p.kind === 'bedrock') ?? null)
 const endpoints = computed(() => providers.value.filter((p) => p.kind === 'openai_compatible'))
 
 function stateOf(p: Provider | null): { key: 'none' | 'ok' | 'bad' | 'untested'; label: string } {
@@ -41,10 +44,10 @@ const mounted = ref(false)
 onMounted(() => { mounted.value = true })
 const when = (d: string | null) => (!d ? '' : mounted.value ? new Date(d).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : `${d.slice(0, 10)} UTC`)
 function summary(p: Provider): string {
-  const key = p.hasKey ? `Key ending in ${p.keyLast4}.` : 'No key.'
-  if (p.reachable === true) return `${key} Tested ${when(p.lastTestedAt)}. ${p.models.length} ${p.models.length === 1 ? 'model' : 'models'} available to this key.`
+  const key = p.hasKey ? `Key ending in ${p.keyLast4}.` : p.kind === 'bedrock' ? '' : 'No key.'
+  if (p.reachable === true) return `${key} Tested ${when(p.lastTestedAt)}. ${p.models.length} ${p.models.length === 1 ? 'model' : 'models'} available${p.kind === 'bedrock' ? ' in this region' : ' to this key'}.`
   if (p.reachable === false) return `${key} ${p.error ?? 'The provider did not answer.'}`
-  return `${key} Test the connection to see which models this key can use.`
+  return `${key} Test the connection to see which models ${p.kind === 'bedrock' ? 'this region offers' : 'this key can use'}.`
 }
 
 const busy = ref('')
@@ -83,6 +86,17 @@ function askRemove(p: Provider) { removing.value = p; removeOpen.value = true }
 const remove = () => run('remove', async () => {
   if (removing.value) await api(`/api/providers/${removing.value.id}`, { method: 'DELETE' })
   removeOpen.value = false
+})
+
+const bedrockCard = ref<{ close: () => void } | null>(null)
+const saveBedrock = (settings: BedrockSave) => run('bedrock', async () => {
+  const { apiKey, ...aws } = settings
+  const body = { aws, ...(apiKey ? { apiKey } : {}) }
+  const p = bedrock.value
+    ? await api<Provider>(`/api/providers/${bedrock.value.id}`, { method: 'PUT', body })
+    : await api<Provider>('/api/providers', { method: 'POST', body: { kind: 'bedrock', ...body } })
+  bedrockCard.value?.close()
+  await api(`/api/providers/${p.id}/test`, { method: 'POST', body: {} })
 })
 
 const endpoint = reactive({ name: '', baseUrl: '', apiKey: '' })
@@ -155,6 +169,8 @@ const saveLimits = () => run('limits', async () => {
           </template>
         </div>
       </section>
+
+      <BedrockCard ref="bedrockCard" :provider="bedrock" :state="stateOf(bedrock)" :summary="bedrock ? summary(bedrock) : ''" :busy="busy" @save="saveBedrock" @test="bedrock && test(bedrock)" @remove="bedrock && askRemove(bedrock)" />
 
       <section v-for="p in endpoints" :key="p.id" class="panel card" :aria-label="p.name">
         <div class="card-head"><h2>{{ p.name }}</h2><span class="state" :data-state="stateOf(p).key">{{ stateOf(p).label }}</span></div>

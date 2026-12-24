@@ -90,6 +90,22 @@ Nothing about GitLab goes in the values file. After the first sign-in, an admin 
 
 Two things outside ASTRA must be true: pods in the cluster can open HTTPS connections to the GitLab server (check egress network policies and any proxy; a proxy goes in `additionalEnv` as `HTTPS_PROXY`), and the server's certificate is trusted (see above). ASTRA only reads from GitLab in this release: it downloads an archive of the commit being scanned and compares commits. GitLab support has been tested against simulated responses written from GitLab's API reference, not yet against a real server, so treat the first connection as a trial and report anything that does not match.
 
+### Amazon Bedrock without a stored key
+
+On AWS, ASTRA can use models in your own account through Amazon Bedrock, signing in as the pod instead of with a pasted key. Give the service account an IAM role and name the region:
+
+```yaml
+serviceAccount:
+  annotations:
+    eks.amazonaws.com/role-arn: arn:aws:iam::111122223333:role/astra-bedrock
+bedrock:
+  region: us-east-1
+```
+
+The role needs `bedrock:InvokeModel`, `bedrock:InvokeModelWithResponseStream`, `bedrock:ListFoundationModels` and `bedrock:ListInferenceProfiles`. At the first start ASTRA adds Amazon Bedrock under **Admin, AI providers**; an admin then tests the connection and chooses a model for each job. `bedrock.fips: true` uses the FIPS endpoints, and `bedrock.endpoint` takes the host of a VPC interface endpoint when the cluster has no route to the public ones. Bedrock lists every model in the region, including ones your account has not been granted; a model AWS refuses is removed from the list when it is first tried. The same provider can be set up by hand in the admin area with an access key or a Bedrock API key, on any deployment.
+
+Bedrock support is written against the AWS and AI SDK documentation and tested with stand-ins. It has not been run against a real AWS account, so treat the first connection as a trial.
+
 ### What the pod is allowed to do
 
 The container runs as user 1000 with a read-only root filesystem, no added capabilities, no privilege escalation and the default seccomp profile, which meets the `restricted` Pod Security Standard. Its only writable space is an `emptyDir` at `/tmp`, where a repository is unpacked for the length of a scan; `scratchSizeLimit` caps it. It does not use the Kubernetes API and mounts no service account token.

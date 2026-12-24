@@ -50,6 +50,15 @@ banner:
   text: ""
   color: ""
 
+# Optional. Amazon Bedrock with no stored key: set the region and give the pod an AWS identity, for
+# example an IAM role for the service account (serviceAccount.annotations) allowed to call
+# bedrock:InvokeModel*, bedrock:ListFoundationModels and bedrock:ListInferenceProfiles.
+bedrock:
+  region: ""
+  fips: false
+  # Host of a VPC interface endpoint, for a cluster with no route to the public AWS endpoints.
+  endpoint: ""
+
 # Where STIG releases may come from. Use "bundled,upload" on a network with no route to DISA.
 stigSources: ""
 

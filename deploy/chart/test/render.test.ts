@@ -132,6 +132,14 @@ describe.skipIf(!hasHelm)('the Helm chart', () => {
     expect(e.HTTPS_PROXY.value).toBe('http://proxy.example.test:3128')
   })
 
+  test('a Bedrock region reaches the app, with FIPS and a private endpoint when asked', () => {
+    expect(env(render()).ASTRA_BEDROCK_REGION).toBeUndefined()
+    const e = env(render(['bedrock.region=us-gov-west-1', 'bedrock.fips=true', 'bedrock.endpoint=vpce-1.example.test']))
+    expect(e.ASTRA_BEDROCK_REGION.value).toBe('us-gov-west-1')
+    expect(e.ASTRA_BEDROCK_FIPS.value).toBe('1')
+    expect(e.ASTRA_BEDROCK_ENDPOINT.value).toBe('vpce-1.example.test')
+  })
+
   test('installing without the address or the Secret fails with a sentence that says what is missing', () => {
     const fail = (required: string[]) => spawnSync('helm', ['template', 'astra', chart, ...required.flatMap((s) => ['--set-string', s])], { encoding: 'utf8' })
     expect(fail(['existingSecret=astra', 'auth.mode=github']).stderr).toMatch(/baseUrl/)

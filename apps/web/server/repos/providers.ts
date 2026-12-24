@@ -1,4 +1,4 @@
-import { createModel, isModelRefusal, open, probeProvider, usableModels, ProviderConfigError, seal, type Model, type ProviderConfig, type ProviderKind } from '@astra/ai'
+import { createModel, isModelRefusal, open, probeProvider, usableModels, ProviderConfigError, seal, type AwsConfig, type BedrockCatalog, type Model, type ProviderConfig, type ProviderKind } from '@astra/ai'
 import { asc, eq } from 'drizzle-orm'
 import type { Db } from '../db/client'
 import { modelRoles, providerConfigs } from '../db/schema'
@@ -7,10 +7,10 @@ import { ConflictError, ModelUnavailableError, NotFoundError, ProviderRuleError,
 
 export const ROLES = ['profile', 'assess', 'verify', 'fix'] as const
 export type ModelRole = (typeof ROLES)[number]
-export const KIND_NAME: Record<ProviderKind, string> = { openai: 'OpenAI', anthropic: 'Anthropic', google: 'Google', openai_compatible: 'OpenAI-compatible' }
+export const KIND_NAME: Record<ProviderKind, string> = { openai: 'OpenAI', anthropic: 'Anthropic', google: 'Google', openai_compatible: 'OpenAI-compatible', bedrock: 'Amazon Bedrock' }
 
 /** Seams for tests: a fetch for the model list and a factory for the model that is probed or used. */
-export interface ProviderDeps { fetchImpl?: typeof fetch; model?: (config: ProviderConfig, modelId: string) => Model }
+export interface ProviderDeps { fetchImpl?: typeof fetch; model?: (config: ProviderConfig, modelId: string) => Model; catalog?: BedrockCatalog }
 let deps: ProviderDeps = {}
 export function setProviderDeps(next: ProviderDeps): void { deps = next }
 
@@ -22,13 +22,20 @@ type Row = typeof providerConfigs.$inferSelect
 
 export interface ProviderView {
   id: string; kind: ProviderKind; name: string; baseUrl: string | null; hasKey: boolean; keyLast4: string | null
+  /** Amazon Bedrock only. The access key ID is not a secret; the secret half is never here. */
+  aws: AwsView | null
   reachable: boolean | null; models: string[]; tested: Record<string, Tested>; refused: Record<string, string>; error: string | null; lastTestedAt: Date | null
 }
+/** What is stored for Amazon Bedrock beside the sealed secret (a secret access key or an API key, by `auth`). */
+interface StoredAws { region: string; auth: AwsConfig['auth']; accessKeyId?: string; endpoint?: string; fips?: boolean }
+export interface AwsView { region: string; auth: AwsConfig['auth']; accessKeyId: string | null; endpoint: string | null; fips: boolean }
+const awsView = (a: StoredAws | null): AwsView | null => a ? { region: a.region, auth: a.auth, accessKeyId: a.accessKeyId ?? null, endpoint: a.endpoint ?? null, fips: !!a.fips } : null
+
 /** The only shape of a provider that leaves the server: no key and no ciphertext. */
 export function view(row: Row): ProviderView {
   const c = row.capabilities as Stored
   return {
-    id: row.id, kind: row.kind as ProviderKind, name: row.name, baseUrl: row.baseUrl, hasKey: !!row.keyCiphertext, keyLast4: row.keyLast4,
+    id: row.id, kind: row.kind as ProviderKind, name: row.name, baseUrl: row.baseUrl, hasKey: !!row.keyCiphertext, keyLast4: row.keyLast4, aws: awsView(row.aws as StoredAws | null),
     reachable: c.reachable ?? null, models: offered(c), tested: c.tested ?? {}, refused: c.refused ?? {}, error: c.error ?? null, lastTestedAt: row.lastTestedAt,
   }
 }
@@ -36,6 +43,15 @@ export function view(row: Row): ProviderView {
 const offered = (c: Stored): string[] => (c.models ?? []).filter((m) => !c.refused?.[m])
 
 function configOf(row: Row): ProviderConfig {
+  const secret = row.keyCiphertext ? open(row.keyCiphertext, appSecret()) : undefined
+  if (row.kind === 'bedrock') {
+    const a = (row.aws ?? { region: '', auth: 'default_chain' }) as StoredAws
+    return {
+      id: row.id, kind: 'bedrock', name: row.name,
+      aws: { region: a.region, auth: a.auth, accessKeyId: a.accessKeyId, endpoint: a.endpoint, fips: a.fips, ...(a.auth === 'access_key' ? { secretAccessKey: secret } : {}) },
+      ...(a.auth === 'api_key' && secret ? { apiKey: secret } : {}),
+    }
+  }
   return {
     id: row.id, kind: row.kind as ProviderKind, name: row.name,
     ...(row.baseUrl ? { baseUrl: row.baseUrl } : {}),
@@ -55,7 +71,22 @@ export async function listProviders(db: Db): Promise<ProviderView[]> {
   return (await db.select().from(providerConfigs).orderBy(asc(providerConfigs.createdAt))).map(view)
 }
 
-export interface ProviderInput { kind: ProviderKind; name?: string; baseUrl?: string; apiKey?: string }
+export interface AwsInput { region: string; auth: AwsConfig['auth']; accessKeyId?: string; secretAccessKey?: string; endpoint?: string; fips?: boolean }
+export interface ProviderInput { kind: ProviderKind; name?: string; baseUrl?: string; apiKey?: string; aws?: AwsInput }
+
+/** Splits Bedrock settings into what is stored in the clear and the one secret that is sealed. */
+function bedrockParts(name: string, aws: AwsInput | undefined, apiKey: string | undefined, id: string): { stored: StoredAws; secret: string | undefined } {
+  const a = aws ?? { region: '', auth: 'default_chain' as const }
+  const stored: StoredAws = {
+    region: a.region.trim(), auth: a.auth,
+    ...(a.auth === 'access_key' && a.accessKeyId?.trim() ? { accessKeyId: a.accessKeyId.trim() } : {}),
+    ...(a.endpoint?.trim() ? { endpoint: a.endpoint.trim() } : {}),
+    ...(a.fips ? { fips: true } : {}),
+  }
+  const secret = a.auth === 'access_key' ? a.secretAccessKey?.trim() || undefined : a.auth === 'api_key' ? apiKey : undefined
+  check({ id, kind: 'bedrock', name, aws: { ...stored, ...(a.auth === 'access_key' ? { secretAccessKey: secret } : {}) }, ...(a.auth === 'api_key' ? { apiKey: secret } : {}) })
+  return { stored, secret }
+}
 /** Checks the settings the way the model factory will, so a bad one is refused when saved. */
 function check(config: ProviderConfig): void {
   createModel(config, 'check')
@@ -65,23 +96,42 @@ export async function addProvider(db: Db, input: ProviderInput): Promise<Provide
   const name = input.name?.trim() || KIND_NAME[input.kind]
   const apiKey = input.apiKey?.trim() || undefined
   const baseUrl = input.baseUrl?.trim().replace(/\/+$/, '') || undefined
-  check({ id: 'new', kind: input.kind, name, baseUrl, apiKey })
+  const bedrock = input.kind === 'bedrock' ? bedrockParts(name, input.aws, apiKey, 'new') : null
+  if (!bedrock) check({ id: 'new', kind: input.kind, name, baseUrl, apiKey })
   if (input.kind !== 'openai_compatible') {
     const [existing] = await db.select({ id: providerConfigs.id }).from(providerConfigs).where(eq(providerConfigs.kind, input.kind))
     if (existing) throw new ConflictError(`${KIND_NAME[input.kind]} is already set up. Replace its key instead.`, { id: existing.id })
   }
   const [row] = await db.insert(providerConfigs).values({
-    kind: input.kind, name, baseUrl: baseUrl ?? null,
-    keyCiphertext: apiKey ? seal(apiKey, appSecret()) : null, keyLast4: apiKey ? last4(apiKey) : null,
+    kind: input.kind, name, baseUrl: bedrock ? null : baseUrl ?? null,
+    ...(bedrock
+      ? { aws: bedrock.stored, keyCiphertext: bedrock.secret ? seal(bedrock.secret, appSecret()) : null, keyLast4: bedrock.secret ? last4(bedrock.secret) : null }
+      : { keyCiphertext: apiKey ? seal(apiKey, appSecret()) : null, keyLast4: apiKey ? last4(apiKey) : null }),
   }).returning()
   return view(row!)
 }
 
 /** Changes a provider. A new key or address drops what was learned, because the models may differ. */
-export async function updateProvider(db: Db, id: string, patch: { name?: string; baseUrl?: string; apiKey?: string | null }): Promise<{ provider: ProviderView; keyChanged: boolean }> {
+export async function updateProvider(db: Db, id: string, patch: { name?: string; baseUrl?: string; apiKey?: string | null; aws?: AwsInput }): Promise<{ provider: ProviderView; keyChanged: boolean }> {
   const row = await rowOf(db, id)
   const current = configOf(row)
   const name = patch.name?.trim() || row.name
+  if (row.kind === 'bedrock') {
+    if (!patch.aws) {
+      const [renamed] = await db.update(providerConfigs).set({ name }).where(eq(providerConfigs.id, id)).returning()
+      return { provider: view(renamed!), keyChanged: false }
+    }
+    // A secret left blank keeps the stored one, as long as the sign-in method has not changed.
+    const before = row.aws as StoredAws
+    const kept = patch.aws.auth === before.auth ? (before.auth === 'access_key' ? current.aws?.secretAccessKey : current.apiKey) : undefined
+    const aws = { ...patch.aws, secretAccessKey: patch.aws.secretAccessKey?.trim() || (patch.aws.auth === 'access_key' ? kept : undefined) }
+    const { stored, secret } = bedrockParts(name, aws, patch.apiKey?.trim() || (patch.aws.auth === 'api_key' ? kept : undefined), id)
+    const keyChanged = secret !== kept || patch.aws.auth !== before.auth
+    const [next] = await db.update(providerConfigs).set({
+      name, aws: stored, keyCiphertext: secret ? seal(secret, appSecret()) : null, keyLast4: secret ? last4(secret) : null, capabilities: {}, lastTestedAt: null,
+    }).where(eq(providerConfigs.id, id)).returning()
+    return { provider: view(next!), keyChanged }
+  }
   const baseUrl = patch.baseUrl === undefined ? row.baseUrl : patch.baseUrl.trim().replace(/\/+$/, '') || null
   const apiKey = patch.apiKey === undefined ? current.apiKey : patch.apiKey?.trim() || undefined
   check({ id, kind: current.kind, name, baseUrl: baseUrl ?? undefined, apiKey })
@@ -109,7 +159,7 @@ async function remember(db: Db, row: Row, patch: Stored): Promise<void> {
 /** Asks the provider which models the saved key can use, and stores the answer. */
 export async function refreshModels(db: Db, id: string): Promise<string[]> {
   const row = await rowOf(db, id)
-  const models = await usableModels(configOf(row), deps.fetchImpl)
+  const models = await usableModels(configOf(row), deps.fetchImpl, { catalog: deps.catalog })
   await remember(db, row, { reachable: true, models, error: undefined })
   return offered({ ...(row.capabilities as Stored), models })
 }
@@ -149,7 +199,7 @@ export async function testProvider(db: Db, id: string, modelId?: string): Promis
   const config = configOf(row)
   if (!modelId) {
     try {
-      const models = await usableModels(config, deps.fetchImpl)
+      const models = await usableModels(config, deps.fetchImpl, { catalog: deps.catalog })
       await remember(db, row, { reachable: true, models, error: undefined })
       return { reachable: true, models: offered({ ...(row.capabilities as Stored), models }) }
     } catch (e) {
@@ -158,7 +208,7 @@ export async function testProvider(db: Db, id: string, modelId?: string): Promis
       return { reachable: false, models: [], error }
     }
   }
-  const result = await probeProvider(config, modelId, { fetchImpl: deps.fetchImpl, model: modelFor(config, modelId) })
+  const result = await probeProvider(config, modelId, { fetchImpl: deps.fetchImpl, model: modelFor(config, modelId), catalog: deps.catalog })
   const listed = result.models.includes(modelId)
   const before = row.capabilities as Stored
   const worked = listed && (result.toolCalling || result.structuredOutput)
@@ -223,3 +273,17 @@ export async function resolveRole(db: Db, role: ModelRole): Promise<{ model: Mod
 }
 
 export { ModelUnavailableError, ProviderConfigError, ProviderRuleError, RoleNotConfiguredError }
+
+/**
+ * A deployment that names a Bedrock region in its environment gets the provider without anyone pasting
+ * a key: it is added once, signing in with the server's own AWS identity. Later starts leave it alone,
+ * so changes made in the admin area stay.
+ */
+export async function seedBedrock(db: Db, env: Record<string, string | undefined> = process.env): Promise<boolean> {
+  const region = env.ASTRA_BEDROCK_REGION?.trim()
+  if (!region) return false
+  const [existing] = await db.select({ id: providerConfigs.id }).from(providerConfigs).where(eq(providerConfigs.kind, 'bedrock'))
+  if (existing) return false
+  await addProvider(db, { kind: 'bedrock', aws: { region, auth: 'default_chain', endpoint: env.ASTRA_BEDROCK_ENDPOINT?.trim() || undefined, fips: /^(1|true|yes)$/i.test(env.ASTRA_BEDROCK_FIPS?.trim() ?? '') } })
+  return true
+}

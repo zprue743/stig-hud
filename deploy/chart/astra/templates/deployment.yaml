@@ -26,6 +26,7 @@ spec:
         {{- end }}
     spec:
       serviceAccountName: {{ include "astra.serviceAccountName" . }}
+      # ASTRA never calls the Kubernetes API. A cloud identity for the pod (for Bedrock) arrives as a projected token, which does not need this.
       automountServiceAccountToken: false
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:
@@ -119,6 +120,18 @@ spec:
             {{- with .Values.stigSources }}
             - name: ASTRA_STIG_SOURCES
               value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.bedrock.region }}
+            - name: ASTRA_BEDROCK_REGION
+              value: {{ . | quote }}
+            {{- if $.Values.bedrock.fips }}
+            - name: ASTRA_BEDROCK_FIPS
+              value: "1"
+            {{- end }}
+            {{- with $.Values.bedrock.endpoint }}
+            - name: ASTRA_BEDROCK_ENDPOINT
+              value: {{ . | quote }}
+            {{- end }}
             {{- end }}
             {{- with .Values.additionalEnv }}
             {{- toYaml . | nindent 12 }}

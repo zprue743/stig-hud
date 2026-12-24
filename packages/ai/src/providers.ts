@@ -1,3 +1,6 @@
+import { createAmazonBedrock } from '@ai-sdk/amazon-bedrock'
+import { BedrockClient, ListFoundationModelsCommand, ListInferenceProfilesCommand } from '@aws-sdk/client-bedrock'
+import { fromNodeProviderChain } from '@aws-sdk/credential-providers'
 import { createAnthropic } from '@ai-sdk/anthropic'
 import { createGoogleGenerativeAI } from '@ai-sdk/google'
 import { createOpenAI } from '@ai-sdk/openai'
@@ -5,9 +8,25 @@ import { createOpenAICompatible } from '@ai-sdk/openai-compatible'
 import { generateText, Output, tool, type LanguageModel } from 'ai'
 import { z } from 'zod'
 
-export type ProviderKind = 'openai' | 'anthropic' | 'google' | 'openai_compatible'
-export const PROVIDER_KINDS: readonly ProviderKind[] = ['openai', 'anthropic', 'google', 'openai_compatible']
-export interface ProviderConfig { id: string; kind: ProviderKind; name: string; baseUrl?: string; apiKey?: string }
+export type ProviderKind = 'openai' | 'anthropic' | 'google' | 'openai_compatible' | 'bedrock'
+export const PROVIDER_KINDS: readonly ProviderKind[] = ['openai', 'anthropic', 'google', 'openai_compatible', 'bedrock']
+/**
+ * How to reach Amazon Bedrock. `default_chain` uses whatever AWS identity the process already has (a role
+ * for the pod or instance, or the standard AWS environment) and stores nothing. `access_key` uses a stored
+ * key pair. `api_key` uses a Bedrock API key, kept in `ProviderConfig.apiKey`.
+ */
+export interface AwsConfig { region: string; auth: 'default_chain' | 'access_key' | 'api_key'; accessKeyId?: string; secretAccessKey?: string; endpoint?: string; fips?: boolean }
+export const AWS_AUTH_KINDS: readonly AwsConfig['auth'][] = ['default_chain', 'access_key', 'api_key']
+export interface ProviderConfig { id: string; kind: ProviderKind; name: string; baseUrl?: string; apiKey?: string; aws?: AwsConfig }
+
+export interface AwsCredentials { accessKeyId: string; secretAccessKey: string; sessionToken?: string }
+/** The two Bedrock listings the model list is built from. Injected in tests. */
+export interface BedrockCatalog {
+  foundationModels(): Promise<{ modelId: string; outputModalities?: string[]; inferenceTypesSupported?: string[]; lifecycle?: string }[]>
+  inferenceProfiles(): Promise<{ inferenceProfileId: string; status?: string }[]>
+}
+/** What the Bedrock paths take from outside, so tests never touch AWS or the process environment. */
+export interface ProviderDeps { credentialProvider?: () => Promise<AwsCredentials>; fetchImpl?: typeof fetch; catalog?: BedrockCatalog }
 export interface ProviderCapabilities { reachable: boolean; models: string[]; toolCalling: boolean; structuredOutput: boolean; error?: string }
 /** A model object as the AI SDK builds it (never a gateway model name). */
 export type Model = Exclude<LanguageModel, string>
@@ -19,7 +38,7 @@ export class ProviderConfigError extends Error {
   }
 }
 
-const DEFAULT_BASE: Record<Exclude<ProviderKind, 'openai_compatible'>, string> = {
+const DEFAULT_BASE: Record<Exclude<ProviderKind, 'openai_compatible' | 'bedrock'>, string> = {
   openai: 'https://api.openai.com/v1',
   anthropic: 'https://api.anthropic.com/v1',
   google: 'https://generativelanguage.googleapis.com/v1beta',
@@ -27,7 +46,7 @@ const DEFAULT_BASE: Record<Exclude<ProviderKind, 'openai_compatible'>, string> =
 
 /** The base URL with no trailing slash, checked. Hosted providers fall back to their public address. */
 function baseOf(config: ProviderConfig): string {
-  const raw = config.baseUrl?.trim() || (config.kind === 'openai_compatible' ? '' : DEFAULT_BASE[config.kind])
+  const raw = config.baseUrl?.trim() || (config.kind === 'openai_compatible' || config.kind === 'bedrock' ? '' : DEFAULT_BASE[config.kind])
   if (!raw) throw new ProviderConfigError('An OpenAI-compatible provider needs a base URL, for example http://localhost:11434/v1.')
   let url: URL
   try {
@@ -45,7 +64,57 @@ function keyOf(config: ProviderConfig): string | undefined {
   return key || undefined
 }
 
-export function createModel(config: ProviderConfig, modelId: string): Model {
+const AWS_REGION = /^[a-z]{2}(-[a-z]+)+-\d+$/
+
+/** The checked AWS settings of a Bedrock provider. */
+function awsOf(config: ProviderConfig): AwsConfig {
+  const aws = config.aws
+  const region = aws?.region?.trim() ?? ''
+  if (!aws || !region) throw new ProviderConfigError(`${config.name} needs an AWS region, for example us-east-1.`)
+  if (!AWS_REGION.test(region)) throw new ProviderConfigError(`"${region}" is not an AWS region name. A region looks like us-east-1 or us-gov-west-1.`)
+  if (aws.auth === 'access_key' && !(aws.accessKeyId?.trim() && aws.secretAccessKey?.trim())) throw new ProviderConfigError(`${config.name} is set to sign in with an access key, which needs both the access key ID and the secret access key.`)
+  if (aws.auth === 'api_key' && !config.apiKey?.trim()) throw new ProviderConfigError(`${config.name} is set to sign in with a Bedrock API key, which is missing.`)
+  if (aws.endpoint?.trim()) hostOf(aws.endpoint)
+  return { ...aws, region }
+}
+
+function hostOf(endpoint: string): string {
+  const raw = endpoint.trim()
+  try {
+    const url = new URL(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`)
+    if (url.host && url.pathname.replace(/\/+$/, '') === '' && !url.username && !url.search) return url.host
+  } catch { /* falls through */ }
+  throw new ProviderConfigError(`The endpoint "${raw}" is not a host name. Give the host of a VPC interface endpoint, for example vpce-0abc.bedrock-runtime.us-east-1.vpce.amazonaws.com.`)
+}
+
+/**
+ * The hosts a Bedrock provider calls: the runtime (model calls) and the control plane (listing models).
+ * A private endpoint, when given, is used for both.
+ */
+export function bedrockHosts(aws: Pick<AwsConfig, 'region' | 'endpoint' | 'fips'>): { runtime: string; control: string } {
+  if (aws.endpoint?.trim()) {
+    const host = hostOf(aws.endpoint)
+    return { runtime: host, control: host }
+  }
+  const fips = aws.fips ? '-fips' : ''
+  return { runtime: `bedrock-runtime${fips}.${aws.region}.amazonaws.com`, control: `bedrock${fips}.${aws.region}.amazonaws.com` }
+}
+
+/** The AWS identity for a Bedrock provider that signs requests: the stored key pair, or the server's own identity. */
+function awsCredentials(aws: AwsConfig, deps: ProviderDeps): () => Promise<AwsCredentials> {
+  if (aws.auth === 'access_key') return async () => ({ accessKeyId: aws.accessKeyId!.trim(), secretAccessKey: aws.secretAccessKey!.trim() })
+  return deps.credentialProvider ?? fromNodeProviderChain()
+}
+
+function bedrockModel(config: ProviderConfig, modelId: string, deps: ProviderDeps): Model {
+  const aws = awsOf(config)
+  const common = { region: aws.region, baseURL: `https://${bedrockHosts(aws).runtime}`, fetch: deps.fetchImpl }
+  if (aws.auth === 'api_key') return createAmazonBedrock({ ...common, apiKey: config.apiKey!.trim() })(modelId)
+  return createAmazonBedrock({ ...common, credentialProvider: awsCredentials(aws, deps) })(modelId)
+}
+
+export function createModel(config: ProviderConfig, modelId: string, deps: ProviderDeps = {}): Model {
+  if (config.kind === 'bedrock') return bedrockModel(config, modelId, deps)
   const baseURL = baseOf(config)
   const apiKey = keyOf(config)
   switch (config.kind) {
@@ -56,10 +125,63 @@ export function createModel(config: ProviderConfig, modelId: string): Model {
   }
 }
 
+const isAccessDenied = (e: unknown) => e instanceof Error && /AccessDenied|UnauthorizedOperation|not authorized/i.test(`${e.name} ${e.message}`)
+
+/** The real Bedrock listings, through the AWS SDK. */
+function awsCatalog(config: ProviderConfig, aws: AwsConfig, deps: ProviderDeps): BedrockCatalog {
+  const client = new BedrockClient({
+    region: aws.region,
+    endpoint: `https://${bedrockHosts(aws).control}`,
+    ...(aws.auth === 'api_key' ? { token: { token: config.apiKey!.trim() }, authSchemePreference: ['httpBearerAuth'] } : { credentials: awsCredentials(aws, deps) }),
+  })
+  return {
+    async foundationModels() {
+      const out = await client.send(new ListFoundationModelsCommand({}))
+      return (out.modelSummaries ?? []).filter((m) => m.modelId).map((m) => ({ modelId: m.modelId!, outputModalities: m.outputModalities, inferenceTypesSupported: m.inferenceTypesSupported, lifecycle: m.modelLifecycle?.status }))
+    },
+    async inferenceProfiles() {
+      const all: { inferenceProfileId: string; status?: string }[] = []
+      let nextToken: string | undefined
+      for (let page = 0; page < 20; page++) {
+        const out = await client.send(new ListInferenceProfilesCommand({ maxResults: 1000, nextToken }))
+        for (const p of out.inferenceProfileSummaries ?? []) if (p.inferenceProfileId) all.push({ inferenceProfileId: p.inferenceProfileId, status: p.status })
+        nextToken = out.nextToken
+        if (!nextToken) break
+      }
+      return all
+    },
+  }
+}
+
+/**
+ * What this AWS identity can call in this region: text models that take direct calls, and inference
+ * profiles. Bedrock lists every model in the region whether or not access to it has been granted, so
+ * the list is an upper bound, like the others; a refused model is recorded by the caller.
+ */
+async function listBedrockModels(config: ProviderConfig, deps: ProviderDeps): Promise<string[]> {
+  const aws = awsOf(config)
+  const catalog = deps.catalog ?? awsCatalog(config, aws, deps)
+  let models: Awaited<ReturnType<BedrockCatalog['foundationModels']>>
+  try {
+    models = await catalog.foundationModels()
+  } catch (e) {
+    if (isAccessDenied(e)) throw new Error(`${config.name} may not list models. Allow bedrock:ListFoundationModels and bedrock:ListInferenceProfiles for the AWS identity ASTRA uses, so it can offer only models that exist in ${aws.region}.`)
+    throw new Error(scrub(`Could not list models from ${config.name}: ${messageOf(e)}`, config))
+  }
+  const ids = models.filter((m) => (!m.outputModalities || m.outputModalities.includes('TEXT')) && (!m.inferenceTypesSupported || m.inferenceTypesSupported.includes('ON_DEMAND'))).map((m) => m.modelId)
+  try {
+    for (const p of await catalog.inferenceProfiles()) if (!p.status || p.status === 'ACTIVE') ids.push(p.inferenceProfileId)
+  } catch (e) {
+    // Direct models are still useful when only this listing is refused.
+    if (!isAccessDenied(e)) throw new Error(scrub(`Could not list inference profiles from ${config.name}: ${messageOf(e)}`, config))
+  }
+  return [...new Set(ids)].sort()
+}
+
 /** Removes the key from any text that will be shown or logged. */
 function scrub(text: string, config: ProviderConfig): string {
-  const key = config.apiKey?.trim()
-  const out = key ? text.split(key).join('[key]') : text
+  let out = text
+  for (const secret of [config.apiKey?.trim(), config.aws?.secretAccessKey?.trim()]) if (secret) out = out.split(secret).join('[key]')
   return out.replace(/\s+/g, ' ').slice(0, 300)
 }
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e))
@@ -88,7 +210,8 @@ async function getJson(url: string, headers: Record<string, string>, config: Pro
 const notAList = (config: ProviderConfig) => new Error(`${config.name} did not answer with a model list.`)
 
 /** The models this key can really use, straight from the provider. Nothing is added from a built-in list. */
-export async function listModels(config: ProviderConfig, fetchImpl: typeof fetch = fetch): Promise<string[]> {
+export async function listModels(config: ProviderConfig, fetchImpl: typeof fetch = fetch, deps: ProviderDeps = {}): Promise<string[]> {
+  if (config.kind === 'bedrock') return listBedrockModels(config, deps)
   const base = baseOf(config)
   const key = keyOf(config)
   if (config.kind === 'google') {
@@ -140,8 +263,8 @@ export function isTextModel(modelId: string): boolean {
  * list is treated as an upper bound: a model that the provider later refuses for this key is recorded
  * as refused by the caller (see `isModelRefusal`) and is not offered again.
  */
-export async function usableModels(config: ProviderConfig, fetchImpl: typeof fetch = fetch): Promise<string[]> {
-  return [...new Set(await listModels(config, fetchImpl))].filter(isTextModel)
+export async function usableModels(config: ProviderConfig, fetchImpl: typeof fetch = fetch, deps: ProviderDeps = {}): Promise<string[]> {
+  return [...new Set(await listModels(config, fetchImpl, deps))].filter(isTextModel)
 }
 
 /** True when a failed call means "this key may not use this model", as opposed to a rate limit, a bad key or an outage. */
@@ -153,6 +276,8 @@ export function isModelRefusal(e: unknown): boolean {
   const text = x.message
   const aboutModel = /model/i.test(text)
   if (/not permitted for this project|does not have access to model|do not have access to (it|the model)/i.test(text)) return true
+  // Amazon Bedrock: access to the model was never granted, it only answers through an inference profile, or the ID is not one it knows.
+  if (/don't have access to the model|on-demand throughput isn.t supported|model identifier is invalid/i.test(text)) return true
   return aboutModel && (x.statusCode === 404 || x.statusCode === 403) && /does not exist|not found|access/i.test(text)
 }
 
@@ -161,10 +286,10 @@ export function isModelRefusal(e: unknown): boolean {
  * can call tools and return structured output. Two very small model calls; a model the key
  * does not list is never called.
  */
-export async function probeProvider(config: ProviderConfig, modelId: string, deps: { fetchImpl?: typeof fetch; model?: Model } = {}): Promise<ProviderCapabilities> {
+export async function probeProvider(config: ProviderConfig, modelId: string, deps: { fetchImpl?: typeof fetch; model?: Model; catalog?: BedrockCatalog } = {}): Promise<ProviderCapabilities> {
   let models: string[]
   try {
-    models = await usableModels(config, deps.fetchImpl)
+    models = await usableModels(config, deps.fetchImpl, { catalog: deps.catalog })
   } catch (e) {
     return { reachable: false, models: [], toolCalling: false, structuredOutput: false, error: scrub(messageOf(e), config) }
   }

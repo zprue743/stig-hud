@@ -12,7 +12,7 @@ Application Security Tracking, Remediation and Audit. A self-hosted web app that
 - **Reports for leadership.** A Reporting page in plain words: what is settled, what needs work, what has not been assessed, how that moved over the year, and what review work is coming. Open findings download as a POA&M workbook.
 - **Serves many teams.** Each team sees only its own repositories. Roles are report reader, viewer, reviewer and team lead, plus installation admins.
 
-Models come from OpenAI, Anthropic, Google, or any OpenAI-compatible endpoint; ASTRA lists only the models your key can actually use. Code comes from GitHub or GitLab, hosted or self-hosted.
+Models come from OpenAI, Anthropic, Google, Amazon Bedrock, or any OpenAI-compatible endpoint; ASTRA lists only the models your key can actually use. Code comes from GitHub or GitLab, hosted or self-hosted.
 
 ## Quick start with Docker Compose
 
@@ -71,5 +71,6 @@ The layout is `packages/core` (STIG parsing, checklist rules, file formats, repo
 
 - The scan pipeline is covered by tests that use a stand-in model. The accuracy evaluation in `eval/` was run against a real model for a 24-rule sample; a full scan of a real repository by a real model has not yet been run.
 - GitHub Enterprise Server and self-managed GitLab are supported by configuration and tested against simulated responses, not against real servers.
+- Amazon Bedrock and the Helm chart are tested with stand-ins and rendered output; neither has been run against a real AWS account or cluster.
 - The POA&M column names follow the general shape of an eMASS POA&M and should be compared with the template your organization uses. They are defined in one place, `POAM_COLUMNS` in `packages/core/src/poam.ts`.
-- Planned and not yet built: fix pull requests, Amazon Bedrock, a checklist record kept in the repository, webhooks, share links for reports, an MCP server, and an optional UDS package that wraps the Helm chart.
+- Planned and not yet built: fix pull requests, a checklist record kept in the repository, webhooks, share links for reports, an MCP server, and an optional UDS package that wraps the Helm chart.

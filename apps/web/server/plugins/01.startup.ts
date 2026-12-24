@@ -9,7 +9,7 @@ import { readPackMeta } from '../utils/pack'
 import { enabledSources } from '../utils/stig-sources'
 import { flagDueReviews } from '../repos/checklists'
 import { applyAccessFile } from '../utils/access-file'
-import { refreshAllProviders } from '../repos/providers'
+import { refreshAllProviders, seedBedrock } from '../repos/providers'
 import { writeSnapshots } from '../repos/reports'
 import { startBus, stopBus } from '../utils/bus'
 import { runScanJob } from '../jobs/scan'
@@ -33,6 +33,7 @@ export default defineNitroPlugin(async (nitro) => {
     hasFileAdminGroup = r.hasAdminGroup
     console.info(`[access] applied ${accessFile}: ${r.teamsCreated} team(s) created, ${r.mappingsAdded} mapping(s) added, ${r.mappingsRemoved} removed`)
   }
+  if (await seedBedrock(db)) console.info('[providers] Amazon Bedrock added from ASTRA_BEDROCK_REGION, signing in with this server\'s AWS identity')
   const problems = configProblems(process.env, hasFileAdminGroup)
   if (problems.length) throw new Error(`ASTRA cannot start:\n- ${problems.join('\n- ')}`)
   if (process.env.ASTRA_AUTH_MODE === 'dev') console.warn('[auth] ASTRA_AUTH_MODE=dev: anyone who can reach this site can sign in by typing a name. Do not use this on a shared host.')

@@ -24,6 +24,9 @@ Everything else (teams, people, code hosts, AI providers, the marking banner, re
 | `ASTRA_ACCESS_FILE` | No | unset | Path to a YAML file of teams and group mappings, applied at every start. See below. |
 | `ASTRA_BANNER_TEXT` | No | unset | Fixes the marking banner text from the environment. When set, the banner cannot be changed in the app. |
 | `ASTRA_BANNER_COLOR` | No | by marking | Background color for a banner fixed with `ASTRA_BANNER_TEXT`, as `#rrggbb`. |
+| `ASTRA_BEDROCK_REGION` | No | unset | When set, the first start adds Amazon Bedrock as an AI provider in this AWS region, signing in with the server's own AWS identity (a role for the pod or instance). Nothing is added if a Bedrock provider already exists, so later changes in the admin area stay. |
+| `ASTRA_BEDROCK_FIPS` | No | unset | `1` makes the provider added by `ASTRA_BEDROCK_REGION` use the FIPS endpoints. |
+| `ASTRA_BEDROCK_ENDPOINT` | No | unset | Host of a VPC interface endpoint for the provider added by `ASTRA_BEDROCK_REGION`, for a network with no route to the public AWS endpoints. |
 | `NODE_EXTRA_CA_CERTS` | No | unset | Path to a PEM file of extra certificate authorities. Set it when the identity provider, a self-managed GitLab or GitHub Enterprise Server, or an AI endpoint uses a certificate from a private authority. Read by Node itself. The Helm chart sets it from `extraCaCerts`. |
 | `ASTRA_STIG_SOURCES` | No | `disa,bundled,upload` | Where STIG releases may come from. Remove `disa` on a network with no route to DISA. |
 | `ASTRA_PACKS_DIR` | No | set in the image | Directory of STIG packs. The image sets it; change it only to supply your own packs. |

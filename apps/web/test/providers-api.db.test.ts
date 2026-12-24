@@ -2,7 +2,7 @@ import { MockLanguageModelV4 } from 'ai/test'
 import { eq } from 'drizzle-orm'
 import { afterEach, expect, test } from 'vitest'
 import { auditLog, modelRoles, providerConfigs } from '../server/db/schema'
-import { ModelUnavailableError, refreshAllProviders, reportModelFailure, resolveRole, RoleNotConfiguredError, setProviderDeps } from '../server/repos/providers'
+import { ModelUnavailableError, refreshAllProviders, seedBedrock, reportModelFailure, resolveRole, RoleNotConfiguredError, setProviderDeps } from '../server/repos/providers'
 import { signInAs } from './helpers/app'
 import { useTestDb } from './helpers/db'
 import { seedTeam } from './helpers/seed'
@@ -205,4 +205,54 @@ test('a job whose model left the provider\'s list needs attention', async () => 
   await expect(resolveRole(db(), 'verify')).rejects.toBeInstanceOf(ModelUnavailableError)
   const roles = await admin.get('/api/model-roles')
   expect(roles.body.roles.find((r: { role: string }) => r.role === 'verify').available).toBe(false)
+})
+
+test('Amazon Bedrock with the server identity stores no secret', async () => {
+  const admin = await signInAs(db(), { admin: true })
+  const r = await admin.send('POST', '/api/providers', { kind: 'bedrock', aws: { region: 'us-gov-west-1', auth: 'default_chain', fips: true } })
+  expect(r.status).toBe(200)
+  expect(r.body).toMatchObject({ kind: 'bedrock', name: 'Amazon Bedrock', hasKey: false, keyLast4: null, aws: { region: 'us-gov-west-1', auth: 'default_chain', fips: true, endpoint: null, accessKeyId: null } })
+  const [row] = await db().select().from(providerConfigs)
+  expect(row!.keyCiphertext).toBeNull()
+})
+
+test('Amazon Bedrock with an access key seals the secret half and never returns it', async () => {
+  const admin = await signInAs(db(), { admin: true })
+  const SECRET = 'wJalrXUtnFEMI-TEST-SECRET-9zQ1'
+  const r = await admin.send('POST', '/api/providers', { kind: 'bedrock', aws: { region: 'us-east-1', auth: 'access_key', accessKeyId: 'AKIATESTTESTTEST', secretAccessKey: SECRET } })
+  expect(r.status).toBe(200)
+  expect(r.body).toMatchObject({ hasKey: true, keyLast4: '9zQ1', aws: { auth: 'access_key', accessKeyId: 'AKIATESTTESTTEST' } })
+  expect(JSON.stringify(r.body)).not.toContain(SECRET)
+  const [row] = await db().select().from(providerConfigs)
+  expect(row!.keyCiphertext).toBeTruthy()
+  expect(JSON.stringify(row)).not.toContain(SECRET)
+  expect(JSON.stringify((await admin.send('GET', '/api/providers')).body)).not.toContain(SECRET)
+})
+
+test('Amazon Bedrock refuses settings that cannot work, and is set up only once', async () => {
+  const admin = await signInAs(db(), { admin: true })
+  expect((await admin.send('POST', '/api/providers', { kind: 'bedrock' })).status).toBe(400)
+  expect((await admin.send('POST', '/api/providers', { kind: 'bedrock', aws: { region: 'not a region', auth: 'default_chain' } })).status).toBe(400)
+  expect((await admin.send('POST', '/api/providers', { kind: 'bedrock', aws: { region: 'us-east-1', auth: 'access_key', accessKeyId: 'AKIA' } })).status).toBe(400)
+  expect((await admin.send('POST', '/api/providers', { kind: 'bedrock', aws: { region: 'us-east-1', auth: 'default_chain' } })).status).toBe(200)
+  expect((await admin.send('POST', '/api/providers', { kind: 'bedrock', aws: { region: 'us-west-2', auth: 'default_chain' } })).status).toBe(409)
+})
+
+test('changing the Bedrock region or sign-in forgets what was learned about its models', async () => {
+  const admin = await signInAs(db(), { admin: true })
+  const added = await admin.send('POST', '/api/providers', { kind: 'bedrock', aws: { region: 'us-east-1', auth: 'default_chain' } })
+  await db().update(providerConfigs).set({ capabilities: { reachable: true, models: ['anthropic.claude-a'] } }).where(eq(providerConfigs.id, added.body.id))
+  const r = await admin.send('PUT', `/api/providers/${added.body.id}`, { aws: { region: 'us-west-2', auth: 'default_chain' } })
+  expect(r.status).toBe(200)
+  expect(r.body).toMatchObject({ models: [], aws: { region: 'us-west-2' } })
+})
+
+test('with a Bedrock region in the environment, the first start adds the provider once', async () => {
+  expect(await seedBedrock(db(), {})).toBe(false)
+  expect(await db().select().from(providerConfigs)).toEqual([])
+  expect(await seedBedrock(db(), { ASTRA_BEDROCK_REGION: 'us-east-1', ASTRA_BEDROCK_FIPS: '1', ASTRA_BEDROCK_ENDPOINT: 'vpce-1.example' })).toBe(true)
+  expect(await seedBedrock(db(), { ASTRA_BEDROCK_REGION: 'us-east-1' })).toBe(false)
+  const rows = await db().select().from(providerConfigs)
+  expect(rows).toHaveLength(1)
+  expect(rows[0]).toMatchObject({ kind: 'bedrock', name: 'Amazon Bedrock', keyCiphertext: null, aws: { region: 'us-east-1', auth: 'default_chain', fips: true, endpoint: 'vpce-1.example' } })
 })
