@@ -133,7 +133,8 @@ test('the checklist can be narrowed to regressions, and the rule shows what chan
   expect(rows.map((r) => r.groupId)).toEqual([COOKIE])
   expect(rows[0]!.proposal.regression).toBe(true)
   const detail = (await s.viewer.get(`/api/items/${(await s.itemOf(COOKIE)).id}`)).body
-  expect(detail.proposal.regression).toMatchObject({ causes: ['nothing_relevant_changed'], compared: false })
+  // The second result is for the same commit, so the code is known not to have changed.
+  expect(detail.proposal.regression).toMatchObject({ causes: ['nothing_relevant_changed'], compared: true, commits: [], ruleText: null })
 })
 
 test('accepting a proposal sets the status and writes it to the history; a viewer and another team cannot', async () => {
