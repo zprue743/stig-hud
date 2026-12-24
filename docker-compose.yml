@@ -1,12 +1,14 @@
-# Development database. The app service is added with the container image (plan Task 24).
+# ASTRA with its database. Copy .env.example to .env, set the three required values, then:
+#   docker compose up --build -d
+# For development only the database is needed: docker compose up -d db
 services:
   db:
     image: postgres:17
     ports:
-      - '5432:5432'
+      - '127.0.0.1:5432:5432'
     environment:
       POSTGRES_USER: astra
-      POSTGRES_PASSWORD: astra
+      POSTGRES_PASSWORD: ${ASTRA_DB_PASSWORD:-astra}
       POSTGRES_DB: astra
     volumes:
       - astra-db:/var/lib/postgresql/data
@@ -16,5 +18,25 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+    restart: unless-stopped
+
+  app:
+    build: .
+    image: astra:local
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - '${ASTRA_PORT:-3000}:3000'
+    env_file:
+      - .env
+    environment:
+      # Inside Compose the database is the db service, whatever .env says for local development.
+      DATABASE_URL: postgres://astra:${ASTRA_DB_PASSWORD:-astra}@db:5432/astra
+      # Optional access file: put it beside this file as astra.access.yaml and set ASTRA_ACCESS_FILE=/config/astra.access.yaml in .env.
+    volumes:
+      - ./deploy/compose/config:/config:ro
+    restart: unless-stopped
+
 volumes:
   astra-db:

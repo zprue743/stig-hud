@@ -9,3 +9,7 @@ dist/
 test-results/
 playwright-report/
 packs/*/overlay.draft.yaml
+
+# Local configuration for the Compose deployment
+deploy/compose/config/*
+!deploy/compose/config/README.md
