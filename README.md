@@ -6,6 +6,7 @@ Application Security Tracking, Remediation and Audit. A self-hosted web app that
 
 - **Keeps the checklist.** One checklist per repository with all 286 rules of ASD STIG V6R5, each with its status, finding details, evidence and full history. Imports and exports STIG Viewer files (CKL and CKLB) and CSV.
 - **Scans the code with your own model.** A scan reads the repository and proposes a status for each rule it can judge from code, with the lines it relied on. A scan never changes a status: a reviewer accepts, edits or rejects each proposal. The most serious rules (CAT I) are never marked "Not a finding" in bulk.
+- **Drafts fixes for you to read.** For an Open item, the model drafts a change on a copy of the repository, and ASTRA re-assesses the rule against the changed code. You read the diff and, if it is right, open it as a draft pull request (GitHub) or merge request (GitLab). ASTRA never merges, never runs your code, and never changes a status because a fix was opened: the next scan of the merged commit proposes the new answer.
 - **Explains what changed.** When a rule goes from Not a finding back to Open, ASTRA says whether your code changed, a dependency or configuration changed, DISA changed the rule, or nothing relevant changed.
 - **Brings answers back for another look.** A Not a finding answer entered by hand comes up for re-review after 30, 60, 90 or a custom number of days.
 - **Tracks STIG releases.** A nightly check looks for a new DISA release, shows what changed between releases, and carries a checklist forward.
@@ -73,4 +74,5 @@ The layout is `packages/core` (STIG parsing, checklist rules, file formats, repo
 - GitHub Enterprise Server and self-managed GitLab are supported by configuration and tested against simulated responses, not against real servers.
 - Amazon Bedrock and the Helm chart are tested with stand-ins and rendered output; neither has been run against a real AWS account or cluster.
 - The POA&M column names follow the general shape of an eMASS POA&M and should be compared with the template your organization uses. They are defined in one place, `POAM_COLUMNS` in `packages/core/src/poam.ts`.
-- Planned and not yet built: fix pull requests, a checklist record kept in the repository, webhooks, share links for reports, an MCP server, and an optional UDS package that wraps the Helm chart.
+- Fix drafting and the calls that open pull and merge requests are tested with a stand-in model and simulated GitHub and GitLab responses. No fix has been drafted by a real model, and no request has been opened on a real server.
+- Planned and not yet built: a checklist record kept in the repository, webhooks, share links for reports, an MCP server, and an optional UDS package that wraps the Helm chart.

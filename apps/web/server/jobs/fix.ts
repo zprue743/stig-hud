@@ -1,0 +1,99 @@
+import { FACTS, FixEmptyError, scannable, overlayFor, scrub, type Fact, type FactValue } from '@astra/ai'
+import { and, eq, inArray } from 'drizzle-orm'
+import type { Db } from '../db/client'
+import { checklistItems, evidence, fixes, repositories } from '../db/schema'
+import { getRules, getVersion } from '../repos/catalog'
+import { announceFix, fixDeps, WORKING, type FixVerify } from '../repos/fixes'
+import { getProfile } from '../repos/profiles'
+import { activeChecklist, HEARTBEAT_EVERY_MS } from '../repos/scans'
+import { getSettings } from '../repos/settings'
+import { NotFoundError } from '../utils/errors'
+
+/** One heartbeat of a fix being worked on. Aborts the work when the fix is no longer wanted (discarded, possibly by another replica). */
+export async function beatFix(db: Db, fixId: string, controller: AbortController): Promise<void> {
+  const alive = await db.update(fixes).set({ heartbeatAt: new Date() }).where(and(eq(fixes.id, fixId), inArray(fixes.state, WORKING))).returning({ id: fixes.id })
+  if (!alive.length) controller.abort()
+}
+
+/**
+ * Drafts one queued fix and re-assesses the changed code: fetch the default branch, let the fix model
+ * change a copy, then assess the fixed rules, and every rule whose evidence cites a changed file,
+ * against that copy. Nothing is written to the code host, no code is run, and the checklist is not
+ * touched: the result is a draft for a person to read.
+ */
+export async function runFixJob(db: Db, fixId: string): Promise<void> {
+  const [fix] = await db.update(fixes).set({ heartbeatAt: new Date() }).where(and(eq(fixes.id, fixId), eq(fixes.state, 'drafting'))).returning()
+  if (!fix) return // Discarded, or already done.
+  const d = fixDeps()
+  const controller = new AbortController()
+  const heartbeat = setInterval(() => { void beatFix(db, fixId, controller).catch(() => {}) }, HEARTBEAT_EVERY_MS)
+  heartbeat.unref()
+  // Every write of the job is guarded, so a fix discarded meanwhile stays discarded.
+  const save = (values: Partial<typeof fixes.$inferInsert>) => db.update(fixes).set(values).where(and(eq(fixes.id, fixId), inArray(fixes.state, WORKING)))
+  let workspace: { dispose(): Promise<void> } | undefined
+  let tokens = 0
+  try {
+    const [repo] = await db.select().from(repositories).where(eq(repositories.id, fix.repositoryId))
+    const checklist = repo && await activeChecklist(db, repo.id)
+    const version = checklist && await getVersion(db, checklist.benchmarkVersionId)
+    if (!repo || !checklist || !version) throw new NotFoundError('The checklist of this fix no longer exists.')
+    const [rules, pack, settings, model, saved] = await Promise.all([getRules(db, version.id), d.pack(version.slug), getSettings(db), d.model(db), getProfile(db, repo.id)])
+    const items = await db.select().from(checklistItems).where(eq(checklistItems.checklistId, checklist.id))
+    const cited = await db.select({ itemId: evidence.checklistItemId, path: evidence.path, startLine: evidence.startLine, endLine: evidence.endLine, quote: evidence.quote })
+      .from(evidence).innerJoin(checklistItems, eq(checklistItems.id, evidence.checklistItemId)).where(and(eq(checklistItems.checklistId, checklist.id), eq(evidence.kind, 'code')))
+    const byGroup = new Map(items.map((i) => [i.groupId, i]))
+
+    const snap = await d.snapshot(db, repo)
+    workspace = snap.workspace
+    await save({ baseSha: snap.commit })
+
+    const findings = fix.groupIds.map((groupId) => {
+      const item = byGroup.get(groupId)
+      return {
+        groupId, findingDetails: item?.findingDetails ?? '',
+        citations: cited.filter((c) => c.itemId === item?.id && c.path).map((c) => ({ path: c.path!, startLine: c.startLine ?? 1, endLine: c.endLine ?? c.startLine ?? 1, quote: c.quote ?? '' })),
+      }
+    })
+    const budget = { limit: settings.defaultTokenBudget, used: 0 }
+    const skill = pack.skills.get('stig-fix')
+    if (!skill) throw new Error('This benchmark has no instructions for drafting fixes.')
+    const draft = await d.draft({
+      workspace: snap.workspace, rules: rules.filter((r) => fix.groupIds.includes(r.groupId)), findings, guidance: fix.guidance || undefined, skill, model: model.model, budget, profile: saved.notes || undefined, signal: controller.signal,
+    })
+    tokens = draft.tokens
+    await save({ state: 'verifying', title: draft.title, summary: draft.summary, changes: draft.changes, tokensUsed: tokens })
+    await announceFix(db, fixId)
+
+    // Re-assess on the changed copy: the fixed rules, and any other rule that rests on a file the fix touched.
+    const changed = new Set(draft.changes.map((c) => c.path))
+    const itemGroup = new Map(items.map((i) => [i.id, i.groupId]))
+    const resting = [...new Set(cited.filter((c) => c.path && changed.has(c.path)).map((c) => itemGroup.get(c.itemId!)!))]
+    const assessable = new Set(rules.filter((r) => scannable(overlayFor(r, pack))).map((r) => r.groupId))
+    const groupIds = [...new Set([...fix.groupIds, ...resting])].filter((g) => assessable.has(g))
+    const verify: FixVerify = { fixed: [], worse: [], unconfirmed: fix.groupIds.filter((g) => !assessable.has(g)) }
+    if (groupIds.length) {
+      const models = await d.verifyModels(db)
+      const result = await d.runScan({
+        workspace: snap.workspace, rules, pack,
+        profile: { facts: Object.fromEntries(FACTS.map((f) => [f, saved.facts[f].value])) as Record<Fact, FactValue>, locked: [...FACTS], notes: saved.notes },
+        scope: { kind: 'rules', groupIds }, depth: 'standard',
+        models: { profile: models.profile.model, assess: models.assess.model, verify: models.verify.model },
+        budget: { limit: Math.max(settings.defaultTokenBudget - tokens, 0), used: 0 }, workerCount: settings.workerCount, signal: controller.signal, treatAsCatI: [],
+      })
+      tokens += result.tokens
+      const answer = new Map(result.assessments.map((a) => [a.groupId, a.status]))
+      for (const g of fix.groupIds) if (assessable.has(g)) (answer.get(g) === 'not_a_finding' || answer.get(g) === 'not_applicable' ? verify.fixed : verify.unconfirmed).push(g)
+      for (const g of resting) if (!fix.groupIds.includes(g) && answer.get(g) === 'open' && byGroup.get(g)?.status !== 'open') verify.worse.push(g)
+    }
+    const ok = verify.unconfirmed.length === 0 && verify.worse.length === 0
+    await save({ state: controller.signal.aborted ? 'failed' : ok ? 'verified' : 'verify_failed', verify, tokensUsed: tokens, error: controller.signal.aborted ? 'Drafting was stopped.' : null })
+  } catch (err) {
+    const message = err instanceof FixEmptyError ? err.message : scrub(err instanceof Error ? err.message : String(err))
+    if (!(err instanceof FixEmptyError)) console.error('[fix]', fixId, 'failed:', message)
+    await save({ state: 'failed', error: message, tokensUsed: tokens })
+  } finally {
+    clearInterval(heartbeat)
+    await workspace?.dispose().catch(() => {})
+    await announceFix(db, fixId).catch(() => {})
+  }
+}

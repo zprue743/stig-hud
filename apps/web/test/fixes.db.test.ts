@@ -1,0 +1,247 @@
+import path from 'node:path'
+import { FixEmptyError, loadPack, type ScanInput, type ScanResult } from '@astra/ai'
+import type { Assessment } from '@astra/core'
+import { MockLanguageModelV4 } from 'ai/test'
+import { eq } from 'drizzle-orm'
+import { afterEach, beforeAll, expect, test } from 'vitest'
+import type { ChangeRequestInput } from '../server/codehost/types'
+import { checklistItems, codeHosts, evidence, fixes, proposals, repositories, scans, teams } from '../server/db/schema'
+import { runFixJob } from '../server/jobs/fix'
+import { createChecklist, decideItem, listItems } from '../server/repos/checklists'
+import { discardFix, failInterruptedFixes, getFix, listFixes, openFixRequest, redraftFix, refreshFixRequest, setFixDeps, startFix, type FixDeps } from '../server/repos/fixes'
+import { ConflictError } from '../server/utils/errors'
+import { signInAs } from './helpers/app'
+import { useTestDb } from './helpers/db'
+import { seedBasics, seedTeam } from './helpers/seed'
+
+const db = useTestDb()
+const COMMIT = 'b'.repeat(40)
+// The fixture benchmark: V-222400 (SAML validity, high), V-222576 (session cookie), V-222653 (coding standards, not scannable).
+const SAML = 'V-222400', COOKIE = 'V-222576'
+
+let pack: Awaited<ReturnType<typeof loadPack>>
+beforeAll(async () => { pack = await loadPack(path.join(import.meta.dirname, '../../../packs/asd')) })
+
+const assessment = (groupId: string, status: Assessment['status']): Assessment => ({ groupId, status, confidence: 'high', rationale: 'r', findingDetails: status === 'open' ? 'still wrong' : '', citations: [] })
+const scanResult = (assessments: Assessment[]): ScanResult => ({ state: 'completed', profileFacts: {} as ScanResult['profileFacts'], profileNotes: '', assessments, undetermined: [], reasons: {}, verify: {}, modelFailures: [], tokens: 500 })
+const CHANGES = [{ path: 'src/server.ts', before: 'httpOnly: false,\n', after: 'httpOnly: true,\n' }, { path: 'test/cookie.test.ts', before: null, after: 'test()\n' }]
+
+let queued: string[] = []
+let seenScan: ScanInput | undefined
+let seenDraft: { groupIds: string[]; guidance?: string; details: string[] } | undefined
+let opened: ChangeRequestInput | undefined
+let disposed = 0
+function deps(over: Partial<FixDeps> = {}): FixDeps {
+  return {
+    enqueue: async (id) => { queued.push(id) },
+    pack: async () => pack,
+    model: async () => ({ model: new MockLanguageModelV4({}), label: 'Lab, small' }),
+    verifyModels: async () => ({ profile: { model: new MockLanguageModelV4({}), label: 'L' }, assess: { model: new MockLanguageModelV4({}), label: 'L' }, verify: { model: new MockLanguageModelV4({}), label: 'L' } }),
+    snapshot: async () => ({ commit: COMMIT, workspace: { dispose: async () => { disposed++ } } as never }),
+    draft: async (o) => {
+      seenDraft = { groupIds: o.findings.map((f) => f.groupId), guidance: o.guidance, details: o.findings.map((f) => f.findingDetails) }
+      return { title: 'Set the session cookie HttpOnly', summary: 'The cookie is no longer readable by scripts.', changes: CHANGES, tokens: 800 }
+    },
+    runScan: async (input) => { seenScan = input; return scanResult([assessment(COOKIE, 'not_a_finding')]) },
+    host: async () => ({
+      kind: 'github',
+      openChangeRequest: async (_repo: unknown, input: ChangeRequestInput) => { opened = input; return { number: 42, url: 'https://github.example/acme/app/pull/42', state: 'open', draft: true } },
+      getChangeRequest: async () => ({ number: 42, url: 'https://github.example/acme/app/pull/42', state: 'merged', draft: false }),
+    }) as never,
+    ...over,
+  }
+}
+afterEach(() => { setFixDeps({}); queued = []; seenScan = undefined; seenDraft = undefined; opened = undefined; disposed = 0 })
+
+async function setup() {
+  const s = await seedBasics(db())
+  const [host] = await db().insert(codeHosts).values({ kind: 'github', name: 'GitHub', baseUrl: 'https://github.example', authKind: 'token' }).returning()
+  await db().update(repositories).set({ codeHostId: host!.id, externalId: '1', defaultBranch: 'main' }).where(eq(repositories.id, s.repositoryId))
+  const checklistId = await createChecklist(db(), s.repositoryId, s.versionId)
+  const reviewer = { userId: s.userId, role: 'reviewer' as const }
+  const item = async (groupId: string) => (await listItems(db(), checklistId, {})).find((i) => i.groupId === groupId)!
+  await decideItem(db(), (await item(COOKIE)).id, reviewer, { status: 'open', findingDetails: 'httpOnly is false at src/server.ts line 40.', comments: '' })
+  await db().insert(evidence).values({ checklistItemId: (await item(COOKIE)).id, kind: 'code', path: 'src/server.ts', startLine: 40, endLine: 40, commitSha: COMMIT, quote: 'httpOnly: false,', verified: true })
+  setFixDeps(deps())
+  return { ...s, checklistId, reviewer, item }
+}
+const fixRow = async (id: string) => (await db().select().from(fixes).where(eq(fixes.id, id)))[0]!
+
+test('a fix can be asked for only on Open items, and starts as a queued draft', async () => {
+  const s = await setup()
+  await expect(startFix(db(), { repositoryId: s.repositoryId, groupIds: [SAML] }, s.userId)).rejects.toThrow(ConflictError)
+  const id = await startFix(db(), { repositoryId: s.repositoryId, groupIds: [COOKIE], guidance: 'Use the cookie helper.' }, s.userId)
+  expect(queued).toEqual([id])
+  expect(await fixRow(id)).toMatchObject({ state: 'drafting', groupIds: [COOKIE], guidance: 'Use the cookie helper.', createdBy: s.userId })
+})
+
+test('the job drafts the change from the accepted finding, re-assesses it, and marks it verified', async () => {
+  const s = await setup()
+  // Another rule whose evidence cites a file the fix changes must be re-assessed as well.
+  await decideItem(db(), (await s.item(SAML)).id, s.reviewer, { status: 'not_a_finding', findingDetails: '', comments: 'Checked by hand.' })
+  await db().insert(evidence).values({ checklistItemId: (await s.item(SAML)).id, kind: 'code', path: 'src/server.ts', startLine: 1, endLine: 2, commitSha: COMMIT, quote: 'x', verified: true })
+  const id = await startFix(db(), { repositoryId: s.repositoryId, groupIds: [COOKIE], guidance: 'Use the cookie helper.' }, s.userId)
+  setFixDeps(deps({ runScan: async (input) => { seenScan = input; return scanResult([assessment(COOKIE, 'not_a_finding'), assessment(SAML, 'not_a_finding')]) } }))
+  await runFixJob(db(), id)
+
+  expect(seenDraft).toEqual({ groupIds: [COOKIE], guidance: 'Use the cookie helper.', details: ['httpOnly is false at src/server.ts line 40.'] })
+  expect(seenScan!.scope).toEqual({ kind: 'rules', groupIds: [COOKIE, SAML] })
+  const row = await fixRow(id)
+  expect(row).toMatchObject({ state: 'verified', baseSha: COMMIT, title: 'Set the session cookie HttpOnly', verify: { fixed: [COOKIE], worse: [], unconfirmed: [] }, tokensUsed: 1300, error: null })
+  expect(row.changes).toEqual(CHANGES)
+  expect(disposed).toBe(1)
+  // The re-assessment is of code that is not merged: it changes nothing in the checklist.
+  expect((await s.item(COOKIE)).status).toBe('open')
+  expect(await db().select().from(proposals)).toEqual([])
+  // It is not a scan of the repository either: a later "what changed" scan must not start from it.
+  expect(await db().select().from(scans)).toEqual([])
+})
+
+test('the tokens a fix uses count toward the team\'s monthly limit', async () => {
+  const s = await setup()
+  const id = await startFix(db(), { repositoryId: s.repositoryId, groupIds: [COOKIE] }, s.userId)
+  await runFixJob(db(), id)
+  await db().update(teams).set({ monthlyTokenLimit: 1000 }).where(eq(teams.id, s.teamId))
+  await expect(startFix(db(), { repositoryId: s.repositoryId, groupIds: [COOKIE] }, s.userId)).rejects.toThrow(/monthly token limit/)
+  await expect(redraftFix(db(), id, '')).rejects.toThrow(/monthly token limit/)
+})
+
+test('a fix cut off by a restart is marked failed, and one still being worked on is left alone', async () => {
+  const s = await setup()
+  const cut = await startFix(db(), { repositoryId: s.repositoryId, groupIds: [COOKIE] }, s.userId)
+  const live = await startFix(db(), { repositoryId: s.repositoryId, groupIds: [COOKIE] }, s.userId)
+  const now = new Date()
+  await db().update(fixes).set({ heartbeatAt: new Date(now.getTime() - 10 * 60_000) }).where(eq(fixes.id, cut))
+  await db().update(fixes).set({ heartbeatAt: new Date(now.getTime() - 5_000) }).where(eq(fixes.id, live))
+  expect(await failInterruptedFixes(db(), now)).toBe(1)
+  expect(await fixRow(cut)).toMatchObject({ state: 'failed', error: expect.stringMatching(/interrupted/i) })
+  expect((await fixRow(live)).state).toBe('drafting')
+})
+
+test('a fix is not verified when the rule is still open, or when another rule gets worse', async () => {
+  const s = await setup()
+  await decideItem(db(), (await s.item(SAML)).id, s.reviewer, { status: 'not_a_finding', findingDetails: '', comments: 'Checked by hand.' })
+  await db().insert(evidence).values({ checklistItemId: (await s.item(SAML)).id, kind: 'code', path: 'src/server.ts', startLine: 1, endLine: 2, commitSha: COMMIT, quote: 'x', verified: true })
+  const still = await startFix(db(), { repositoryId: s.repositoryId, groupIds: [COOKIE] }, s.userId)
+  setFixDeps(deps({ runScan: async () => scanResult([assessment(COOKIE, 'open'), assessment(SAML, 'not_a_finding')]) }))
+  await runFixJob(db(), still)
+  expect(await fixRow(still)).toMatchObject({ state: 'verify_failed', verify: { fixed: [], worse: [], unconfirmed: [COOKIE] } })
+
+  const worse = await startFix(db(), { repositoryId: s.repositoryId, groupIds: [COOKIE] }, s.userId)
+  setFixDeps(deps({ runScan: async () => scanResult([assessment(COOKIE, 'not_a_finding'), assessment(SAML, 'open')]) }))
+  await runFixJob(db(), worse)
+  expect(await fixRow(worse)).toMatchObject({ state: 'verify_failed', verify: { fixed: [COOKIE], worse: [SAML], unconfirmed: [] } })
+})
+
+test('a draft that changes nothing, or a provider failure, ends as failed with the reason', async () => {
+  const s = await setup()
+  const id = await startFix(db(), { repositoryId: s.repositoryId, groupIds: [COOKIE] }, s.userId)
+  setFixDeps(deps({ draft: async () => { throw new FixEmptyError('The cookie is already HttpOnly at this commit.') } }))
+  await runFixJob(db(), id)
+  expect(await fixRow(id)).toMatchObject({ state: 'failed', error: 'The cookie is already HttpOnly at this commit.' })
+  expect(disposed).toBe(1)
+
+  const second = await startFix(db(), { repositoryId: s.repositoryId, groupIds: [COOKIE] }, s.userId)
+  setFixDeps(deps({ draft: async () => { throw new Error('Authorization: Bearer sk-proj-abc123SECRETxyz789 was rejected') } }))
+  await runFixJob(db(), second)
+  const row = await fixRow(second)
+  expect(row.state).toBe('failed')
+  expect(row.error).not.toContain('sk-proj-abc123SECRETxyz789')
+})
+
+test('opening the request creates a draft on a new branch from the drafted commit and leaves the item alone', async () => {
+  const s = await setup()
+  const id = await startFix(db(), { repositoryId: s.repositoryId, groupIds: [COOKIE] }, s.userId)
+  await expect(openFixRequest(db(), id, {})).rejects.toThrow(ConflictError) // not drafted yet
+  await runFixJob(db(), id)
+  const view = await openFixRequest(db(), id, {})
+  expect(opened).toMatchObject({
+    branch: 'stig/V-222576-set-the-session-cookie-httponly', base: 'main', baseSha: COMMIT, title: 'Set the session cookie HttpOnly', draft: true, labels: ['stig'],
+    files: [{ path: 'src/server.ts', content: 'httpOnly: true,\n', existed: true }, { path: 'test/cookie.test.ts', content: 'test()\n', existed: false }],
+  })
+  expect(opened!.body.startsWith('**V-222576**')).toBe(true)
+  expect(view).toMatchObject({ state: 'pr_open', prNumber: 42, prUrl: 'https://github.example/acme/app/pull/42', branch: 'stig/V-222576-set-the-session-cookie-httponly', requestName: 'pull request' })
+  expect((await s.item(COOKIE)).status).toBe('open')
+  await expect(openFixRequest(db(), id, {})).rejects.toThrow(ConflictError) // only once
+})
+
+test('a fix that was not confirmed is opened only when the person says so', async () => {
+  const s = await setup()
+  const id = await startFix(db(), { repositoryId: s.repositoryId, groupIds: [COOKIE] }, s.userId)
+  setFixDeps(deps({ runScan: async () => scanResult([assessment(COOKIE, 'open')]) }))
+  await runFixJob(db(), id)
+  await expect(openFixRequest(db(), id, {})).rejects.toThrow(/not confirmed/i)
+  expect(opened).toBeUndefined()
+  await openFixRequest(db(), id, { evenIfUnconfirmed: true })
+  expect(opened!.body).toMatch(/did not confirm/i)
+})
+
+test('a redraft keeps the fix and runs again with the new guidance; a discarded fix is finished', async () => {
+  const s = await setup()
+  const id = await startFix(db(), { repositoryId: s.repositoryId, groupIds: [COOKIE] }, s.userId)
+  await runFixJob(db(), id)
+  queued = []
+  await redraftFix(db(), id, 'Also set SameSite.')
+  expect(queued).toEqual([id])
+  expect(await fixRow(id)).toMatchObject({ state: 'drafting', guidance: 'Also set SameSite.', changes: [], verify: null, error: null })
+  await runFixJob(db(), id)
+  expect(seenDraft!.guidance).toBe('Also set SameSite.')
+  await discardFix(db(), id)
+  expect((await fixRow(id)).state).toBe('discarded')
+  await expect(redraftFix(db(), id, 'again')).rejects.toThrow(ConflictError)
+  await expect(openFixRequest(db(), id, {})).rejects.toThrow(ConflictError)
+})
+
+test('an open request is noticed when it merges', async () => {
+  const s = await setup()
+  const id = await startFix(db(), { repositoryId: s.repositoryId, groupIds: [COOKIE] }, s.userId)
+  await runFixJob(db(), id)
+  await openFixRequest(db(), id, {})
+  expect((await refreshFixRequest(db(), id)).state).toBe('merged')
+  // Merging does not change the checklist either: the next scan of the merged commit proposes the new answer.
+  expect((await s.item(COOKIE)).status).toBe('open')
+})
+
+test('the review screen gets each file as the lines that change, not as two whole files', async () => {
+  const s = await setup()
+  const id = await startFix(db(), { repositoryId: s.repositoryId, groupIds: [COOKIE] }, s.userId)
+  await runFixJob(db(), id)
+  const view = (await getFix(db(), id))!
+  expect(view.changes).toEqual([
+    { path: 'src/server.ts', kind: 'changed', added: 1, removed: 1, hunks: [{ at: 1, lines: [{ sign: '-', text: 'httpOnly: false,' }, { sign: '+', text: 'httpOnly: true,' }] }] },
+    { path: 'test/cookie.test.ts', kind: 'new', added: 1, removed: 0, hunks: [{ at: 1, lines: [{ sign: '+', text: 'test()' }] }] },
+  ])
+})
+
+test('the screens say merge request for a GitLab repository', async () => {
+  const s = await setup()
+  await db().update(codeHosts).set({ kind: 'gitlab' })
+  const id = await startFix(db(), { repositoryId: s.repositoryId, groupIds: [COOKIE] }, s.userId)
+  expect((await getFix(db(), id))!.requestName).toBe('merge request')
+  expect((await listFixes(db(), s.repositoryId))[0]!.requestName).toBe('merge request')
+})
+
+test('fixes belong to a team: reviewers of the team work with them, viewers and other teams do not', async () => {
+  const s = await setup()
+  const reviewer = await signInAs(db(), { teams: { [s.teamId]: 'reviewer' } })
+  const created = await reviewer.send('POST', '/api/fixes', { repositoryId: s.repositoryId, groupIds: [COOKIE] })
+  expect(created.status).toBe(200)
+  const id = created.body.id as string
+  expect((await reviewer.send('GET', `/api/fixes?repositoryId=${s.repositoryId}`)).body.fixes).toHaveLength(1)
+
+  const viewer = await signInAs(db(), { teams: { [s.teamId]: 'viewer' } })
+  expect((await viewer.send('GET', `/api/fixes/${id}`)).status).toBe(200)
+  expect((await viewer.send('POST', '/api/fixes', { repositoryId: s.repositoryId, groupIds: [COOKIE] })).status).toBe(403)
+  expect((await viewer.send('POST', `/api/fixes/${id}/discard`, {})).status).toBe(403)
+
+  const outsider = await signInAs(db(), { teams: { [await seedTeam(db(), 'Other')]: 'lead' } })
+  expect((await outsider.send('GET', `/api/fixes/${id}`)).status).toBe(404)
+  expect((await outsider.send('POST', `/api/fixes/${id}/open-pr`, {})).status).toBe(404)
+  expect((await outsider.send('GET', `/api/fixes?repositoryId=${s.repositoryId}`)).status).toBe(404)
+
+  await runFixJob(db(), id)
+  const openedReply = await reviewer.send('POST', `/api/fixes/${id}/open-pr`, {})
+  expect(openedReply.status).toBe(200)
+  expect(openedReply.body.prNumber).toBe(42)
+  expect((await db().select().from(checklistItems).where(eq(checklistItems.status, 'open'))).length).toBe(1)
+})

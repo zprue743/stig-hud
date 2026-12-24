@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm'
 import type { Action } from '@astra/core'
 import { createError, getRouterParam, readMultipartFormData, type H3Event } from 'h3'
 import { z } from 'zod'
-import { checklistItems, checklists, evidence, proposals, repositories, scans } from '../db/schema'
+import { checklistItems, checklists, evidence, fixes, proposals, repositories, scans } from '../db/schema'
 import type { Actor } from '../repos/checklists'
 import type { PolicyContext } from './access'
 import { NotFoundError } from './errors'
@@ -58,6 +58,13 @@ export async function scanScope(ctx: PolicyContext, scanId: string, action?: Act
   if (!s) throw new NotFoundError()
   ctx.requireTeam(s.teamId, action)
   return s
+}
+
+export async function fixScope(ctx: PolicyContext, fixId: string, action?: Action): Promise<{ teamId: string; repositoryId: string }> {
+  const [f] = await ctx.db.select({ teamId: repositories.teamId, repositoryId: fixes.repositoryId }).from(fixes).innerJoin(repositories, eq(repositories.id, fixes.repositoryId)).where(eq(fixes.id, fixId))
+  if (!f) throw new NotFoundError()
+  ctx.requireTeam(f.teamId, action)
+  return f
 }
 
 export async function proposalScope(ctx: PolicyContext, proposalId: string, action?: Action): Promise<{ teamId: string; itemId: string }> {

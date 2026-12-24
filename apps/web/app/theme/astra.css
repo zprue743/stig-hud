@@ -163,3 +163,11 @@ button, input, select, textarea { font-family: inherit; }
   .panel { padding: 10px 12px; }
   body { font-size: 12px; }
 }
+
+/* The state of a drafted fix: a mark and words, so it never rests on color alone. */
+.fix-state { display: inline-flex; gap: 6px; align-items: baseline; }
+.fix-state .mark { width: 9px; height: 9px; flex: none; border: 1.5px solid var(--astra-nr); border-radius: 2px; }
+.fix-state[data-state='drafting'] .mark, .fix-state[data-state='verifying'] .mark, .fix-state[data-state='pr_open'] .mark { border-color: var(--astra-accent); border-radius: 50%; }
+.fix-state[data-state='verified'] .mark, .fix-state[data-state='merged'] .mark { background: var(--astra-naf); border-color: var(--astra-naf); border-radius: 50%; }
+.fix-state[data-state='verify_failed'], .fix-state[data-state='failed'] { color: var(--astra-open-text); }
+.fix-state[data-state='verify_failed'] .mark, .fix-state[data-state='failed'] .mark { background: var(--astra-open); border-color: var(--astra-open); }

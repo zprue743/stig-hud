@@ -1,6 +1,8 @@
 import { getDb } from '../db/client'
 import { runCatalogCheck } from '../jobs/catalog-check'
 import { scheduleJob, startBoss, stopBoss } from '../jobs/boss'
+import { runFixJob } from '../jobs/fix'
+import { failInterruptedFixes, FIX_QUEUE } from '../repos/fixes'
 import { listVersions } from '../repos/catalog'
 import { runMigrations } from '../utils/migrate'
 import { sourcesForPack } from '../utils/stig-sources'
@@ -74,6 +76,15 @@ export default defineNitroPlugin(async (nitro) => {
   await recover()
   // A scan cut off moments ago still looks alive; the check comes back for it. Safe on every replica.
   await scheduleJob(boss, 'scan-recover', '* * * * *', recover)
+  // Fix drafts run on their own queue, so a long scan does not hold one up.
+  await boss.createQueue(FIX_QUEUE)
+  await boss.work<{ fixId: string }>(FIX_QUEUE, async (jobs) => {
+    for (const job of jobs) await runFixJob(db, job.data.fixId)
+  })
+  await scheduleJob(boss, 'fix-recover', '* * * * *', async () => {
+    const cut = await failInterruptedFixes(db)
+    if (cut) console.info(`[fix] ${cut} fix draft(s) were cut off by a restart`)
+  })
   nitro.hooks.hook('close', stopBoss)
 
   // The LISTEN connection that feeds the live event streams.

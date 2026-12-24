@@ -324,7 +324,17 @@ export const fixes = pgTable('fixes', {
   state: text('state').notNull().default('drafting'),
   verifyScanId: uuid('verify_scan_id'),
   prNumber: integer('pr_number'),
-})
+  prUrl: text('pr_url'),
+  /** What the person asked the model to do differently, if anything. */
+  guidance: text('guidance').notNull().default(''),
+  /** The result of re-assessing the changed code: `{ fixed, worse, unconfirmed }`, each a list of group IDs. */
+  verify: jsonb('verify'),
+  error: text('error'),
+  tokensUsed: integer('tokens_used').notNull().default(0),
+  /** Written every few seconds while the fix is being drafted or re-assessed, so a fix cut off by a restart can be told from a live one. */
+  heartbeatAt: timestamp('heartbeat_at', { withTimezone: true }),
+  createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+}, (t) => [index('fixes_repo_idx').on(t.repositoryId, t.createdAt)])
 
 // Reporting (spec 8B)
 

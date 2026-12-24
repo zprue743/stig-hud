@@ -1,0 +1,230 @@
+import { branchName, draftFix as realDraftFix, pullRequestBody, runScan as realRunScan, type FixChange, type Model, type ModelRoleName, type Pack, type ScanInput, type ScanResult, type Workspace } from '@astra/ai'
+import { structuredPatch } from 'diff'
+import { and, desc, eq, inArray, sql } from 'drizzle-orm'
+import type { Db } from '../db/client'
+import { checklistItems, codeHosts, fixes, repositories, users } from '../db/schema'
+import { codeHostFor } from '../codehost'
+import { fetchSnapshot } from '../codehost/snapshot'
+import { CHANGE_REQUEST_NAME, type CodeHost, type CodeHostKind, type RepoRef } from '../codehost/types'
+import { getBoss } from '../jobs/boss'
+import { publish } from '../utils/bus'
+import { ConflictError, NotFoundError } from '../utils/errors'
+import { getRules, getVersion } from './catalog'
+import { resolveRole } from './providers'
+import { activeChecklist, ALWAYS_EXCLUDED, assertWithinMonthlyLimit, scanDeps, type RoleModel } from './scans'
+import { getSettings } from './settings'
+
+export const FIX_QUEUE = 'fix'
+export type FixRow = typeof fixes.$inferSelect
+/**
+ * drafting: the model is writing the change. verifying: the changed code is being re-assessed.
+ * verified / verify_failed: drafted, and the re-assessment did or did not confirm it.
+ * failed: nothing was drafted. pr_open / merged / closed: handed to the code host. discarded: set aside.
+ */
+export type FixState = 'drafting' | 'verifying' | 'verified' | 'verify_failed' | 'failed' | 'pr_open' | 'merged' | 'closed' | 'discarded'
+export interface FixVerify { fixed: string[]; worse: string[]; unconfirmed: string[] }
+export const WORKING: FixState[] = ['drafting', 'verifying']
+const DRAFTED: FixState[] = ['verified', 'verify_failed']
+/** A fix with no heartbeat for this long was cut off; nothing is working on it any more. */
+export const FIX_STALE_MS = 3 * 60_000
+
+type RepoRow = typeof repositories.$inferSelect
+export interface FixSnapshot { commit: string; workspace: Workspace }
+/** Seams for tests, and the place the job's collaborators are wired. */
+export interface FixDeps {
+  enqueue?: (fixId: string) => Promise<void>
+  pack?: (slug: string) => Promise<Pack>
+  model?: (db: Db) => Promise<{ model: Model; label: string }>
+  verifyModels?: (db: Db) => Promise<Record<ModelRoleName, RoleModel>>
+  snapshot?: (db: Db, repo: RepoRow) => Promise<FixSnapshot>
+  draft?: typeof realDraftFix
+  runScan?: (input: ScanInput) => Promise<ScanResult>
+  host?: (db: Db, codeHostId: string) => Promise<CodeHost>
+}
+let deps: FixDeps = {}
+export function setFixDeps(d: FixDeps): void {
+  deps = d
+}
+
+export const repoRef = (repo: RepoRow): RepoRef => ({ codeHostId: repo.codeHostId!, externalId: repo.externalId, fullPath: repo.fullPath, installationId: repo.installationId ?? undefined })
+
+async function defaultSnapshot(db: Db, repo: RepoRow): Promise<FixSnapshot> {
+  const host = await codeHostFor(db, repo.codeHostId!)
+  const commit = await host.resolveRef(repoRef(repo), repo.defaultBranch)
+  const settings = await getSettings(db)
+  return { commit, workspace: await fetchSnapshot(host, repoRef(repo), commit, { exclude: [...ALWAYS_EXCLUDED, ...settings.exclusionGlobs] }) }
+}
+
+export const fixDeps = () => ({
+  enqueue: deps.enqueue ?? (async (fixId: string) => { await getBoss().send(FIX_QUEUE, { fixId }, { expireInSeconds: 2 * 3600, retryLimit: 0 }) }),
+  pack: deps.pack ?? scanDeps().pack,
+  model: deps.model ?? ((db: Db) => resolveRole(db, 'fix')),
+  verifyModels: deps.verifyModels ?? ((db: Db) => scanDeps().models(db, 'standard')),
+  snapshot: deps.snapshot ?? defaultSnapshot,
+  draft: deps.draft ?? realDraftFix,
+  runScan: deps.runScan ?? ((input: ScanInput) => realRunScan(input, () => {})),
+  host: deps.host ?? codeHostFor,
+})
+
+export async function announceFix(db: Pick<Db, 'execute' | 'select'>, fixId: string): Promise<void> {
+  const [r] = await (db as Db).select({ teamId: repositories.teamId, repositoryId: fixes.repositoryId }).from(fixes).innerJoin(repositories, eq(repositories.id, fixes.repositoryId)).where(eq(fixes.id, fixId))
+  if (r) await publish(db, { type: 'fix.changed', fixId, repositoryId: r.repositoryId, teamId: r.teamId })
+}
+
+async function repositoryOf(db: Db, repositoryId: string): Promise<RepoRow & { hostKind: CodeHostKind | null }> {
+  const [r] = await db.select({ repo: repositories, kind: codeHosts.kind }).from(repositories).leftJoin(codeHosts, eq(codeHosts.id, repositories.codeHostId)).where(eq(repositories.id, repositoryId))
+  if (!r) throw new NotFoundError()
+  return { ...r.repo, hostKind: (r.kind as CodeHostKind | null) ?? null }
+}
+
+export interface StartFixRequest { repositoryId: string; groupIds: string[]; guidance?: string }
+
+/**
+ * Queues a draft for accepted findings. A fix is drafted only for items a person has set to Open:
+ * a proposal nobody accepted is not yet a finding.
+ */
+export async function startFix(db: Db, req: StartFixRequest, actorId: string | null): Promise<string> {
+  const repo = await repositoryOf(db, req.repositoryId)
+  if (!repo.codeHostId) throw new ConflictError('This repository is not connected to a code host, so there is no code to change. Connect it under Admin, Code hosts.')
+  const checklist = await activeChecklist(db, req.repositoryId)
+  if (!checklist) throw new NotFoundError('This repository has no checklist yet.')
+  const groupIds = [...new Set(req.groupIds)]
+  const items = await db.select({ groupId: checklistItems.groupId, status: checklistItems.status }).from(checklistItems).where(and(eq(checklistItems.checklistId, checklist.id), inArray(checklistItems.groupId, groupIds)))
+  const notOpen = groupIds.filter((g) => items.find((i) => i.groupId === g)?.status !== 'open')
+  if (notOpen.length) throw new ConflictError(`A fix is drafted only for Open items. Not Open: ${notOpen.join(', ')}.`)
+  await assertWithinMonthlyLimit(db, req.repositoryId)
+  await fixDeps().model(db) // Refuses now, with the reason, when no model is chosen for drafting fixes.
+  const [row] = await db.insert(fixes).values({
+    repositoryId: req.repositoryId, groupIds, title: `Fix ${groupIds.join(', ')}`, baseSha: '', guidance: (req.guidance ?? '').trim(), state: 'drafting', heartbeatAt: new Date(), createdBy: actorId,
+  }).returning({ id: fixes.id })
+  await fixDeps().enqueue(row!.id)
+  await announceFix(db, row!.id)
+  return row!.id
+}
+
+async function rowOf(db: Db, fixId: string): Promise<FixRow> {
+  const [row] = await db.select().from(fixes).where(eq(fixes.id, fixId))
+  if (!row) throw new NotFoundError()
+  return row
+}
+
+/** Throws the draft away and asks for another, with what the person wants done differently. */
+export async function redraftFix(db: Db, fixId: string, guidance: string): Promise<void> {
+  const row = await rowOf(db, fixId)
+  await assertWithinMonthlyLimit(db, row.repositoryId)
+  const claimed = await db.update(fixes)
+    .set({ state: 'drafting', guidance: guidance.trim(), changes: [], summary: '', verify: null, error: null, baseSha: '', heartbeatAt: new Date() })
+    .where(and(eq(fixes.id, fixId), inArray(fixes.state, [...DRAFTED, 'failed']))).returning({ id: fixes.id })
+  if (!claimed.length) throw new ConflictError(row.state === 'drafting' || row.state === 'verifying' ? 'This fix is still being drafted.' : 'This fix is finished and cannot be drafted again. Start a new one from the item.')
+  await fixDeps().enqueue(fixId)
+  await announceFix(db, fixId)
+}
+
+export async function discardFix(db: Db, fixId: string): Promise<void> {
+  const row = await rowOf(db, fixId)
+  const done = await db.update(fixes).set({ state: 'discarded' }).where(and(eq(fixes.id, fixId), inArray(fixes.state, [...WORKING, ...DRAFTED, 'failed']))).returning({ id: fixes.id })
+  if (!done.length) throw new ConflictError(row.state === 'discarded' ? 'This fix was already discarded.' : 'This fix has been opened on the code host. Close it there.')
+  await announceFix(db, fixId)
+}
+
+/**
+ * Opens the draft as a pull or merge request on a new branch cut from the commit it was drafted on.
+ * No checklist item changes: the next scan of the merged commit proposes the new answer.
+ */
+export async function openFixRequest(db: Db, fixId: string, opts: { evenIfUnconfirmed?: boolean }): Promise<FixView> {
+  const row = await rowOf(db, fixId)
+  if (row.state === 'verify_failed' && !opts.evenIfUnconfirmed) throw new ConflictError('This fix was not confirmed by the re-assessment. Read the change, then open it anyway if it is right.')
+  // Claimed first, so two people pressing the button open one request, not two.
+  const claimed = await db.update(fixes).set({ state: 'pr_open' }).where(and(eq(fixes.id, fixId), inArray(fixes.state, DRAFTED))).returning()
+  if (!claimed.length) throw new ConflictError(row.state === 'drafting' || row.state === 'verifying' ? 'This fix is still being drafted.' : row.state === 'failed' ? 'Nothing was drafted, so there is nothing to open.' : 'This fix was already opened or discarded.')
+  try {
+    const repo = await repositoryOf(db, row.repositoryId)
+    const checklist = await activeChecklist(db, row.repositoryId)
+    const version = checklist && await getVersion(db, checklist.benchmarkVersionId)
+    const rules = version ? (await getRules(db, version.id)).filter((r) => row.groupIds.includes(r.groupId)) : []
+    const changes = row.changes as FixChange[]
+    const verify = (row.verify as FixVerify | null) ?? { fixed: [], worse: [], unconfirmed: row.groupIds }
+    const branch = branchName(row.groupIds, row.title)
+    const host = await fixDeps().host(db, repo.codeHostId!)
+    const opened = await host.openChangeRequest(repoRef(repo), {
+      branch, base: repo.defaultBranch, baseSha: row.baseSha, title: row.title, body: pullRequestBody({ summary: row.summary, changes }, rules, verify), draft: true, labels: ['stig'],
+      files: changes.map((c) => ({ path: c.path, content: c.after, existed: c.before !== null })),
+    })
+    await db.update(fixes).set({ branch, prNumber: opened.number, prUrl: opened.url }).where(eq(fixes.id, fixId))
+  } catch (e) {
+    await db.update(fixes).set({ state: row.state }).where(eq(fixes.id, fixId))
+    throw e
+  }
+  await announceFix(db, fixId)
+  return (await getFix(db, fixId))!
+}
+
+/** Asks the code host whether an opened request has merged or closed. */
+export async function refreshFixRequest(db: Db, fixId: string): Promise<FixView> {
+  const row = await rowOf(db, fixId)
+  if (row.state === 'pr_open' && row.prNumber !== null) {
+    const repo = await repositoryOf(db, row.repositoryId)
+    const cr = await (await fixDeps().host(db, repo.codeHostId!)).getChangeRequest(repoRef(repo), row.prNumber)
+    const state: FixState = cr.state === 'merged' ? 'merged' : cr.state === 'closed' ? 'closed' : 'pr_open'
+    if (state !== 'pr_open') {
+      await db.update(fixes).set({ state }).where(and(eq(fixes.id, fixId), eq(fixes.state, 'pr_open')))
+      await announceFix(db, fixId)
+    }
+  }
+  return (await getFix(db, fixId))!
+}
+
+/** Marks as failed the fixes whose worker went away (a restart). Run by every replica; the guarded update lets one of them win. */
+export async function failInterruptedFixes(db: Db, now: Date = new Date()): Promise<number> {
+  const cut = await db.update(fixes).set({ state: 'failed', error: 'Drafting was interrupted by a restart. Draft it again.' })
+    .where(and(inArray(fixes.state, WORKING), sql`coalesce(${fixes.heartbeatAt}, ${fixes.createdAt}) < ${new Date(now.getTime() - FIX_STALE_MS)}`)).returning({ id: fixes.id })
+  for (const f of cut) await announceFix(db, f.id)
+  return cut.length
+}
+
+/** One changed file as the review screen draws it: the lines that change with three lines around each place. */
+export interface FileDiff { path: string; kind: 'new' | 'deleted' | 'changed'; added: number; removed: number; hunks: { at: number; lines: { sign: '+' | '-' | ' '; text: string }[] }[] }
+export function fileDiff(c: FixChange): FileDiff {
+  const hunks = structuredPatch(c.path, c.path, c.before ?? '', c.after ?? '', '', '', { context: 3 }).hunks.map((h) => ({
+    at: h.newStart || h.oldStart,
+    lines: h.lines.filter((l) => !l.startsWith('\\')).map((l) => ({ sign: (l[0] === '+' || l[0] === '-' ? l[0] : ' ') as '+' | '-' | ' ', text: l.slice(1) })),
+  }))
+  const count = (sign: string) => hunks.reduce((n, h) => n + h.lines.filter((l) => l.sign === sign).length, 0)
+  return { path: c.path, kind: c.before === null ? 'new' : c.after === null ? 'deleted' : 'changed', added: count('+'), removed: count('-'), hunks }
+}
+
+export interface FixSummary {
+  id: string; repositoryId: string; groupIds: string[]; title: string; state: FixState; files: number; prNumber: number | null; prUrl: string | null
+  /** "pull request" or "merge request", as the repository's code host calls it. */
+  requestName: string
+  createdAt: Date; updatedAt: Date; createdByName: string | null
+}
+export interface FixView extends FixSummary {
+  summary: string; guidance: string; error: string | null; baseSha: string; branch: string | null; defaultBranch: string; changes: FileDiff[]; verify: FixVerify | null; tokensUsed: number
+  rules: { groupId: string; title: string; severity: string }[]
+}
+
+const requestName = (kind: string | null) => CHANGE_REQUEST_NAME[(kind as CodeHostKind) ?? 'github'] ?? CHANGE_REQUEST_NAME.github
+const summaryOf = (f: FixRow, kind: string | null, name: string | null): FixSummary => ({
+  id: f.id, repositoryId: f.repositoryId, groupIds: f.groupIds, title: f.title, state: f.state as FixState, files: (f.changes as FixChange[]).length, prNumber: f.prNumber, prUrl: f.prUrl,
+  requestName: requestName(kind), createdAt: f.createdAt, updatedAt: f.updatedAt, createdByName: name,
+})
+const joined = (db: Db) => db.select({ fix: fixes, kind: codeHosts.kind, name: users.name, defaultBranch: repositories.defaultBranch }).from(fixes)
+  .innerJoin(repositories, eq(repositories.id, fixes.repositoryId)).leftJoin(codeHosts, eq(codeHosts.id, repositories.codeHostId)).leftJoin(users, eq(users.id, fixes.createdBy))
+
+export async function listFixes(db: Db, repositoryId: string, limit = 100): Promise<FixSummary[]> {
+  const rows = await joined(db).where(eq(fixes.repositoryId, repositoryId)).orderBy(desc(fixes.createdAt)).limit(limit)
+  return rows.map((r) => summaryOf(r.fix, r.kind, r.name))
+}
+
+export async function getFix(db: Db, fixId: string): Promise<FixView | null> {
+  const [r] = await joined(db).where(eq(fixes.id, fixId))
+  if (!r) return null
+  const checklist = await activeChecklist(db, r.fix.repositoryId)
+  const version = checklist && await getVersion(db, checklist.benchmarkVersionId)
+  const rules = version ? (await getRules(db, version.id)).filter((x) => r.fix.groupIds.includes(x.groupId)).map((x) => ({ groupId: x.groupId, title: x.title, severity: x.severity })) : []
+  return {
+    ...summaryOf(r.fix, r.kind, r.name), summary: r.fix.summary, guidance: r.fix.guidance, error: r.fix.error, baseSha: r.fix.baseSha, branch: r.fix.branch, defaultBranch: r.defaultBranch,
+    changes: (r.fix.changes as FixChange[]).map(fileDiff), verify: r.fix.verify as FixVerify | null, tokensUsed: r.fix.tokensUsed, rules,
+  }
+}

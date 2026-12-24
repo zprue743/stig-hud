@@ -5,7 +5,7 @@ import {
 import { explainRegression, isCatI, MANUAL_REVIEW_TEXT, needsCloserLook, offerFor, type Assessment, type CommitInfo, type Fact, type FactValue, type Regression } from '@astra/core'
 import { and, asc, desc, eq, gt, gte, inArray, isNotNull, ne, sql } from 'drizzle-orm'
 import type { Db } from '../db/client'
-import { checklistItems, checklists, evidence, itemEvents, proposals, repositories, rules as rulesTable, scanEvents, scans, teams, users } from '../db/schema'
+import { checklistItems, checklists, evidence, fixes, itemEvents, proposals, repositories, rules as rulesTable, scanEvents, scans, teams, users } from '../db/schema'
 import { codeHostFor } from '../codehost'
 import { compareCommits } from '../codehost/compare'
 import { fetchSnapshot } from '../codehost/snapshot'
@@ -123,13 +123,16 @@ export interface StartScanRequest {
  * a scan cannot assess, or no usable model chosen for scanning.
  */
 /** Refuses a new scan once the team's scans this calendar month (UTC) have used its token limit. No limit set means no ceiling. */
-async function assertWithinMonthlyLimit(db: Db, repositoryId: string, now: Date = new Date()): Promise<void> {
+export async function assertWithinMonthlyLimit(db: Db, repositoryId: string, now: Date = new Date()): Promise<void> {
   const [team] = await db.select({ id: teams.id, limit: teams.monthlyTokenLimit }).from(repositories).innerJoin(teams, eq(teams.id, repositories.teamId)).where(eq(repositories.id, repositoryId))
   if (!team?.limit) return
   const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1))
   const [used] = await db.select({ tokens: sql<number>`coalesce(sum(${scans.tokensUsed}), 0)::bigint` }).from(scans).innerJoin(repositories, eq(repositories.id, scans.repositoryId))
     .where(and(eq(repositories.teamId, team.id), gte(scans.createdAt, monthStart)))
-  if (Number(used?.tokens ?? 0) >= team.limit) {
+  // Drafting and re-assessing fixes spends the same tokens, so it counts toward the same limit.
+  const [fixed] = await db.select({ tokens: sql<number>`coalesce(sum(${fixes.tokensUsed}), 0)::bigint` }).from(fixes).innerJoin(repositories, eq(repositories.id, fixes.repositoryId))
+    .where(and(eq(repositories.teamId, team.id), gte(fixes.createdAt, monthStart)))
+  if (Number(used?.tokens ?? 0) + Number(fixed?.tokens ?? 0) >= team.limit) {
     throw new ConflictError(`This team has used its monthly token limit of ${team.limit.toLocaleString('en-US')} tokens. An admin can raise the limit, or scanning resumes next month.`)
   }
 }

@@ -6,7 +6,7 @@ import { CAT_LABEL, SEVERITIES, STATUS_LABEL } from '~/utils/labels'
 import { describeEvent } from '~/utils/events'
 import type { Proposal } from '~/utils/scans'
 
-const { repo, repoId, active, base, canRead, canDecide, canScan } = await useRepoChecklist()
+const { repo, repoId, active, base, canRead, canDecide, canScan, canFix } = await useRepoChecklist()
 const route = useRoute()
 const groupId = String(route.params.groupId)
 useHead({ title: `${groupId} ${repo.value.fullPath}` })
@@ -144,6 +144,21 @@ async function scanThis() {
   }
 }
 
+// A fix is drafted for an accepted finding, and read on its own page before anything reaches the repository.
+const fixBusy = ref(false)
+async function draftFix() {
+  fixBusy.value = true
+  scanError.value = ''
+  try {
+    const { id } = await api<{ id: string }>('/api/fixes', { method: 'POST', body: { repositoryId: repoId, groupIds: [groupId] } })
+    await navigateTo(`${base}/fixes/${id}`)
+  } catch (e) {
+    scanError.value = errorText(e)
+  } finally {
+    fixBusy.value = false
+  }
+}
+
 const ev = reactive({ kind: 'link', url: '', note: '' })
 const evFiles = ref<File[]>([])
 const evBusy = ref(false)
@@ -221,7 +236,10 @@ const history = computed(() => [...(item.value?.events ?? [])].reverse())
         <section class="panel" aria-labelledby="found-h">
           <div class="found-head">
             <h2 id="found-h">What the scan found</h2>
-            <GhostButton v-if="canScan" class="btn" data-size="sm" :loading="scanBusy" @click="scanThis">Scan this rule</GhostButton>
+            <div class="actions">
+              <GhostButton v-if="canFix && item.status === 'open' && repo.codeHostId" class="btn" data-size="sm" :loading="fixBusy" @click="draftFix">Draft a fix</GhostButton>
+              <GhostButton v-if="canScan" class="btn" data-size="sm" :loading="scanBusy" @click="scanThis">Scan this rule</GhostButton>
+            </div>
           </div>
           <p v-if="scanError" class="error-text" role="alert">{{ scanError }}</p>
           <p v-if="item.needsDecision && item.decisionSource !== 'person'" class="notice" role="status">

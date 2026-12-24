@@ -1,15 +1,18 @@
 import { expect, test, type Page } from '@playwright/test'
-import { seedChecklist, signIn } from './helpers/session'
+import { seedChecklist, seedFix, signIn } from './helpers/session'
 
 /** Every page works from 360 pixels wide (spec section 13B). A new page is added to `pages` below. */
 const WIDTHS = [360, 768, 1280, 1920]
 let repositoryId = ''
+let fixId = ''
 const pages = (): { name: string; path: string; primary?: { role: 'button' | 'link'; name: string | RegExp } }[] => [
   { name: 'repositories', path: '/', primary: { role: 'button', name: 'Add a repository' } },
   { name: 'overview', path: `/repos/${repositoryId}`, primary: { role: 'link', name: 'CKLB' } },
   { name: 'checklist', path: `/repos/${repositoryId}/checklist`, primary: { role: 'button', name: 'Import a checklist file' } },
   { name: 'rule', path: `/repos/${repositoryId}/checklist/V-222607`, primary: { role: 'button', name: 'Save decision' } },
   { name: 'scans', path: `/repos/${repositoryId}/scans`, primary: { role: 'button', name: 'Start scan' } },
+  { name: 'fixes', path: `/repos/${repositoryId}/fixes` },
+  { name: 'fix', path: `/repos/${repositoryId}/fixes/${fixId}`, primary: { role: 'button', name: 'Open pull request' } },
   { name: 'system profile', path: `/repos/${repositoryId}/profile`, primary: { role: 'button', name: 'Save the profile' } },
   { name: 'repository report', path: `/repos/${repositoryId}/reporting`, primary: { role: 'button', name: 'Print or save as PDF' } },
   { name: 'reporting', path: '/reporting', primary: { role: 'button', name: 'Print or save as PDF' } },
@@ -24,6 +27,7 @@ const pages = (): { name: string; path: string; primary?: { role: 'button' | 'li
 async function open(page: Page, path: string) {
   const session = await signIn(page)
   repositoryId = (await seedChecklist(session, 'Layout team', 'acme/layout')).repositoryId
+  fixId = await seedFix(repositoryId)
   await page.goto(path === '' ? '/' : path)
 }
 

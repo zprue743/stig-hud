@@ -17,7 +17,7 @@ export type LiveEvent = { teamId: string | null } & (
   | { type: 'repository.changed'; repositoryId: string }
   | { type: 'proposal.changed'; checklistId: string; groupId: string }
   | { type: 'scan.progress' | 'scan.finished'; scanId: string; checklistId: string }
-  | { type: 'fix.changed'; fixId: string; checklistId: string }
+  | { type: 'fix.changed'; fixId: string; repositoryId: string }
   | { type: 'catalog.changed'; slug: string }
   | { type: 'settings.changed'; area: 'banner' | 'providers' | 'roles' | 'review' }
 )

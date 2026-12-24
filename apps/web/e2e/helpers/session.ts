@@ -1,4 +1,5 @@
 import type { APIRequestContext, Page } from '@playwright/test'
+import pg from 'pg'
 
 /** Signs in with the development sign-in. The first person to sign in is the admin. */
 export async function signIn(page: Page, login = 'admin'): Promise<{ csrf: string; request: APIRequestContext }> {
@@ -29,4 +30,26 @@ export async function seedChecklist(s: { csrf: string; request: APIRequestContex
   if (active) return { repositoryId, checklistId: active.id }
   const versions = (await (await s.request.get('/api/library')).json()).versions as { id: string }[]
   return { repositoryId, checklistId: (await post('/api/checklists', { repositoryId, versionId: versions[0]!.id })).id }
+}
+
+/**
+ * A drafted fix, written straight to the end-to-end database: drafting needs a model and a code host,
+ * which these tests do not have. Returns the same fix when called again for the repository.
+ */
+export async function seedFix(repositoryId: string): Promise<string> {
+  const db = new pg.Client({ connectionString: process.env.E2E_DATABASE_URL ?? 'postgres://astra:astra@127.0.0.1:5432/astra_e2e' })
+  await db.connect()
+  try {
+    const found = await db.query<{ id: string }>('select id from fixes where repository_id = $1 limit 1', [repositoryId])
+    if (found.rows[0]) return found.rows[0].id
+    const before = Array.from({ length: 60 }, (_, i) => `const line${i} = ${i}`).join('\n') + '\n'
+    const changes = [{ path: 'src/reports/reportRepository.ts', before, after: before.replace('const line30 = 30', 'const line30 = bound(30)') }, { path: 'test/reports/reportRepository.test.ts', before: null, after: 'it("refuses an unknown sort column", () => {})\n' }]
+    const made = await db.query<{ id: string }>(
+      `insert into fixes (id, repository_id, group_ids, title, summary, base_sha, changes, state, verify) values (gen_random_uuid(), $1, '{V-222607}', 'Parameterize report queries', 'Both report queries now use bound parameters.', $2, $3, 'verified', $4) returning id`,
+      [repositoryId, 'a'.repeat(40), JSON.stringify(changes), JSON.stringify({ fixed: ['V-222607'], worse: [], unconfirmed: [] })],
+    )
+    return made.rows[0]!.id
+  } finally {
+    await db.end()
+  }
 }

@@ -126,3 +126,9 @@ Would help: the headless component exposing the percentage as a CSS custom prope
 - **Workaround:** a CSS popup inside each column in `apps/web/app/components/StackedColumns.vue`, aligned left, centre or right by position.
 - **Would help:** one tooltip that can be shared by a group of triggers and moves between them.
 
+## No diff view
+
+- **Needed:** the fix review page shows each changed file as a diff: added and removed lines marked, a few lines of context, and a marker where lines are skipped.
+- **Checked:** the `ghostvue` component list in `@ghostvue/vue` and `@ghostvue/themes` for a diff or compare component (none), and `GhostCodeBlock`, which renders one text and has no per-line state (see the entry on line marks above).
+- **Workaround:** `apps/web/app/components/DiffView.vue` (file diffs with context, using the `diff` package) beside the earlier `apps/web/app/components/TextDiff.vue` (two short texts), both drawn with theme tokens.
+- **Would help:** a `GhostDiff` that takes a before and an after text, or a per-line slot on `GhostCodeBlock` that would let one be built on it.
