@@ -132,6 +132,13 @@ export async function runAgent(opts: {
       const limit = callSignal(signal, stepTimeoutMs)
       try {
         result = await generateText({ model, system, messages, tools, stopWhen: isStepCount(1), maxRetries: 0, abortSignal: limit.signal })
+        // Gemini ends a reply this way (MALFORMED_FUNCTION_CALL) when its tool call was garbled. It is not finished, so it is asked again.
+        if (result.finishReason === 'error' && !result.toolCalls.length) {
+          tokens += spend(budget, result.usage, opts.phase ?? 'assess')
+          const why = result.rawFinishReason
+          result = undefined
+          throw new Error(`The model's reply could not be read${why ? ` (${why})` : ''}.`)
+        }
       } catch (err) {
         if (!limit.timedOut() && isAbort(err, signal)) return { stopReason: 'aborted', tokens, invalidCalls }
         const error = limit.timedOut() ? timeoutText(stepTimeoutMs) : scrub(err instanceof Error ? err.message : String(err))

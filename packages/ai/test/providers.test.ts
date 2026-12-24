@@ -1,3 +1,5 @@
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { MockLanguageModelV4 } from 'ai/test'
 import { describe, expect, it } from 'vitest'
 import { createModel, listModels, probeProvider, ProviderConfigError, type ProviderConfig } from '../src/providers'
@@ -100,7 +102,47 @@ describe('probeProvider', () => {
 
   it('reports no tool calling when the model answers in text instead', async () => {
     const model = mock(async (options) => (options.responseFormat?.type === 'json' ? json : { ...json, content: [{ type: 'text' as const, text: 'pong' }] }))
-    expect(await probeProvider(openai, 'gpt-6-luna', { fetchImpl: models.impl, model })).toMatchObject({ reachable: true, toolCalling: false, structuredOutput: true })
+    expect(await probeProvider(openai, 'gpt-6-luna', { fetchImpl: models.impl, model })).toMatchObject({ reachable: true, toolCalling: false, structuredOutput: true, toolProblem: 'the model answered in text instead of calling the tool' })
+  })
+
+  it('says why the tool test failed when the provider refused the call, without the key', async () => {
+    const model = mock(async (options) => {
+      if (options.responseFormat?.type === 'json') return json
+      throw new Error(`Quota exceeded for ${KEY}`)
+    })
+    const result = await probeProvider(openai, 'gpt-6-luna', { fetchImpl: models.impl, model })
+    expect(result).toMatchObject({ reachable: true, toolCalling: false, structuredOutput: true, toolProblem: 'Quota exceeded for [key]' })
+  })
+
+  it('reports a cut-off reply as such, for both calls, instead of failing', async () => {
+    const model = mock(async () => ({ content: [], finishReason: { unified: 'length' as const, raw: 'MAX_TOKENS' }, usage, warnings: [] }))
+    const result = await probeProvider(openai, 'gpt-6-luna', { fetchImpl: models.impl, model })
+    expect(result).toMatchObject({ reachable: true, toolCalling: false, structuredOutput: false })
+    expect(result.toolProblem).toMatch(/output tokens/)
+  })
+
+  it('leaves a Gemini model room to think before it calls the tool', async () => {
+    // Answers like the Gemini API: thinking counts toward maxOutputTokens, and a reply that runs out has no parts.
+    const THINKING = 1000
+    const server = createServer((req, res) => {
+      let body = ''
+      req.on('data', (c) => { body += c })
+      req.on('end', () => {
+        res.setHeader('content-type', 'application/json')
+        if (req.method === 'GET') return res.end(JSON.stringify({ models: [{ name: 'models/gemini-3.8-flash', supportedGenerationMethods: ['generateContent'] }] }))
+        const sent = JSON.parse(body) as { generationConfig: { maxOutputTokens: number; responseMimeType?: string } }
+        const short = sent.generationConfig.maxOutputTokens <= THINKING
+        const part = sent.generationConfig.responseMimeType ? { text: '{"ok":true}' } : { functionCall: { name: 'ping', args: { word: 'ok' } }, thoughtSignature: 'c2ln' }
+        res.end(JSON.stringify({ candidates: [{ content: { role: 'model', parts: short ? [] : [part] }, finishReason: short ? 'MAX_TOKENS' : 'STOP' }], usageMetadata: { promptTokenCount: 20, thoughtsTokenCount: THINKING, totalTokenCount: 1030 } }))
+      })
+    })
+    await new Promise<void>((done) => { server.listen(0, '127.0.0.1', done) })
+    try {
+      const google: ProviderConfig = { id: 'g', kind: 'google', name: 'Google', apiKey: KEY, baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}` }
+      expect(await probeProvider(google, 'gemini-3.8-flash')).toEqual({ reachable: true, models: ['gemini-3.8-flash'], toolCalling: true, structuredOutput: true })
+    } finally {
+      server.close()
+    }
   })
 
   it('reports unreachable, with an error that does not contain the key', async () => {
