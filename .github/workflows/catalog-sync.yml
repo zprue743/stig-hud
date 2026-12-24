@@ -1,0 +1,65 @@
+# Looks once a week for a new ASD STIG release from DISA and, when there is one, opens a pull
+# request that adds it to the bundled catalog. A run that finds nothing takes about a minute.
+# The repository setting "Allow GitHub Actions to create and approve pull requests" must be on.
+name: Catalog sync
+on:
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: write
+  pull-requests: write
+concurrency:
+  group: catalog-sync
+  cancel-in-progress: false
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Look for a newer release
+        run: pnpm dlx tsx scripts/catalog-sync.ts
+        env:
+          CATALOG_SYNC_SUMMARY: ${{ runner.temp }}/catalog-summary.md
+      - name: See whether a release was added
+        id: probe
+        run: |
+          if [ -n "$(git status --porcelain packs/asd/catalog)" ]; then
+            file="$(git status --porcelain packs/asd/catalog | head -n 1 | awk '{print $2}')"
+            stem="$(basename "$file" _Manual-xccdf.xml)"
+            echo "found=true" >> "$GITHUB_OUTPUT"
+            echo "stem=$stem" >> "$GITHUB_OUTPUT"
+          else
+            echo "found=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Show rules the pack does not cover yet
+        if: steps.probe.outputs.found == 'true'
+        continue-on-error: true
+        run: pnpm --filter @astra/ai test -- pack
+      - name: Open a pull request
+        if: steps.probe.outputs.found == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STEM: ${{ steps.probe.outputs.stem }}
+          BASE: ${{ github.event.repository.default_branch }}
+          SUMMARY: ${{ runner.temp }}/catalog-summary.md
+        run: |
+          branch="catalog/$STEM"
+          if git ls-remote --exit-code --heads origin "$branch" > /dev/null; then
+            echo "The branch $branch already exists, so a pull request for this release is already open or was closed. Nothing to do."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git add packs/asd/catalog
+          git commit -m "Add $STEM to the bundled catalog"
+          git push origin "$branch"
+          gh pr create --base "$BASE" --head "$branch" --title "Add $STEM to the bundled catalog" --body-file "$SUMMARY"

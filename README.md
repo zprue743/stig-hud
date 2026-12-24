@@ -71,6 +71,10 @@ pnpm dev
 
 The layout is `packages/core` (STIG parsing, checklist rules, file formats, reports), `packages/ai` (providers, the scan agent and pipeline), `apps/web` (the Nuxt app, its API and background jobs) and `packs/asd` (the bundled STIG release and the rule guidance the scan uses). The design is in `docs/superpowers/specs/` and the build plan in `docs/superpowers/plans/`. `eval/` measures how accurately a model assesses rules against a sample application.
 
+### The two workflows
+
+`ci.yml` runs lint, type-check, the tests that need no database, and the build. `catalog-sync.yml` runs once a week (and by hand): it asks DISA for an ASD STIG release newer than the bundled one and, when there is one, opens a pull request that adds the file to `packs/asd/catalog/` with the count of added, changed and removed rules. A run that finds nothing takes about a minute. It needs the repository setting "Allow GitHub Actions to create and approve pull requests". A running ASTRA does not depend on it: the app checks DISA itself every night.
+
 ## What has and has not been proven
 
 - The scan pipeline is covered by tests that use a stand-in model. The accuracy evaluation in `eval/` was run against a real model for a 24-rule sample; a full scan of a real repository by a real model has not yet been run.
@@ -80,4 +84,6 @@ The layout is `packages/core` (STIG parsing, checklist rules, file formats, repo
 - Fix drafting and the calls that open pull and merge requests are tested with a stand-in model and simulated GitHub and GitLab responses. No fix has been drafted by a real model, and no request has been opened on a real server.
 - Webhook checks follow GitHub's and GitLab's published formats and are tested with deliveries built by hand; no delivery from a real server has been received.
 - The MCP server was run against a local ASTRA with the built command, but has not been used from a real agent session.
+- The catalog sync workflow has not run on GitHub yet. Its script was run locally, where DISA cannot be reached.
+- ASTRA has not been scanned with ASTRA: that needs a model key.
 - Planned and not yet built: an optional UDS package that wraps the Helm chart.

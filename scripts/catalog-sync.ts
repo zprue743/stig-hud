@@ -1,10 +1,12 @@
 // Looks for an ASD STIG release newer than the newest bundled one and writes it into packs/asd/catalog.
 // Exits 0 whether or not something was found, and prints the new file name when there is one.
+// With CATALOG_SYNC_SUMMARY set to a path, also writes what the release changes there, for a pull request body.
 //   pnpm dlx tsx scripts/catalog-sync.ts
-import { readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { parse } from 'yaml'
 import { parseXccdf } from '../packages/core/src/index'
+import { releaseSummary } from './catalog-summary'
 import { createBundledSource, createDisaSource } from '../apps/web/server/jobs/catalog-check'
 
 const packDir = path.join(import.meta.dirname, '..', 'packs', 'asd')
@@ -25,6 +27,7 @@ try {
     const name = `${pack.downloadStem}_STIG_V${p.version}R${p.release}_Manual-xccdf.xml`
     writeFileSync(path.join(catalogDir, name), xccdf)
     console.log(name)
+    if (process.env.CATALOG_SYNC_SUMMARY) appendFileSync(process.env.CATALOG_SYNC_SUMMARY, `${releaseSummary(current, p)}\n\n`)
   }
 } catch (e) {
   console.log(`Could not reach DISA: ${(e as Error).message}`)
