@@ -145,6 +145,7 @@ const factCount = computed(() => Object.keys(profile.value?.facts ?? {}).length)
           </GhostSegmentedControl>
           <p v-if="form.scope === 'unevaluated'" class="muted hint">The rules that have no status, no proposal and no scan result yet, including the ones an earlier scan ran out of tokens for.</p>
           <p v-if="!options.lastCompleted" class="muted hint">Scanning only what changed needs one completed scan first.</p>
+          <p v-else class="muted hint">The last completed scan read<template v-if="options.lastCompleted.commitSha"> commit <span class="mono" :title="options.lastCompleted.commitSha">{{ options.lastCompleted.commitSha.slice(0, 7) }}</span></template> on {{ when(options.lastCompleted.finishedAt) }}.</p>
         </div>
 
         <fieldset v-if="form.scope === 'rules'" class="picker">
