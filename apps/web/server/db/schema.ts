@@ -342,6 +342,19 @@ export const fixes = pgTable('fixes', {
 
 // Reporting (spec 8B)
 
+/** A personal API token (spec 12.2). It acts as its owner, checked on every call, and is kept only as a hash. */
+export const apiTokens = pgTable('api_tokens', {
+  ...base,
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
+  tokenHash: text('token_hash').notNull().unique(),
+  /** The last four characters, so a person can tell their tokens apart. */
+  hint: text('hint').notNull(),
+  expiresAt: ts('expires_at').notNull(),
+  lastUsedAt: ts('last_used_at'),
+  revokedAt: ts('revoked_at'),
+}, (t) => [index('api_tokens_user_idx').on(t.userId)])
+
 /** A frozen copy of a report behind a link. The link's token is kept only as a hash. */
 export const reportShares = pgTable('report_shares', {
   ...base,

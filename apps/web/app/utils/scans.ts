@@ -59,3 +59,10 @@ export function compact(n: number): string {
 export type FactValue = 'yes' | 'no' | 'unknown'
 export interface SystemProfile { facts: Record<string, { value: FactValue; locked: boolean }>; notes: string; editedBy: string | null; updatedAt: string | null }
 export const FACT_QUESTION: Record<string, string> = CORE_FACT_QUESTION
+
+/** Who or what started a scan, in words. */
+export function startedBy(s: { trigger: string; startedByName?: string | null }): string {
+  if (s.trigger === 'agent') return s.startedByName ? `${s.startedByName}, through an agent` : 'An outside agent'
+  if (s.startedByName) return s.startedByName
+  return ({ manual: 'Someone who has left', push: 'A push', pull_request: 'A change request', weekly: 'The weekly scan', fix_verification: 'A fix check' } as Record<string, string>)[s.trigger] ?? s.trigger
+}

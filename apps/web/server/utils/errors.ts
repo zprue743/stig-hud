@@ -47,3 +47,8 @@ export class ConfirmationRequiredError extends Error {
     this.name = 'ConfirmationRequiredError'
   }
 }
+
+/** A proposal from outside whose evidence does not hold up against the code (spec 12.2). */
+export class CitationsInvalidError extends Error {
+  constructor(message: string, public citations: { path: string; startLine: number; reason: string }[]) { super(message); this.name = 'CitationsInvalidError' }
+}

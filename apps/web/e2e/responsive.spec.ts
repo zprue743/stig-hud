@@ -19,6 +19,7 @@ const pages = (): { name: string; path: string; primary?: { role: 'button' | 'li
   { name: 'reporting', path: '/reporting', primary: { role: 'button', name: 'Print or save as PDF' } },
   { name: 'shared report', path: sharePath, primary: { role: 'button', name: 'Print or save as PDF' } },
   { name: 'library', path: '/library' },
+  { name: 'API tokens', path: '/tokens', primary: { role: 'button', name: 'Make token' } },
   { name: 'admin', path: '/admin' },
   { name: 'admin people', path: '/admin/people' },
   { name: 'code hosts', path: '/admin/code-hosts', primary: { role: 'link', name: 'Continue to create the App' } },

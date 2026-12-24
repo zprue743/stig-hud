@@ -8,7 +8,7 @@ import { repositories } from '../db/schema'
 import { loadAuth, UnauthorizedError, type Auth, type SessionUser } from './auth'
 import { ProviderConfigError } from '@astra/ai'
 import { NotScannableError } from '@astra/ai'
-import { BadRequestError, ConfirmationRequiredError, ConflictError, DecisionInvalidError, ForbiddenError, ModelUnavailableError, NotFoundError, ProviderRuleError, RoleNotConfiguredError } from './errors'
+import { BadRequestError, CitationsInvalidError, ConfirmationRequiredError, ConflictError, DecisionInvalidError, ForbiddenError, ModelUnavailableError, NotFoundError, ProviderRuleError, RoleNotConfiguredError } from './errors'
 
 /** `signed_in` is for routes any signed-in person may call, such as their own profile. */
 export type PolicyAction = Action | 'signed_in'
@@ -21,6 +21,8 @@ export interface PolicyContext {
   teamIds(action?: Action): string[]
   /** 404 when the caller cannot see the team, 403 when they can but may not take the action. */
   requireTeam(teamId: string, action?: Action): void
+  /** The caller used an API token, not a signed-in session. */
+  viaToken: boolean
 }
 
 export function visibleTeamIds(access: Access): string[] {
@@ -40,6 +42,7 @@ export function toHttpError(e: unknown): unknown {
   if (e instanceof BadRequestError) return createError({ statusCode: 400, statusMessage: e.message })
   if (e instanceof ConflictError) return createError({ statusCode: 409, statusMessage: e.message, data: e.data })
   if (e instanceof DecisionInvalidError) return createError({ statusCode: 422, statusMessage: e.message, data: { errors: e.errors } })
+  if (e instanceof CitationsInvalidError) return createError({ statusCode: 422, statusMessage: e.message, data: { citations: e.citations } })
   if (e instanceof CodeHostError) return createError({ statusCode: e.code === 'rate_limited' ? 429 : e.code === 'unreachable' ? 502 : 422, statusMessage: e.message })
   if (e instanceof ConfirmationRequiredError) return createError({ statusCode: 409, statusMessage: e.message, data: { confirm: true, groupIds: e.groupIds } })
   if (e instanceof NotScannableError) return createError({ statusCode: 422, statusMessage: e.message, data: { groupIds: e.groupIds } })
@@ -57,7 +60,8 @@ const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
 export async function authenticate(event: H3Event, db: Db = getDb()): Promise<Auth> {
   const auth = await loadAuth(event, db)
   if (!auth) throw new UnauthorizedError()
-  if (MUTATING.has(getMethod(event)) && getRequestHeader(event, 'x-csrf-token') !== auth.csrf) {
+  // A token is sent on purpose by its holder, never by a browser on its own, so it needs no CSRF check.
+  if (!auth.viaToken && MUTATING.has(getMethod(event)) && getRequestHeader(event, 'x-csrf-token') !== auth.csrf) {
     throw new ForbiddenError('This request did not come from the ASTRA page. Reload and try again.')
   }
   return auth
@@ -86,11 +90,11 @@ export function definePolicy<T>(action: PolicyAction, handler: (event: H3Event<E
   return defineEventHandler(async (event) => {
     try {
       const db = getDb()
-      const { user, access } = await authenticate(event, db)
+      const { user, access, viaToken } = await authenticate(event, db)
       if (action !== 'signed_in' && !can(access, action)) throw new ForbiddenError()
       const routeAction = action === 'signed_in' ? undefined : action
       return await handler(event, {
-        db, user, access,
+        db, user, access, viaToken: viaToken === true,
         teamIds: (a = routeAction) => (a ? visibleTeamIds(access).filter((t) => can(access, a, t)) : visibleTeamIds(access)),
         requireTeam: (teamId, a = routeAction) => checkTeam(access, a ?? 'report.read', teamId),
       })

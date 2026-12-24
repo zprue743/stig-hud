@@ -29,6 +29,7 @@ const footNav = computed<NavItem[]>(() => {
   if (reportOnly.value) return []
   const items: NavItem[] = [{ to: '/library', label: 'STIG library' }]
   for (const t of boot.value?.teams ?? []) if (t.role === 'lead' && !boot.value?.user?.isAdmin) items.push({ to: `/teams/${t.id}`, label: `Team: ${t.name}` })
+  items.push({ to: '/tokens', label: 'API tokens' })
   if (boot.value?.user?.isAdmin) items.push({ to: '/admin', label: 'Admin' })
   return items
 })

@@ -1,0 +1,26 @@
+{
+  "name": "@astra/mcp",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "MCP server that lets a coding agent read an ASTRA checklist and propose answers for review",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "bin": {
+    "astra-mcp": "./dist/astra-mcp.mjs"
+  },
+  "scripts": {
+    "build": "esbuild src/bin.ts --bundle --platform=node --target=node22 --format=esm --outfile=dist/astra-mcp.mjs --banner:js='#!/usr/bin/env node'",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "esbuild": "^0.28.2"
+  }
+}

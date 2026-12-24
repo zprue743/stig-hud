@@ -1,16 +1,17 @@
 import { and, eq, isNull, sql } from 'drizzle-orm'
 import { effectiveAccess, grantsFromGroups, type Access, type GroupMapping, type Role } from '@astra/core'
-import type { H3Event } from 'h3'
+import { getRequestHeader, type H3Event } from 'h3'
 import type { Db } from '../db/client'
 import { accessGrants, groupMappings, invitations, teams, users } from '../db/schema'
 import { getSettings } from '../repos/settings'
+import { tokenOwner } from '../repos/tokens'
 import { audit } from './audit'
 import { oidcSignIn, type AuthMode } from './config'
 import { ForbiddenError } from './errors'
 import { appSession } from './session'
 
 export interface SessionUser { id: string; login: string; name: string; email: string; isAdmin: boolean }
-export interface Auth { user: SessionUser; access: Access; csrf: string }
+export interface Auth { user: SessionUser; access: Access; csrf: string; /** The request carried an API token, not a session. */ viaToken?: boolean }
 export interface Identity { subject: string; login: string; name?: string; email?: string; groups?: string[] }
 
 export class UnauthorizedError extends Error {
@@ -32,6 +33,16 @@ export async function loadAccess(db: Db, userId: string): Promise<{ user: Sessio
 /** The signed-in person for this request, or null. Ends a session that sat idle too long. */
 export async function loadAuth(event: H3Event, db: Db, now = Date.now()): Promise<Auth | null> {
   if (event.context.auth !== undefined) return event.context.auth as Auth | null
+  const bearer = /^Bearer\s+(\S+)$/i.exec(getRequestHeader(event, 'authorization') ?? '')?.[1]
+  if (bearer) {
+    // A token acts as its owner with their access as it is now (spec 5A.4), but never as an admin:
+    // running the installation is done signed in. A token that does not work is not helped by a cookie.
+    const userId = await tokenOwner(db, bearer, new Date(now))
+    const loaded = userId ? await loadAccess(db, userId) : null
+    const tokenAuth: Auth | null = loaded ? { user: { ...loaded.user, isAdmin: false }, access: { ...loaded.access, isAdmin: false }, csrf: '', viaToken: true } : null
+    event.context.auth = tokenAuth
+    return tokenAuth
+  }
   const session = await appSession(event)
   const { userId, csrf, seenAt } = session.data
   let auth: Auth | null = null

@@ -98,7 +98,7 @@ const factCount = computed(() => Object.keys(profile.value?.facts ?? {}).length)
             <tbody>
               <tr v-for="s in scans" :key="s.id">
                 <td><NuxtLink :to="`${base}/scans/${s.id}`">{{ when(s.createdAt) }}</NuxtLink></td>
-                <td>{{ s.startedByName ?? (s.trigger === 'manual' ? 'Someone who has left' : s.trigger) }}</td>
+                <td>{{ startedBy(s) }}</td>
                 <td class="mono">{{ s.commitSha ? s.commitSha.slice(0, 7) : s.ref }}</td>
                 <td>{{ scopeLabel(s.scope) }}<span v-if="s.depth === 'deep'" class="tag">Deep</span></td>
                 <td class="mono model">{{ s.models.assess ?? '' }}</td>

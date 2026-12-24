@@ -3,7 +3,7 @@ import {
   type Model, type ModelRoleName, type Pack, type ScanEvent, type ScanInput, type ScanResult, type ScanScope, type Workspace,
 } from '@astra/ai'
 import { explainRegression, isCatI, MANUAL_REVIEW_TEXT, needsCloserLook, offerFor, type Assessment, type CommitInfo, type Fact, type FactValue, type Regression } from '@astra/core'
-import { and, asc, desc, eq, gt, gte, inArray, isNotNull, ne, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, gt, gte, inArray, isNotNull, ne, notInArray, sql } from 'drizzle-orm'
 import type { Db } from '../db/client'
 import { checklistItems, checklists, evidence, fixes, itemEvents, proposals, repositories, rules as rulesTable, scanEvents, scans, teams, users } from '../db/schema'
 import { codeHostFor } from '../codehost'
@@ -17,7 +17,9 @@ import { getRules, getVersion } from './catalog'
 import { resolveRole } from './providers'
 import { getSettings } from './settings'
 
-export type ScanTrigger = 'manual' | 'push' | 'pull_request' | 'weekly' | 'fix_verification'
+export type ScanTrigger = 'manual' | 'push' | 'pull_request' | 'weekly' | 'fix_verification' | 'agent'
+/** Runs that are not a scan of the repository's own branch: a change request preview, and one proposal sent in by an outside agent. Later scans do not compare with them. */
+const SIDE_TRIGGERS: ScanTrigger[] = ['pull_request', 'agent']
 export type ScanRow = typeof scans.$inferSelect
 export type ScanState = 'queued' | 'running' | 'completed' | 'budget_exhausted' | 'stopped' | 'failed'
 /** What is stored for a scan's scope. A changed-files scope is filled in when the job knows what changed. */
@@ -182,7 +184,7 @@ export async function resolveScope(db: Db, scan: ScanRow, changedPaths: string[]
 /** The commit of the newest completed scan of the same checklist, to compare a changed-files scan with. */
 export async function lastCompletedCommit(db: Db, scan: ScanRow): Promise<string | null> {
   const [last] = await db.select({ commitSha: scans.commitSha }).from(scans)
-    .where(and(eq(scans.checklistId, scan.checklistId), eq(scans.state, 'completed'), ne(scans.trigger, 'pull_request'), ne(scans.id, scan.id), isNotNull(scans.commitSha))).orderBy(desc(scans.finishedAt)).limit(1)
+    .where(and(eq(scans.checklistId, scan.checklistId), eq(scans.state, 'completed'), notInArray(scans.trigger, SIDE_TRIGGERS), ne(scans.id, scan.id), isNotNull(scans.commitSha))).orderBy(desc(scans.finishedAt)).limit(1)
   return last?.commitSha ?? null
 }
 
@@ -215,7 +217,7 @@ async function explainRegressions(db: Db, scan: ScanRow, result: ScanResult, com
   const flagged = items.filter((i) => i.needsRereview && i.rereviewReason === 'rule_changed').map((i) => i.groupId)
   const earlier = before && flagged.length ? await db.select({ groupId: rulesTable.groupId, contentHash: rulesTable.contentHash }).from(rulesTable).where(and(eq(rulesTable.benchmarkVersionId, before.versionId), inArray(rulesTable.groupId, flagged))) : []
   const [previous] = await db.select({ models: scans.models, packHash: scans.packHash, profileSnapshot: scans.profileSnapshot }).from(scans)
-    .where(and(eq(scans.checklistId, scan.checklistId), eq(scans.state, 'completed'), ne(scans.trigger, 'pull_request'), ne(scans.id, scan.id))).orderBy(desc(scans.finishedAt)).limit(1)
+    .where(and(eq(scans.checklistId, scan.checklistId), eq(scans.state, 'completed'), notInArray(scans.trigger, SIDE_TRIGGERS), ne(scans.id, scan.id))).orderBy(desc(scans.finishedAt)).limit(1)
   const profileTo = result.profileFacts
   const profileFrom = ((previous?.profileSnapshot as { facts?: Record<Fact, FactValue> } | null)?.facts ?? profileTo)
   const modelTo = (scan.models as Record<string, string>).assess ?? ''
@@ -427,7 +429,7 @@ export async function scanOptions(db: Db, repositoryId: string) {
       })
     }
   }
-  const [last] = checklist ? await db.select({ id: scans.id, finishedAt: scans.finishedAt, commitSha: scans.commitSha }).from(scans).where(and(eq(scans.checklistId, checklist.id), eq(scans.state, 'completed'), ne(scans.trigger, 'pull_request'))).orderBy(desc(scans.finishedAt)).limit(1) : []
+  const [last] = checklist ? await db.select({ id: scans.id, finishedAt: scans.finishedAt, commitSha: scans.commitSha }).from(scans).where(and(eq(scans.checklistId, checklist.id), eq(scans.state, 'completed'), notInArray(scans.trigger, SIDE_TRIGGERS))).orderBy(desc(scans.finishedAt)).limit(1) : []
   return {
     checklistId: checklist?.id ?? null, defaultBranch: repo.defaultBranch, defaultTokenBudget: settings.defaultTokenBudget, workerCount: settings.workerCount,
     models, ready: notReadyReason === null, notReadyReason, total: rules.length, scannable: rules.filter((r) => r.scannable).length, rules, lastCompleted: last ?? null,
