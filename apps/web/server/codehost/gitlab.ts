@@ -1,7 +1,7 @@
 import { encodePath, hostFetch, type HostResponse } from './http'
 import { archiveQueueFor, type ArchiveQueue } from './queue'
 import { commentMark, markedComment, parseGitLabWebhook } from './webhooks'
-import { CodeHostError, type ChangeRequest, type CodeHost, type Comparison, type HostCapabilities, type RemoteRepository, type RepoRef } from './types'
+import { CodeHostError, REPOSITORY_LIST_LIMIT, type ChangeRequest, type CodeHost, type Comparison, type HostCapabilities, type RemoteRepository, type RepoRef } from './types'
 
 export interface GitLabCredentials { token?: string }
 export interface GitLabConfig extends GitLabCredentials { baseUrl: string; fetch?: typeof fetch; queue?: ArchiveQueue; sleep?: (ms: number) => Promise<void> }
@@ -10,7 +10,7 @@ interface ApiProject { id: number; path_with_namespace: string; default_branch?:
 interface ApiDiff { new_path: string; old_path: string; new_file: boolean; deleted_file: boolean; renamed_file: boolean }
 interface ApiCommit { id: string; author_name?: string; committed_date?: string; created_at?: string; message?: string; title?: string }
 
-const MAX_PAGES = 10
+const MAX_PAGES = REPOSITORY_LIST_LIMIT / 100
 /** GitLab.com allows about five archive downloads a minute per user; self-managed instances default to the same. */
 const ARCHIVES_PER_MINUTE = 5
 const MAX_RETRY_WAIT_MS = 60_000

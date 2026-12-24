@@ -1,7 +1,7 @@
 import { createPrivateKey, createSign } from 'node:crypto'
 import { encodePath, hostFetch } from './http'
 import { commentMark, markedComment, parseGitHubWebhook } from './webhooks'
-import { CodeHostError, type ChangeRequest, type CodeHost, type Comparison, type HostCapabilities, type RemoteRepository, type RepoRef } from './types'
+import { CodeHostError, REPOSITORY_LIST_LIMIT, type ChangeRequest, type CodeHost, type Comparison, type HostCapabilities, type RemoteRepository, type RepoRef } from './types'
 
 /** Either a GitHub App (with the installation to act as) or an access token. */
 export interface GitHubCredentials { token?: string; appId?: string; privateKey?: string; installationId?: number; webhookSecret?: string; clientId?: string; clientSecret?: string }
@@ -26,7 +26,7 @@ export function appJwt(appId: string, privateKey: string, now = Date.now()): str
 interface ApiRepo { id: number; full_name: string; default_branch: string; private: boolean; permissions?: { push?: boolean } }
 const toRemote = (r: ApiRepo): RemoteRepository => ({ externalId: String(r.id), fullPath: r.full_name, defaultBranch: r.default_branch, private: r.private })
 const STATUS: Record<string, Comparison['files'][number]['status']> = { added: 'added', removed: 'removed', renamed: 'renamed' }
-const MAX_PAGES = 10
+const MAX_PAGES = REPOSITORY_LIST_LIMIT / 100
 
 export function createGitHubHost(config: GitHubConfig, fetchImpl: typeof fetch = fetch): CodeHost {
   const web = config.baseUrl.replace(/\/+$/, '')

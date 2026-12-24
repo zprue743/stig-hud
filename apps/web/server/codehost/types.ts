@@ -39,6 +39,9 @@ export class CodeHostError extends Error {
   }
 }
 
+/** A list of repositories stops here, 100 to a page. */
+export const REPOSITORY_LIST_LIMIT = 1000
+
 export interface CodeHost {
   kind: CodeHostKind
   listRepositories(query?: string): Promise<RemoteRepository[]>
