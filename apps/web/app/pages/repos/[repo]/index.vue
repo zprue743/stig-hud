@@ -104,9 +104,8 @@ async function upgrade() {
     <div class="page-head">
       <div>
         <h1>Overview</h1>
-        <p class="lede">
-          <span class="mono">{{ repo.fullPath }}</span>, {{ repo.teamName }}.
-          <template v-if="summary">{{ reviewed }} of {{ summary.total }} rules reviewed on <span :title="summary.checklist.benchmarkTitle">{{ summary.checklist.benchmarkSlug.toUpperCase() }} STIG</span> V{{ summary.checklist.version }}R{{ summary.checklist.release }}.</template>
+        <p v-if="summary" class="lede">
+          <span :title="summary.checklist.benchmarkTitle">{{ summary.checklist.benchmarkSlug.toUpperCase() }} STIG</span> V{{ summary.checklist.version }}R{{ summary.checklist.release }}, {{ reviewed }} of {{ summary.total }} reviewed
         </p>
         <p v-if="lastScan" class="muted last-scan">
           Last scan: <NuxtLink :to="`${base}/scans/${lastScan.id}`">{{ when(lastScan.finishedAt) }}</NuxtLink>,
@@ -125,28 +124,26 @@ async function upgrade() {
 
     <template v-else-if="summary">
       <div v-if="summary.upgrade" class="notice upgrade">
-        <p><strong>{{ summary.checklist.benchmarkSlug.toUpperCase() }} STIG V{{ summary.upgrade.version }}R{{ summary.upgrade.release }} is available.</strong> Your answers carry forward; rules whose text changed are flagged for another look.</p>
+        <p><strong>{{ summary.checklist.benchmarkSlug.toUpperCase() }} STIG V{{ summary.upgrade.version }}R{{ summary.upgrade.release }} is available.</strong> Your answers carry forward.</p>
         <div class="actions">
           <NuxtLink class="btn" data-size="sm" to="/library">See what changed</NuxtLink>
           <GhostButton v-if="canImport" class="btn" data-size="sm" @click="upgradeOpen = true">Move to the new release</GhostButton>
         </div>
       </div>
 
-      <section class="panel" aria-labelledby="strip-h">
-        <h2 id="strip-h">Every rule in the checklist</h2>
+      <section class="panel hero" aria-labelledby="strip-h">
+        <h2 id="strip-h">Rule map</h2>
         <RuleStrip :items="stripItems" :base="base" @navigate="(href) => navigateTo(href)" />
-      </section>
-
-      <section class="stat-grid tiles" aria-label="Counts">
-        <NuxtLink class="stat" :to="`${base}/checklist?status=open`"><span>Open findings</span><b>{{ sum('open') }}</b><span>{{ openByCat }}</span></NuxtLink>
-        <NuxtLink class="stat" :to="`${base}/checklist?status=not_reviewed`"><span>Not reviewed</span><b>{{ sum('not_reviewed') }}</b><span>of {{ summary.total }} rules</span></NuxtLink>
-        <NuxtLink class="stat" :to="`${base}/checklist?review=${summary.reviews.overdue ? 'overdue' : 'due_soon'}`"><span>Reviews due</span><b>{{ summary.reviews.overdue + summary.reviews.dueSoon }}</b><span>{{ summary.reviews.overdue }} overdue, {{ summary.reviews.dueSoon }} due soon</span></NuxtLink>
-        <NuxtLink class="stat" :to="`${base}/checklist?review=flagged`"><span>Need another look</span><b>{{ summary.reviews.flagged }}</b><span>Flagged after a change or a due date</span></NuxtLink>
+        <div class="readouts" role="group" aria-label="Counts">
+          <NuxtLink class="readout" :to="`${base}/checklist?status=open`"><span>Open</span><b class="open">{{ sum('open') }}</b><span>{{ openByCat }}</span></NuxtLink>
+          <NuxtLink class="readout" :to="`${base}/checklist?status=not_reviewed`"><span>Not reviewed</span><b>{{ sum('not_reviewed') }}</b><span>of {{ summary.total }}</span></NuxtLink>
+          <NuxtLink class="readout" :to="`${base}/checklist?review=${summary.reviews.overdue ? 'overdue' : 'due_soon'}`"><span>Reviews due</span><b>{{ summary.reviews.overdue + summary.reviews.dueSoon }}</b><span>{{ summary.reviews.overdue }} overdue</span></NuxtLink>
+          <NuxtLink class="readout" :to="`${base}/checklist?review=flagged`"><span>Need another look</span><b>{{ summary.reviews.flagged }}</b><span>{{ summary.reviews.flagged ? 'Changed since review' : 'All current' }}</span></NuxtLink>
+        </div>
       </section>
 
       <section v-if="regressions.length" class="panel red" aria-labelledby="red-h">
         <h2 id="red-h">Turned red since the last scan</h2>
-        <p class="muted">These rules were Not a finding and the scan now proposes Open. Each one says what changed.</p>
         <ul class="waiting">
           <li v-for="p in regressions" :key="p.id">
             <NuxtLink :to="`${base}/checklist/${p.groupId}`" class="mono">{{ p.groupId }}</NuxtLink>
@@ -159,8 +156,8 @@ async function upgrade() {
       <div class="two">
         <section class="panel" aria-labelledby="waiting-h">
           <div class="waiting-head">
-            <h2 id="waiting-h">Waiting for your review</h2>
-            <GhostButton v-if="canDecide && bulkCount > 0" class="btn" data-size="sm" :loading="bulkBusy" @click="bulkAccept()">Accept {{ bulkCount }} high-confidence {{ bulkCount === 1 ? 'proposal' : 'proposals' }}</GhostButton>
+            <h2 id="waiting-h">Needs your review</h2>
+            <GhostButton v-if="canDecide && bulkCount > 0" class="btn" data-size="sm" :loading="bulkBusy" @click="bulkAccept()">Accept {{ bulkCount }} high-confidence</GhostButton>
           </div>
           <p v-if="bulkError" class="error-text" role="alert">{{ bulkError }}</p>
           <p v-if="waiting.length === 0" class="muted">
@@ -178,14 +175,14 @@ async function upgrade() {
               </li>
             </ul>
             <p class="muted more">
-              <NuxtLink :to="`${base}/checklist?proposed=1`">{{ waiting.length > WAITING_SHOWN ? `See all ${waiting.length} in the checklist` : 'See them in the checklist' }}</NuxtLink>
+              <NuxtLink :to="`${base}/checklist?proposed=1`">{{ waiting.length > WAITING_SHOWN ? `See all ${waiting.length}` : 'Open in the checklist' }}</NuxtLink>
             </p>
           </template>
         </section>
         <section class="panel" aria-labelledby="trend-h">
-          <h2 id="trend-h">Open findings this year</h2>
+          <h2 id="trend-h">Open findings</h2>
           <TrendLine v-if="trend.length > 1" :points="trend" label="Open findings over this year" unit="open" />
-          <p v-else class="muted">The trend appears once there is more than a month of history.</p>
+          <p v-else class="muted">No trend yet. It needs a month of history.</p>
           <p class="muted more"><NuxtLink :to="`${base}/reporting`">Open the report</NuxtLink></p>
         </section>
       </div>
@@ -197,7 +194,7 @@ async function upgrade() {
       </ConfirmDialog>
 
       <ConfirmDialog v-if="summary.upgrade" v-model:open="upgradeOpen" :title="`Move to V${summary.upgrade.version}R${summary.upgrade.release}?`" confirm-label="Move the checklist" :busy="upgrading" @confirm="upgrade">
-        <p>The current checklist is kept as an archived record. A new one is created on the new release with every answer carried over.</p>
+        <p>The current checklist is archived. Every answer carries over.</p>
         <p v-if="upgradeError" class="error-text" role="alert">{{ upgradeError }}</p>
       </ConfirmDialog>
     </template>
@@ -207,9 +204,14 @@ async function upgrade() {
 <style scoped>
 .last-scan { margin: 4px 0 0; }
 .upgrade { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: space-between; }
-.tiles { margin: 20px 0; }
-.tiles .stat { background: var(--astra-panel); color: inherit; text-decoration: none; display: grid; gap: 6px; }
-.tiles .stat:hover { border-color: var(--astra-line-strong); background: var(--astra-hover); }
+.hero { padding-bottom: 0; margin-bottom: 20px; overflow: hidden; }
+.hero h2 { margin-bottom: -22px; }
+.readouts { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); margin: 22px -18px 0; border-top: 1px solid var(--astra-line); }
+.readout { display: grid; gap: 4px; padding: 16px 20px; color: var(--astra-muted); text-decoration: none; box-shadow: -1px 0 0 var(--astra-line); }
+.readout:hover { background: var(--astra-hover); }
+.readout b { font-family: var(--astra-display); font-size: 36px; font-weight: 300; line-height: 1.1; color: var(--astra-text); }
+.readout b.open { color: var(--astra-open-text); }
+@media (max-width: 640px) { .hero h2 { margin-bottom: 14px; } }
 .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; }
 .two .panel + .panel { margin-top: 0; }
 .red { margin-bottom: 20px; border-left: 3px solid var(--astra-open); }

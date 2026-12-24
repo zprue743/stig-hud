@@ -51,7 +51,7 @@ const cols = computed(() => props.points.map((p, i) => {
 .sw { display: inline-block; width: 11px; height: 11px; border-radius: 2px; flex: none; }
 .settled { background: var(--astra-naf); }
 /* The hatch tells needs-work from settled without relying on red against green. */
-.work { background: repeating-linear-gradient(135deg, var(--astra-open) 0 5px, color-mix(in srgb, var(--astra-open) 72%, var(--astra-panel)) 5px 7px); }
+.work { background: repeating-linear-gradient(135deg, var(--astra-open) 0 5px, color-mix(in srgb, var(--astra-open) 72%, var(--astra-panel-solid)) 5px 7px); }
 .none { background: transparent; box-shadow: inset 0 0 0 1px var(--astra-line-strong); }
 
 .cols { display: flex; align-items: stretch; gap: clamp(3px, 1.4vw, 18px); list-style: none; margin: 0; padding: 0; height: 250px; }

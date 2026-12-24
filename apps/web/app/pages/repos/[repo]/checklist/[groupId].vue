@@ -187,6 +187,7 @@ async function addEvidence(file?: File) {
     evBusy.value = false
   }
 }
+const stigTab = ref('discussion')
 const when = (d: string) => new Date(d).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 const history = computed(() => [...(item.value?.events ?? [])].reverse())
 </script>
@@ -215,29 +216,36 @@ const history = computed(() => [...(item.value?.events ?? [])].reverse())
     </div>
 
     <p v-if="item.needsRereview" class="notice" role="status">
-      {{ item.rereviewReason === 'rule_changed' ? 'The STIG text of this rule changed since it was answered.' : item.rereviewReason === 'review_due' ? 'This answer was set by hand and its review date has passed.' : 'This rule is flagged for another look.' }}
-      Saving a decision clears the flag.
+      {{ item.rereviewReason === 'rule_changed' ? 'The STIG text changed since this was answered.' : item.rereviewReason === 'review_due' ? 'This manual answer is due for review.' : 'Flagged for another look.' }}
+      Saving clears the flag.
     </p>
 
     <div v-if="changedElsewhere" class="notice elsewhere" role="status">
-      <p>Someone else changed this rule while you were editing. Your text is still here; saving needs their version first.</p>
+      <p>Someone else changed this rule. Your text is kept; load their change before saving.</p>
       <GhostButton class="btn" data-size="sm" @click="takeTheirs">Show their change</GhostButton>
     </div>
 
     <div class="cols">
       <section class="panel says" aria-labelledby="says-h">
-        <h2 id="says-h">What the STIG says</h2>
-        <h3>Discussion</h3><p class="stig-text">{{ item.rule.discussion }}</p>
-        <h3>Check</h3><p class="stig-text">{{ item.rule.checkText }}</p>
-        <h3>Fix</h3><p class="stig-text">{{ item.rule.fixText }}</p>
+        <h2 id="says-h" class="visually-hidden">STIG text</h2>
+        <GhostTabs v-model="stigTab">
+          <GhostTabsList class="tabs" aria-label="STIG text">
+            <GhostTabsTrigger value="discussion" class="tab">Discussion</GhostTabsTrigger>
+            <GhostTabsTrigger value="check" class="tab">Check</GhostTabsTrigger>
+            <GhostTabsTrigger value="fix" class="tab">Fix</GhostTabsTrigger>
+          </GhostTabsList>
+          <GhostTabsContent value="discussion"><p class="stig-text">{{ item.rule.discussion }}</p></GhostTabsContent>
+          <GhostTabsContent value="check"><p class="stig-text">{{ item.rule.checkText }}</p></GhostTabsContent>
+          <GhostTabsContent value="fix"><p class="stig-text">{{ item.rule.fixText }}</p></GhostTabsContent>
+        </GhostTabs>
       </section>
 
       <div class="main">
         <section class="panel" aria-labelledby="found-h">
           <div class="found-head">
-            <h2 id="found-h">What the scan found</h2>
+            <h2 id="found-h">Scan result</h2>
             <div class="actions">
-              <GhostButton v-if="canFix && item.status === 'open' && repo.codeHostId" class="btn" data-size="sm" :loading="fixBusy" @click="draftFix">Draft a fix</GhostButton>
+              <GhostButton v-if="canFix && item.status === 'open' && repo.codeHostId" class="btn" data-variant="primary" data-size="sm" :loading="fixBusy" @click="draftFix">Draft a fix</GhostButton>
               <GhostButton v-if="canScan" class="btn" data-size="sm" :loading="scanBusy" @click="scanThis">Scan this rule</GhostButton>
             </div>
           </div>
@@ -247,17 +255,17 @@ const history = computed(() => [...(item.value?.events ?? [])].reverse())
           </p>
           <LazyWhatChanged v-if="item.proposal?.regression" :regression="item.proposal.regression" class="changed" />
           <ProposalCard v-if="item.proposal" :proposal="item.proposal" :can-decide="canDecide" @changed="takeTheirs" />
-          <p v-else-if="!item.needsDecision || item.decisionSource === 'person'" class="muted">No proposal is waiting for this rule.</p>
+          <p v-else-if="!item.needsDecision || item.decisionSource === 'person'" class="muted">No proposal waiting.</p>
         </section>
 
         <form class="panel stack" aria-labelledby="decision-h" @submit.prevent="save">
-          <h2 id="decision-h">Your decision</h2>
-          <p v-if="!canDecide" class="muted">Your role can read this checklist. A reviewer or team lead sets statuses.</p>
+          <h2 id="decision-h">Decision</h2>
+          <p v-if="!canDecide" class="muted">Read only. A reviewer or team lead sets statuses.</p>
           <GhostSegmentedControl v-model="form.status" aria-label="Status" class="choices" :disabled="!canDecide">
             <GhostSegmentedControlItem v-for="s in statusChoices" :key="s" :value="s" class="btn" :disabled="!canDecide"><StatusChip :status="s" /></GhostSegmentedControlItem>
           </GhostSegmentedControl>
           <GhostField class="field">
-            <GhostFieldLabel>Finding details, exported to the checklist</GhostFieldLabel>
+            <GhostFieldLabel>Finding details</GhostFieldLabel>
             <GhostFieldControl v-slot="f"><GhostTextarea v-bind="f" v-model="form.findingDetails" class="textarea" :rows="5" :readonly="!canDecide" /></GhostFieldControl>
           </GhostField>
           <GhostField class="field">
@@ -265,10 +273,10 @@ const history = computed(() => [...(item.value?.events ?? [])].reverse())
             <GhostFieldControl v-slot="f"><GhostTextarea v-bind="f" v-model="form.comments" class="textarea" :rows="3" :readonly="!canDecide" /></GhostFieldControl>
           </GhostField>
           <div v-if="form.status === 'not_a_finding'" class="field">
-            <span class="label">Look at this again after</span>
+            <span class="label">Review again after</span>
             <div class="row">
               <AppSelect v-model="form.interval" :options="intervalOptions" label="Re-review interval" :disabled="!canDecide" />
-              <span class="muted">{{ dueOn ? `Comes up for review on ${dueOn}.` : 'No re-review is scheduled.' }}</span>
+              <span class="muted">{{ dueOn ? `Due ${dueOn}` : 'No re-review' }}</span>
             </div>
           </div>
           <div class="field">
@@ -291,12 +299,12 @@ const history = computed(() => [...(item.value?.events ?? [])].reverse())
         <LazyPlanPanel v-if="item.status === 'open'" :key="item.id" :item-id="item.id" :plan="item.plan" :can-decide="canDecide" @saved="takeTheirs" />
 
         <section class="panel stack" aria-labelledby="lead-h">
-          <h2 id="lead-h">Waiting on a decision from leadership</h2>
-          <p v-if="blocked" class="notice" role="status"><strong>Tagged.</strong> {{ item.decisionReason }} It is listed in the report for leadership.</p>
-          <p v-else class="muted">Tag this rule when the team cannot settle it alone, for example when a policy or a vendor agreement is missing. It is then listed in the report with your reason.</p>
+          <h2 id="lead-h">Leadership decision</h2>
+          <p v-if="blocked" class="notice" role="status"><strong>Tagged.</strong> {{ item.decisionReason }}</p>
+          <p v-else class="muted">Tag a rule the team cannot settle alone. It shows in the report with your reason.</p>
           <template v-if="canDecide">
             <div v-if="!blocked" class="field">
-              <label for="lead-reason">What needs deciding, in one line</label>
+              <label for="lead-reason">What needs deciding</label>
               <input id="lead-reason" v-model="leadReason" class="input" maxlength="500">
             </div>
             <p v-if="leadError" class="error-text" role="alert">{{ leadError }}</p>
@@ -309,7 +317,7 @@ const history = computed(() => [...(item.value?.events ?? [])].reverse())
 
         <section class="panel" aria-labelledby="ev-h">
           <h2 id="ev-h">Evidence</h2>
-          <p v-if="item.evidence.length === 0" class="muted">None. Attach a document or link when a rule needs proof that is not in the code.</p>
+          <p v-if="item.evidence.length === 0" class="muted">Nothing attached.</p>
           <ul v-else class="evidence">
             <li v-for="e in item.evidence" :key="e.id">
               <a v-if="e.kind === 'link' && e.url" :href="e.url" target="_blank" rel="noopener noreferrer">{{ e.url }}</a>
@@ -355,7 +363,15 @@ const history = computed(() => [...(item.value?.events ?? [])].reverse())
 .ids { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin-bottom: 8px; }
 .cols { display: grid; grid-template-columns: minmax(260px, 5fr) minmax(320px, 7fr) minmax(240px, 4fr); gap: 20px; align-items: start; }
 .cols .panel + .panel { margin-top: 20px; }
-.says h3 { font-size: 14px; font-weight: 500; color: var(--astra-muted); margin: 14px 0 6px; }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--astra-line); margin: -4px 0 14px; }
+.tab { padding: 7px 10px; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; background: none; color: var(--astra-muted); font: inherit; font-weight: 500; cursor: pointer; }
+.tab:hover { color: var(--astra-text); }
+.tab[aria-selected='true'] { color: var(--astra-text); border-bottom-color: var(--astra-accent); }
+@media (pointer: coarse) { .tab { min-height: 44px; min-width: 44px; } }
+.page-head h1 { font-size: 20px; line-height: 1.3; max-width: 64ch; }
+.history { border-left: 1px solid var(--astra-line-strong); margin-left: 4px !important; padding-left: 14px !important; }
+.history li { position: relative; }
+.history li::before { content: ''; position: absolute; left: -18.5px; top: 6px; width: 8px; height: 8px; border-radius: 50%; background: var(--astra-accent); }
 .stig-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .choices { display: flex; flex-wrap: wrap; gap: 6px; }
 .errors { margin: 0; padding-left: 18px; }

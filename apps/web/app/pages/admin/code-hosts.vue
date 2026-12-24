@@ -106,11 +106,11 @@ const connect = (h: Host, r: Remote) => run(`connect:${r.externalId}`, async () 
 
 <template>
   <div>
-    <p class="lede muted">Where ASTRA reads code from. Credentials are encrypted on the server and never shown again. Self-hosted servers work the same way as the hosted ones: give the address people open in a browser.</p>
+    <p class="lede muted">Where ASTRA reads code from. Credentials are encrypted and never shown again.</p>
     <p v-if="error" class="notice error-text" role="alert">{{ error }}</p>
     <p v-if="note" class="notice" role="status">{{ note }}</p>
 
-    <p v-if="hosts.length === 0" class="muted">No code host is connected yet. Repositories can still be tracked by hand; scanning needs a connection.</p>
+    <p v-if="hosts.length === 0" class="muted">No code host yet. Scanning needs one.</p>
     <section v-for="h in hosts" :key="h.id" class="panel stack" :aria-label="h.name">
       <div class="head">
         <div>
@@ -194,7 +194,7 @@ const connect = (h: Host, r: Remote) => run(`connect:${r.externalId}`, async () 
             <span class="hint">{{ formKind?.tokenHelp }}</span>
           </GhostField>
           <div class="actions"><GhostButton type="submit" class="btn" data-variant="primary" :loading="busy === 'add'">Test and save connection</GhostButton></div>
-          <p class="muted small">The test lists repositories, reads one commit and asks for one archive. A connection that cannot read code is not saved.</p>
+          <p class="muted small">A connection that cannot read code is not saved.</p>
         </template>
       </form>
     </section>

@@ -232,7 +232,7 @@ async function stop() {
     </div>
 
     <ConfirmDialog v-model:open="stopOpen" title="Stop this scan?" confirm-label="Stop scan" :busy="stopping" @confirm="stop">
-      <p>What it has already assessed is kept and turned into proposals. The rest is left as it was.</p>
+      <p>Finished rules become proposals. The rest is left alone.</p>
       <p v-if="stopError" class="error-text" role="alert">{{ stopError }}</p>
     </ConfirmDialog>
   </div>

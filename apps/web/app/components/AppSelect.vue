@@ -35,7 +35,7 @@ const groups = computed(() => {
 </template>
 
 <style scoped>
-.app-select { min-width: 150px; max-width: 100%; background: var(--astra-panel); border-color: var(--astra-line-strong); cursor: pointer; }
+.app-select { min-width: 150px; max-width: 100%; background: var(--astra-well); border-color: var(--astra-line-strong); border-radius: var(--astra-radius-control); cursor: pointer; }
 .app-select:hover { background: var(--astra-hover); }
 /* A drawn chevron with room on its right, so it never hugs the edge. */
 .chev { width: 7px; height: 7px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: translateY(-2px) rotate(45deg); margin: 0 4px 0 10px; flex: none; opacity: 0.75; }

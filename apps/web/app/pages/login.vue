@@ -33,7 +33,7 @@ async function devSignIn() {
     <p v-if="error" class="notice error-text" role="alert">{{ error }}</p>
 
     <template v-if="boot?.authMode === 'dev'">
-      <p class="notice">Development sign-in is on. Anyone who can open this page can sign in by typing a name. The first person to sign in becomes the admin.</p>
+      <p class="notice">Development sign-in is on: anyone who can open this page can sign in. The first person becomes the admin.</p>
       <form class="stack" @submit.prevent="devSignIn">
         <GhostField class="field">
           <GhostFieldLabel>Name</GhostFieldLabel>
@@ -46,9 +46,9 @@ async function devSignIn() {
     </template>
     <template v-else-if="boot?.signInReady">
       <div><a class="btn" data-variant="primary" :href="provider.href">{{ provider.label }}</a></div>
-      <p class="muted small">ASTRA has no passwords of its own. Access is given by an ASTRA admin or a team lead.</p>
+      <p class="muted small">Access is given by an admin or a team lead.</p>
     </template>
-    <p v-else class="notice">Sign-in is not set up yet. The person who runs this installation needs to set the sign-in values listed in the deployment guide.</p>
+    <p v-else class="notice">Sign-in is not set up. See the deployment guide.</p>
   </section>
 </template>
 

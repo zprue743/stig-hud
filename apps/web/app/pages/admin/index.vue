@@ -17,7 +17,7 @@ const steps = computed(() => [
 <template>
   <section class="panel" aria-labelledby="setup-h">
     <h2 id="setup-h">Getting this installation ready</h2>
-    <p class="muted">Each step can be done in any order, or skipped and found again here.</p>
+    <p class="muted">Any order. Skip what you do not need.</p>
     <ol class="steps">
       <li v-for="s in steps" :key="s.label" :data-done="s.done">
         <span class="mark" aria-hidden="true">{{ s.done ? '✓' : '' }}</span>
@@ -35,6 +35,6 @@ const steps = computed(() => [
 .steps { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 12px; }
 .steps li { display: grid; grid-template-columns: 24px 1fr; gap: 10px; align-items: start; }
 .mark { width: 22px; height: 22px; border: 1.5px solid var(--astra-line-strong); border-radius: 50%; display: grid; place-items: center; font-size: 13px; }
-li[data-done='true'] .mark { background: var(--astra-naf); border-color: var(--astra-naf); color: var(--astra-panel); }
+li[data-done='true'] .mark { background: var(--astra-naf); border-color: var(--astra-naf); color: var(--astra-panel-solid); }
 .step-title { font-weight: 600; }
 </style>

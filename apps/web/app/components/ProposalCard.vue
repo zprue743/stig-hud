@@ -69,15 +69,15 @@ async function reject() {
     <p class="rationale">{{ proposal.rationale }}</p>
 
     <div v-if="guarded" class="notice guard">
-      <p><strong>This is a {{ CAT_LABEL.high }} rule.</strong> A wrong Not a finding hides a serious problem, so the scan only offers it when all three of these hold:</p>
+      <p><strong>This is a {{ CAT_LABEL.high }} rule.</strong> The scan only offers Not a finding when all three hold:</p>
       <ul>
-        <li>its confidence is high,</li>
-        <li>at least one citation points at code that was confirmed in the repository,</li>
-        <li>a second review by the verify model ran and agreed.</li>
+        <li>high confidence</li>
+        <li>a citation confirmed in the repository</li>
+        <li>the verify model agreed</li>
       </ul>
-      <p>They held for this proposal. Read the cited code before accepting.</p>
+      <p>Read the cited code before accepting.</p>
     </div>
-    <p v-else-if="proposal.flags.needsCloserLook" class="muted">The scan was not fully confident in this finding. Check the cited code before accepting it.</p>
+    <p v-else-if="proposal.flags.needsCloserLook" class="muted">Low confidence. Check the cited code first.</p>
 
     <ul v-if="proposal.evidence.length" class="evidence" aria-label="Cited code">
       <li v-for="(e, n) in proposal.evidence" :key="n">
@@ -103,7 +103,7 @@ async function reject() {
       <GhostButton v-if="!editing" class="btn" @click="editing = true">Edit before accepting</GhostButton>
       <GhostButton class="btn" @click="rejectOpen = true">Reject</GhostButton>
     </div>
-    <p v-else class="muted">A reviewer or team lead accepts or rejects proposals.</p>
+    <p v-else class="muted">A reviewer or team lead decides proposals.</p>
 
     <ConfirmDialog v-model:open="confirmOpen" :title="`Accept Not a finding for ${proposal.groupId}?`" confirm-label="Accept Not a finding for a CAT I rule" :busy="busy" @confirm="accept(true)">
       <p>{{ proposal.groupId }} is a CAT I rule. Accepting records it as Not a finding under your name, with the cited code as evidence.</p>

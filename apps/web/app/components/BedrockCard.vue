@@ -23,7 +23,7 @@ const where = computed(() => {
 <template>
   <section class="panel card bedrock" :data-open="open || undefined" aria-label="Amazon Bedrock">
     <div class="card-head"><h2>Amazon Bedrock</h2><span class="state" :data-state="state.key">{{ state.label }}</span></div>
-    <p v-if="!provider" class="muted">Use models in your own AWS account. No key is needed when this server has an AWS identity.</p>
+    <p v-if="!provider" class="muted">Models in your own AWS account. No key needed with an AWS identity.</p>
     <p v-else class="muted">{{ where }} {{ summary }}</p>
 
     <LazyBedrockForm v-if="open" :provider="provider" :busy="busy" @save="(v: BedrockSave) => emit('save', v)" @cancel="open = false" />

@@ -99,7 +99,7 @@ const saveInterval = () => save('interval', { reviewIntervalDays: intervalChoice
 
     <section class="panel stack" aria-labelledby="review-h">
       <h2 id="review-h">Re-review of answers entered by hand</h2>
-      <p class="muted">A Not a finding answer that a person set by hand comes up for another look after this long. Teams can set their own interval; this is the default. Changing it recalculates the due dates of answers that use the default.</p>
+      <p class="muted">How long a manual Not a finding stands before re-review. Teams can override it. Changing it moves existing due dates.</p>
       <div class="row">
         <AppSelect v-model="intervalChoice" :options="intervalOptions" label="Review interval" />
         <GhostInput v-if="intervalChoice === 'custom'" v-model="customDays" class="input narrow" inputmode="numeric" aria-label="Days (1 to 730)" />

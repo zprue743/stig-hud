@@ -35,7 +35,7 @@ test('cells are grouped by category and ordered Open, Not a finding, Not applica
     expect(cells.length).toBeGreaterThan(90)
   }
   expect(rows[0]!.text()).toContain('CAT I')
-  expect(rows[0]!.text()).toMatch(/\d+ rules, \d+ open/)
+  expect(rows[0]!.text()).toMatch(/\d+ open of \d+/)
 })
 
 test('only one cell is a tab stop and the arrow keys move focus between cells', async () => {

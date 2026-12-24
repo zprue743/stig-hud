@@ -58,9 +58,9 @@ const choices = computed(() => [
 <template>
   <section v-if="data" class="panel stack" aria-labelledby="auto-h">
     <h2 id="auto-h">Automatic scans and the record</h2>
-    <p v-if="!data.connected" class="muted">This repository is not connected to a code host, so nothing can start a scan on its own.</p>
+    <p v-if="!data.connected" class="muted">Not connected to a code host, so scans cannot start on their own.</p>
     <template v-else>
-      <p class="muted">All of these are off until a team lead turns them on. Scans started this way use tokens from the team's monthly limit.</p>
+      <p class="muted">Off until a team lead turns them on. These scans count toward the team's monthly tokens.</p>
       <ul class="choices">
         <li v-for="c in choices" :key="c.key">
           <label><GhostCheckbox v-model="form[c.key]" :disabled="!canManage" :aria-label="c.label" /> <span aria-hidden="true">{{ c.label }}</span></label>

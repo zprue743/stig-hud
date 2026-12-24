@@ -67,20 +67,20 @@ const choices: { value: FactValue; label: string }[] = [{ value: 'yes', label: '
     </div>
 
     <div v-if="changedElsewhere" class="notice elsewhere" role="status">
-      <p>A scan updated this profile while you were editing. Your edits are still here.</p>
+      <p>A scan updated this profile. Your edits are kept.</p>
       <GhostButton class="btn" data-size="sm" @click="takeTheirs">Show the scan's version</GhostButton>
     </div>
 
     <form class="panel stack" @submit.prevent="save">
-      <p v-if="!canDecide" class="muted">Your role can read the profile. A reviewer or team lead edits it.</p>
+      <p v-if="!canDecide" class="muted">Read only. A reviewer or team lead edits it.</p>
       <GhostField class="field">
         <GhostFieldLabel>Description</GhostFieldLabel>
         <GhostFieldControl v-slot="f"><GhostTextarea v-bind="f" v-model="form.notes" class="textarea" :rows="6" :readonly="!canDecide" /></GhostFieldControl>
-        <GhostFieldDescription>The stack, how people sign in, what data it holds and where it runs. A scan writes a first version; once you edit it, scans leave it alone.</GhostFieldDescription>
+        <GhostFieldDescription>Stack, sign-in, data and hosting. Scans draft it until you edit it.</GhostFieldDescription>
       </GhostField>
 
       <h2>Questions that decide which rules apply</h2>
-      <p class="muted">A locked answer is never changed by a scan. Answering yes or no locks it; unlock it to let scans decide again.</p>
+      <p class="muted">Answering locks a question so scans leave it alone.</p>
       <ul class="facts">
         <li v-for="k in facts" :key="k">
           <span :id="`q-${k}`" class="q">{{ FACT_QUESTION[k] ?? k }}</span>

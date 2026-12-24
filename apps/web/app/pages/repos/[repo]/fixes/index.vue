@@ -19,7 +19,7 @@ const requestName = computed(() => data.value.fixes[0]?.requestName ?? 'pull req
     <div class="page-head">
       <div>
         <h1>Fixes</h1>
-        <p class="lede">A fix is a change drafted by the model for an Open item. You read it here, and it reaches the repository only when you open it as a {{ requestName }}. ASTRA never merges and never runs your code.</p>
+        <p class="lede">Drafted changes for Open items. Nothing reaches the repository until you open a {{ requestName }}.</p>
       </div>
     </div>
 

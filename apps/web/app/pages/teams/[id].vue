@@ -115,7 +115,7 @@ const saveDue = () => run(async () => {
 
     <section class="panel stack" aria-labelledby="team-settings-h">
       <h2 id="team-settings-h">Re-review of answers entered by hand</h2>
-      <p class="muted">How long a Not a finding answer set by hand stands before it comes up for another look.</p>
+      <p class="muted">How long a manual Not a finding stands before re-review.</p>
       <div class="row">
         <AppSelect v-model="interval" :options="intervalOptions" label="Review interval" />
         <GhostInput v-if="interval === 'custom'" v-model="customDays" class="input narrow" inputmode="numeric" aria-label="Days (1 to 730)" />
@@ -125,7 +125,7 @@ const saveDue = () => run(async () => {
 
     <section class="panel stack" aria-labelledby="poam-h">
       <h2 id="poam-h">POA&amp;M default completion dates</h2>
-      <p class="muted">When an Open finding has no planned completion date, the POA&amp;M uses the day it was opened plus this many days.</p>
+      <p class="muted">Used in the POA&amp;M when an Open finding has no planned date.</p>
       <div class="row">
         <div class="field"><label for="due-high">CAT I, days</label><GhostInput id="due-high" v-model="due.high" class="input narrow" inputmode="numeric" /></div>
         <div class="field"><label for="due-medium">CAT II, days</label><GhostInput id="due-medium" v-model="due.medium" class="input narrow" inputmode="numeric" /></div>

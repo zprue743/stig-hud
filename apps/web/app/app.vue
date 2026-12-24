@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import '@fontsource-variable/public-sans'
+import '@fontsource-variable/unbounded'
 import '@fontsource/ibm-plex-mono/400.css'
 import '@fontsource/ibm-plex-mono/500.css'
 import './theme/astra.generated.css'

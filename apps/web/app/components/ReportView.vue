@@ -185,7 +185,7 @@ const plannedTotal = computed(() => Object.values(r.value?.plansDue ?? {}).reduc
     <p v-else-if="!frozen && !poamUrl && several && r?.current.needsWork" class="muted asof">To download a POA&amp;M, choose one team or one repository.</p>
 
     <p v-if="error" class="panel error-text" role="alert">The report could not be loaded. {{ errorText(error) }}</p>
-    <p v-else-if="!r || r.total === 0" class="panel muted">There is nothing to report on yet. The report fills in once a repository has a checklist.</p>
+    <p v-else-if="!r || r.total === 0" class="panel muted">Nothing to report yet. Start a checklist first.</p>
     <template v-else>
       <p class="asof muted">Figures as of {{ longDay(r.asOf.slice(0, 10)) }}, for {{ longDay(r.period.from) }} to {{ longDay(r.period.to) }}.</p>
       <section class="panel stand" aria-labelledby="stand-h">
@@ -209,7 +209,7 @@ const plannedTotal = computed(() => Object.values(r.value?.plansDue ?? {}).reduc
         </div>
         <div class="panel figure">
           <span class="muted">Answers due for re-check</span><b>{{ r.overdueReviews }}</b>
-          <span class="muted">Answers entered by hand that are past their review date</span>
+          <span class="muted">Manual answers past their review date</span>
         </div>
       </div>
 
@@ -221,13 +221,13 @@ const plannedTotal = computed(() => Object.values(r.value?.plansDue ?? {}).reduc
       <section class="panel" aria-labelledby="progress-h">
         <h2 id="progress-h">Progress: all {{ r.total }} requirements, {{ weekly ? 'week by week' : 'month by month' }}</h2>
         <StackedColumns :points="points" :label="`Requirements settled, needing work and not yet assessed, ${weekly ? 'by week' : 'by month'}`" />
-        <p class="muted note">Settled means the requirement is met or does not apply to this application.</p>
+        <p class="muted note">Settled: met, or does not apply.</p>
         <p v-for="n in r.scopeNotes" :key="n.day + n.text" class="muted note">{{ longDay(n.day) }}: {{ n.text }}</p>
       </section>
 
       <section class="panel" aria-labelledby="coming-h">
         <div class="head">
-          <h2 id="coming-h">Review work coming up: answers due for re-check, next 6 months</h2>
+          <h2 id="coming-h">Reviews due, next 6 months</h2>
           <p class="muted">{{ dueTotal }} {{ dueTotal === 1 ? 'answer comes' : 'answers come' }} due in the next six months. {{ r.upcoming.overdue ? `${r.upcoming.overdue} ${r.upcoming.overdue === 1 ? 'is' : 'are'} already overdue.` : 'None are overdue.' }}</p>
         </div>
         <ol class="coming" aria-label="Answers due for re-check by month">
@@ -245,7 +245,7 @@ const plannedTotal = computed(() => Object.values(r.value?.plansDue ?? {}).reduc
           {{ longMonth(heavy.month) }} is the heavy month: {{ heavy.due }} answers{{ heavy.sameDayCluster > 1 ? `, ${heavy.sameDayCluster} of them entered on the same day` : '' }}.
           <template v-if="canDecide && checklistId"> <GhostButton class="btn" data-size="sm" @click="openPlan">Spread these out</GhostButton></template>
         </p>
-        <p v-if="plannedTotal" class="muted note">Planned fixes are the scheduled completion dates entered on open items. They are the same dates the POA&amp;M shows.</p>
+        <p v-if="plannedTotal" class="muted note">Planned fixes use the completion dates in the POA&amp;M.</p>
         <p v-if="planNote" class="note" role="status">{{ planNote }}</p>
         <p v-if="planError" class="note error-text" role="alert">{{ planError }}</p>
         <p v-if="r.upcoming.nextRelease" class="muted note">DISA usually publishes a new release each quarter. The next is likely around {{ monthName(r.upcoming.nextRelease.around.slice(0, 7)) }}{{ r.upcoming.nextRelease.typicalChanges ? ` and typically changes about ${r.upcoming.nextRelease.typicalChanges} requirements` : '' }}.</p>

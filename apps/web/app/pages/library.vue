@@ -139,7 +139,7 @@ const current = computed(() => diff.value?.changed.find((c) => c.groupId === sel
 
     <section class="panel" aria-labelledby="benchmarks-h">
       <h2 id="benchmarks-h">Benchmarks</h2>
-      <p v-if="versions.length === 0" class="muted">No STIG has been imported yet. Upload a STIG zip from DISA to begin.</p>
+      <p v-if="versions.length === 0" class="muted">No STIG yet. Upload a STIG zip from DISA.</p>
       <div v-else class="table-scroll benchmarks">
         <GhostDataTable :data="versions" :columns="columns" :get-row-id="(v) => v.id" :enable-pagination="false" aria-labelledby="benchmarks-h">
           <GhostDataTableTable :columns="columns" class="plain">
@@ -149,7 +149,7 @@ const current = computed(() => diff.value?.changed.find((c) => c.groupId === sel
           </GhostDataTableTable>
         </GhostDataTable>
       </div>
-      <p class="muted foot">Any STIG in XCCDF format can be imported as a manual checklist. Scanning needs a rule pack, and ASD is the first one.</p>
+      <p class="muted foot">Any XCCDF STIG works as a manual checklist. Scanning needs a rule pack; ASD has one.</p>
     </section>
 
     <section v-if="versions.length >= 2" class="panel" aria-labelledby="diff-h">

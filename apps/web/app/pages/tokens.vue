@@ -53,13 +53,13 @@ const config = computed(() => JSON.stringify({ mcpServers: { astra: { command: '
     <div class="page-head">
       <div>
         <h1>API tokens</h1>
-        <p class="lede">A token lets a coding agent read your checklists and propose answers as you. It can never do more than you can, and it cannot accept a proposal or set a status.</p>
+        <p class="lede">Lets a coding agent read your checklists and propose answers as you. It cannot accept a proposal or set a status.</p>
       </div>
     </div>
 
     <div v-if="made" class="panel made" role="status">
       <h2>Copy the token for "{{ made.name }}" now</h2>
-      <p>It is shown this once. ASTRA keeps only a fingerprint of it, so it cannot be shown again.</p>
+      <p>Copy it now. It is not shown again.</p>
       <div class="row tight">
         <input class="input mono token" readonly :value="made.token" aria-label="The new token" @focus="($event.target as HTMLInputElement).select()">
         <GhostButton class="btn" data-variant="primary" @click="copy">{{ copied ? 'Copied' : 'Copy token' }}</GhostButton>
@@ -102,9 +102,9 @@ const config = computed(() => JSON.stringify({ mcpServers: { astra: { command: '
 
     <section class="panel" aria-labelledby="use-h">
       <h2 id="use-h">Connect a coding agent</h2>
-      <p class="how">ASTRA's MCP server runs on your computer and talks to this site with your token. Build it once from the ASTRA repository with <code>pnpm --filter @astra/mcp build</code>, then register it with your agent. Most agents read a block like this one:</p>
+      <p class="how">Build the MCP server once with <code>pnpm --filter @astra/mcp build</code>, then register it with your agent:</p>
       <pre class="config" tabindex="0" aria-label="Example agent configuration"><code>{{ config }}</code></pre>
-      <p class="how muted">Keep the token out of files you commit. The agent can look up rules, read a checklist and propose a status with citations. ASTRA checks every citation against the code, and a reviewer decides.</p>
+      <p class="how muted">Keep the token out of files you commit. Every citation is checked against the code, and a reviewer decides.</p>
     </section>
 
     <LazyConfirmDialog v-if="revokeOpen" v-model:open="revokeOpen" :title="`Revoke the token ${revoking?.name ?? ''}?`" confirm-label="Revoke" :busy="revokeBusy" danger @confirm="revoke">

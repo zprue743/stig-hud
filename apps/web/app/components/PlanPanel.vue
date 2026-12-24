@@ -37,7 +37,7 @@ async function save() {
 <template>
   <form class="panel stack" aria-labelledby="plan-h" @submit.prevent="save">
     <h2 id="plan-h">Plan</h2>
-    <p class="muted">What goes in the POA&amp;M for this finding. Without a date, the POA&amp;M uses the team's default for the category and says so.</p>
+    <p class="muted">Feeds the POA&amp;M. With no date, the team default is used.</p>
     <fieldset class="stack plain" :disabled="!canDecide">
       <div class="row top">
         <div class="field">
