@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { fixNextSteps, fixOpening, fixStateLabel, fixSteps, fixWorking, type FixView } from '~/utils/fixes'
+import { fixNextSteps, fixOpening, fixStateLabel, fixSteps, fixVerdict, fixWorking, outsideCode, type FixView } from '~/utils/fixes'
 import { fixLive } from '~/utils/running'
 
 const { repo, base, canRead, canFix } = await useRepoChecklist()
@@ -75,6 +75,9 @@ async function copyPatch() {
     error.value = 'The patch could not be copied. Download it instead.'
   }
 }
+const verdict = computed(() => (fixOpening(f.value) ? null : fixVerdict(f.value)))
+// Undecided because code cannot answer the rule, which is not a fault in the change.
+const onlyOutside = computed(() => !!f.value.verify?.unconfirmed.length && outsideCode(f.value.verify).length === f.value.verify.unconfirmed.length)
 const openIt = () => (f.value.state === 'verify_failed' ? (confirmOpen.value = true) : act('open-pr'))
 </script>
 
@@ -119,9 +122,16 @@ const openIt = () => (f.value.state === 'verify_failed' ? (confirmOpen.value = t
     </div>
     <p v-else-if="f.state === 'discarded'" class="notice" role="status">This draft was discarded. Nothing was written to the repository.</p>
 
+    <section v-if="verdict" class="panel verdict" :data-tone="verdict.tone" aria-labelledby="verdict-h">
+      <h2 id="verdict-h">{{ verdict.title }}</h2>
+      <p v-if="verdict.body">{{ verdict.body }}</p>
+      <ol><li v-for="(step, i) in verdict.steps" :key="i">{{ step }}</li></ol>
+      <p v-if="verdict.after && verdict.tone !== 'bad'" class="muted">After merging: {{ verdict.after }}</p>
+    </section>
+
     <div class="layout">
       <div class="side">
-        <section class="panel" aria-labelledby="next-h">
+        <section v-if="!verdict" class="panel" aria-labelledby="next-h">
           <h2 id="next-h">What happens to this fix</h2>
           <p v-for="(line, i) in fixNextSteps(f)" :key="i" class="next">{{ line }}</p>
         </section>
@@ -133,12 +143,19 @@ const openIt = () => (f.value.state === 'verify_failed' ? (confirmOpen.value = t
         <section v-if="f.verify && !working" class="panel" aria-labelledby="checks-h">
           <h2 id="checks-h">Checks</h2>
           <ul class="checks">
-            <li :data-ok="f.verify.unconfirmed.length === 0">
+            <li v-for="(c, g) in f.verify.findings" :key="g" :data-ok="c.addressed === 'unsure' ? 'unknown' : c.addressed === 'yes'">
               <span class="mark" aria-hidden="true" />
               <div>
-                <strong>{{ f.verify.unconfirmed.length === 0 ? 'Rule re-assessed on the changed code' : 'The re-assessment did not confirm the fix' }}</strong>
+                <strong>{{ c.addressed === 'yes' ? 'Reported problem fixed' : c.addressed === 'no' ? 'Reported problem still there' : 'Not clear that the reported problem is fixed' }}</strong>
+                <p class="muted"><span class="mono">{{ g }}</span>: {{ c.reason }}</p>
+              </div>
+            </li>
+            <li :data-ok="onlyOutside ? 'unknown' : f.verify.unconfirmed.length === 0">
+              <span class="mark" aria-hidden="true" />
+              <div>
+                <strong>{{ f.verify.unconfirmed.length === 0 ? 'Rule re-assessed on the changed code' : onlyOutside ? 'Cannot be settled from code alone' : 'The re-assessment did not confirm the fix' }}</strong>
                 <p v-if="f.verify.fixed.length" class="muted">{{ f.verify.fixed.join(', ') }} now {{ f.verify.fixed.length === 1 ? 'assesses' : 'assess' }} as Not a finding.</p>
-                <p v-if="f.verify.unconfirmed.length" class="muted">Still not confirmed: {{ f.verify.unconfirmed.join(', ') }}. Read the change, or ask for another draft.</p>
+                <p v-if="f.verify.unconfirmed.length && !onlyOutside" class="muted">Still not confirmed: {{ f.verify.unconfirmed.join(', ') }}. Read the change, or ask for another draft.</p>
                 <FixCheckReason v-for="g in [...f.verify.fixed, ...f.verify.unconfirmed]" :key="g" :group-id="g" :detail="f.verify.details?.[g]" />
               </div>
             </li>
@@ -159,12 +176,6 @@ const openIt = () => (f.value.state === 'verify_failed' ? (confirmOpen.value = t
             </li>
           </ul>
           <div v-if="canFix && drafted" class="actions recheck-row"><GhostButton class="btn" data-size="sm" :loading="busy === 'recheck'" :disabled="!!busy" @click="act('recheck')">Run the re-check again</GhostButton><span class="muted">Keeps this draft. Uses model tokens.</span></div>
-        </section>
-
-        <section v-if="drafted || opened" class="panel" aria-labelledby="merge-h">
-          <h2 id="merge-h">Checklist when this merges</h2>
-          <p v-for="r in f.rules" :key="r.groupId" class="becomes"><span class="mono">{{ r.groupId }}</span> stays <StatusChip status="open" /> for now</p>
-          <p class="muted">Opening or merging the {{ f.requestName }} changes no status. After the merge, a scan of the merged commit proposes the new answer and a reviewer accepts it.</p>
         </section>
 
         <form v-if="canFix && (drafted || f.state === 'failed')" class="panel stack" aria-labelledby="ask-h" @submit.prevent="act('redraft', { guidance })">
@@ -193,7 +204,7 @@ const openIt = () => (f.value.state === 'verify_failed' ? (confirmOpen.value = t
     </div>
 
     <LazyConfirmDialog v-if="confirmOpen" v-model:open="confirmOpen" :title="`Open the ${f.requestName} anyway?`" :confirm-label="`Open ${f.requestName}`" :busy="busy === 'open-pr'" @confirm="act('open-pr', { evenIfUnconfirmed: true })">
-      The re-assessment did not confirm this fix. The {{ f.requestName }} will say so. Open it only if you have read the change and it is right.
+      {{ onlyOutside ? 'Code alone cannot settle this rule, so the re-check could not confirm the fix.' : 'The re-assessment did not confirm this fix.' }} The {{ f.requestName }} will say so. Open it only if you have read the change and it is right.
     </LazyConfirmDialog>
     <LazyConfirmDialog v-if="confirmDiscard" v-model:open="confirmDiscard" title="Discard this draft?" confirm-label="Discard" :busy="busy === 'discard'" danger @confirm="act('discard')">
       Nothing was written to the repository, so there is nothing to undo there. The draft cannot be brought back.
@@ -205,6 +216,11 @@ const openIt = () => (f.value.state === 'verify_failed' ? (confirmOpen.value = t
 <style scoped>
 .head-text { min-width: 0; }
 .live-panel { display: grid; gap: 18px; margin-bottom: 16px; }
+.verdict { border-left: 4px solid var(--astra-notice-line); }
+.verdict[data-tone='good'] { border-left-color: var(--astra-naf); }
+.verdict[data-tone='bad'] { border-left-color: var(--astra-open); }
+.verdict p { margin: 10px 0 0; max-width: 80ch; }
+.verdict ol { margin: 10px 0 0; padding-left: 22px; display: grid; gap: 4px; }
 .meta { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin: 6px 0 0; }
 .layout { display: grid; grid-template-columns: minmax(280px, 0.6fr) minmax(0, 1fr); gap: 20px; align-items: start; margin-top: 16px; }
 .layout > .panel, .side > .panel + .panel { margin-top: 0; }
@@ -226,5 +242,4 @@ const openIt = () => (f.value.state === 'verify_failed' ? (confirmOpen.value = t
 .checks [data-ok='true'] .mark { background: var(--astra-naf); border-color: var(--astra-naf); }
 .checks [data-ok='false'] .mark { background: var(--astra-open); border-color: var(--astra-open); }
 .checks [data-ok='false'] strong { color: var(--astra-open-text); }
-.becomes { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0 0 6px; }
 </style>

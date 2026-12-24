@@ -1,4 +1,4 @@
-import { branchName, draftFix as realDraftFix, pullRequestBody, runScan as realRunScan, type FixChange, type Model, type ModelRoleName, type Pack, type ScanEvent, type ScanInput, type ScanResult, type Workspace } from '@astra/ai'
+import { branchName, draftFix as realDraftFix, reviewFix as realReviewFix, pullRequestBody, runScan as realRunScan, type FindingCheck, type FixChange, type Model, type ModelRoleName, type Pack, type ScanEvent, type ScanInput, type ScanResult, type Workspace } from '@astra/ai'
 import { structuredPatch } from 'diff'
 import { patchOf } from './fix-patch'
 import { and, desc, eq, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm'
@@ -24,11 +24,13 @@ export type FixRow = typeof fixes.$inferSelect
  */
 export type FixState = 'drafting' | 'verifying' | 'verified' | 'verify_failed' | 'failed' | 'pr_open' | 'merged' | 'closed' | 'discarded'
 /** What the re-check said about one rule: its answer on the changed code, the reason, and what the checklist held before. */
-export interface FixVerifyDetail { status: string; was: string; confidence: string; rationale: string; findingDetails: string; citations: { path: string; startLine: number; endLine: number }[] }
+export interface FixVerifyDetail { status: string; was: string; confidence: string; rationale: string; findingDetails: string; citations: { path: string; startLine: number; endLine: number }[]; /** Why an undecided rule was left undecided. */ reason?: string }
 export interface FixVerify {
   fixed: string[]; worse: string[]; unconfirmed: string[]
   /** Every rule the re-check read, and the reasoning for each. Absent on fixes checked before these were kept. */
   checked?: string[]; details?: Record<string, FixVerifyDetail>
+  /** Whether the reported problem itself is gone, per fixed rule. A rule can still need evidence that no code change supplies. */
+  findings?: Record<string, FindingCheck>
 }
 /**
  * How far the work on a fix has come. queued: waiting for the worker. fetch: getting the code. draft: the model is
@@ -43,6 +45,18 @@ export interface FixProgress {
   planned?: number; answered?: number
 }
 const begin = (step: FixProgress['step']): FixProgress => ({ step, startedAt: new Date().toISOString() })
+/** Rules the re-check could not settle because code does not hold the answer: the model said so, or ASTRA never assesses them. */
+export const outsideCode = (v: FixVerify): string[] => v.unconfirmed.filter((g) => (v.details?.[g]?.status === 'undetermined' && v.details[g].reason === 'model') || (!!v.checked && !v.checked.includes(g)))
+const answered = (v: FixVerify, as: FindingCheck['addressed']) => Object.entries(v.findings ?? {}).filter(([, f]) => f.addressed === as).map(([g]) => g)
+/**
+ * Whether the re-check confirmed the fix. A rule left open only for evidence that code cannot hold does not count
+ * against a change that removed the reported problem.
+ */
+export function confirmedBy(v: FixVerify): boolean {
+  const outside = outsideCode(v)
+  const settled = (g: string) => outside.includes(g) && v.findings?.[g]?.addressed === 'yes'
+  return v.unconfirmed.every(settled) && v.worse.length === 0 && answered(v, 'no').length === 0
+}
 export const WORKING: FixState[] = ['drafting', 'verifying']
 const DRAFTED: FixState[] = ['verified', 'verify_failed']
 /** A fix with no heartbeat for this long was cut off; nothing is working on it any more. */
@@ -53,12 +67,15 @@ export interface FixSnapshot { commit: string; workspace: Workspace }
 /** Seams for tests, and the place the job's collaborators are wired. */
 export interface FixDeps {
   enqueue?: (fixId: string) => Promise<void>
+  /** The fixes whose turn in the queue has not come yet. */
+  waiting?: () => Promise<string[]>
   pack?: (slug: string) => Promise<Pack>
   model?: (db: Db) => Promise<{ model: Model; label: string }>
   verifyModels?: (db: Db) => Promise<Record<ModelRoleName, RoleModel>>
   /** The default branch as it is now, or the given commit when a kept draft is checked again. */
   snapshot?: (db: Db, repo: RepoRow, commit?: string) => Promise<FixSnapshot>
   draft?: typeof realDraftFix
+  review?: typeof realReviewFix
   runScan?: (input: ScanInput, onEvent: (e: ScanEvent) => void) => Promise<ScanResult>
   host?: (db: Db, codeHostId: string) => Promise<CodeHost>
 }
@@ -78,11 +95,13 @@ async function defaultSnapshot(db: Db, repo: RepoRow, at?: string): Promise<FixS
 
 export const fixDeps = () => ({
   enqueue: deps.enqueue ?? (async (fixId: string) => { await getBoss().send(FIX_QUEUE, { fixId }, { expireInSeconds: 2 * 3600, retryLimit: 0 }) }),
+  waiting: deps.waiting ?? (async () => (await getBoss().findJobs<{ fixId: string }>(FIX_QUEUE, { queued: true })).map((j) => j.data.fixId)),
   pack: deps.pack ?? scanDeps().pack,
   model: deps.model ?? ((db: Db) => resolveRole(db, 'fix')),
   verifyModels: deps.verifyModels ?? ((db: Db) => scanDeps().models(db, 'standard')),
   snapshot: deps.snapshot ?? defaultSnapshot,
   draft: deps.draft ?? realDraftFix,
+  review: deps.review ?? realReviewFix,
   runScan: deps.runScan ?? realRunScan,
   host: deps.host ?? codeHostFor,
 })
@@ -171,7 +190,7 @@ export async function openFixRequest(db: Db, fixId: string, opts: { evenIfUnconf
     // The record travels with the fix when the repository keeps one, so code and checklist history stay together.
     const record = repo.recordInRepo ? await (await import('./record')).recordChanges(db, host, repoRef(repo), repo.id, row.baseSha) : []
     const opened = await host.openChangeRequest(repoRef(repo), {
-      branch, base: repo.defaultBranch, baseSha: row.baseSha, title: row.title, body: pullRequestBody({ summary: row.summary, changes }, rules, verify, { recordIncluded: record.length > 0 }), draft: true, labels: ['stig'],
+      branch, base: repo.defaultBranch, baseSha: row.baseSha, title: row.title, body: pullRequestBody({ summary: row.summary, changes }, rules, { ...verify, cannotTell: outsideCode(verify), addressed: answered(verify, 'yes'), notAddressed: answered(verify, 'no') }, { recordIncluded: record.length > 0 }), draft: true, labels: ['stig'],
       files: [...changes.map((c) => ({ path: c.path, content: c.after, existed: c.before !== null })), ...record],
     })
     await db.update(fixes).set({ state: 'pr_open', branch, prNumber: opened.number, prUrl: opened.url, progress: null }).where(eq(fixes.id, fixId))
@@ -203,9 +222,12 @@ export const RECHECK_RESUMED = 'The re-check was interrupted and is running agai
 /**
  * Looks after the fixes whose worker went away (a restart). A draft that was never finished fails. A finished draft whose
  * re-check was cut off is kept: the re-check runs again by itself once, and after a second cut it is left for a person
- * to run. A request that was being opened goes back to being a draft. Run by every replica; the guarded updates let one win.
+ * to run. A request that was being opened goes back to being a draft. A fix still waiting for its turn in the queue has no
+ * worker to speak for it and was not cut off, so it is kept alive here. Run by every replica; the guarded updates let one win.
  */
 export async function failInterruptedFixes(db: Db, now: Date = new Date()): Promise<number> {
+  const waiting = await fixDeps().waiting()
+  if (waiting.length) await db.update(fixes).set({ heartbeatAt: now }).where(and(inArray(fixes.id, waiting), inArray(fixes.state, WORKING)))
   const stale = sql`coalesce(${fixes.heartbeatAt}, ${fixes.createdAt}) < ${new Date(now.getTime() - FIX_STALE_MS)}`
   const cut = await db.update(fixes).set({ state: 'failed', progress: null, error: 'Drafting was interrupted by a restart. Draft it again.' })
     .where(and(eq(fixes.state, 'drafting'), stale)).returning({ id: fixes.id })
@@ -218,8 +240,7 @@ export async function failInterruptedFixes(db: Db, now: Date = new Date()): Prom
   const reverted: { id: string }[] = []
   for (const f of halfOpened) {
     const v = f.verify as FixVerify | null
-    const confirmed = !!v && v.unconfirmed.length === 0 && v.worse.length === 0
-    reverted.push(...await db.update(fixes).set({ state: confirmed ? 'verified' : 'verify_failed', progress: null })
+    reverted.push(...await db.update(fixes).set({ state: v && confirmedBy(v) ? 'verified' : 'verify_failed', progress: null })
       .where(and(eq(fixes.id, f.id), eq(fixes.state, 'pr_open'), isNull(fixes.prNumber), stale)).returning({ id: fixes.id }))
   }
   const all = [...cut, ...resumed, ...left, ...reverted]

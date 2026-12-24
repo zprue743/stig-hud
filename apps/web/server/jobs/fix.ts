@@ -3,7 +3,8 @@ import { and, eq, inArray } from 'drizzle-orm'
 import type { Db } from '../db/client'
 import { checklistItems, evidence, fixes, repositories } from '../db/schema'
 import { getRules, getVersion } from '../repos/catalog'
-import { announceFix, fixDeps, WORKING, type FixProgress, type FixVerify } from '../repos/fixes'
+import { patchOf } from '../repos/fix-patch'
+import { announceFix, confirmedBy, fixDeps, WORKING, type FixProgress, type FixVerify } from '../repos/fixes'
 import { getProfile } from '../repos/profiles'
 import { activeChecklist, HEARTBEAT_EVERY_MS } from '../repos/scans'
 import { getSettings } from '../repos/settings'
@@ -99,6 +100,14 @@ export async function runFixJob(db: Db, fixId: string): Promise<void> {
       .from(evidence).innerJoin(checklistItems, eq(checklistItems.id, evidence.checklistItemId)).where(and(eq(checklistItems.checklistId, checklist.id), eq(evidence.kind, 'code')))
     const byGroup = new Map(items.map((i) => [i.groupId, i]))
 
+    const findings = fix.groupIds.map((groupId) => {
+      const item = byGroup.get(groupId)
+      return {
+        groupId, findingDetails: item?.findingDetails ?? '',
+        citations: cited.filter((c) => c.itemId === item?.id && c.path).map((c) => ({ path: c.path!, startLine: c.startLine ?? 1, endLine: c.endLine ?? c.startLine ?? 1, quote: c.quote ?? '' })),
+      }
+    })
+
     const snap = await d.snapshot(db, repo, kept ? fix.baseSha : undefined)
     workspace = snap.workspace
     let changes: FixChange[]
@@ -111,13 +120,6 @@ export async function runFixJob(db: Db, fixId: string): Promise<void> {
       changes = kept
     } else {
       await save({ baseSha: snap.commit })
-      const findings = fix.groupIds.map((groupId) => {
-        const item = byGroup.get(groupId)
-        return {
-          groupId, findingDetails: item?.findingDetails ?? '',
-          citations: cited.filter((c) => c.itemId === item?.id && c.path).map((c) => ({ path: c.path!, startLine: c.startLine ?? 1, endLine: c.endLine ?? c.startLine ?? 1, quote: c.quote ?? '' })),
-        }
-      })
       const budget = { limit: settings.defaultTokenBudget, used: 0 }
       const skill = pack.skills.get('stig-fix')
       if (!skill) throw new Error('This benchmark has no instructions for drafting fixes.')
@@ -130,8 +132,8 @@ export async function runFixJob(db: Db, fixId: string): Promise<void> {
       changes = draft.changes
       await save({ state: 'verifying', title: draft.title, summary: draft.summary, changes: draft.changes, tokensUsed: tokens })
       drafted = true
-      await report.step('check')
     }
+    await report.step('check', { doing: 'Asking whether the reported problem is gone' })
 
     // Re-assess on the changed copy: the fixed rules, and any other rule that rests on a file the fix touched.
     const changed = new Set(changes.map((c) => c.path))
@@ -141,10 +143,14 @@ export async function runFixJob(db: Db, fixId: string): Promise<void> {
     const assessable = new Set(rules.filter((r) => scannable(overlayFor(r, pack))).map((r) => r.groupId))
     const groupIds = [...new Set([...fix.groupIds, ...resting])].filter((g) => assessable.has(g))
     const verify: FixVerify = { fixed: [], worse: [], unconfirmed: fix.groupIds.filter((g) => !assessable.has(g)), checked: groupIds, details: {} }
+    const models = await d.verifyModels(db)
+    // First the question the fix was drafted for: is the reported problem gone? The rule as a whole can ask for more than code holds.
+    const review = { limit: Math.max(settings.defaultTokenBudget - tokens, 0), used: 0 }
+    verify.findings = await d.review({ model: models.verify.model, budget: review, rules: rules.filter((r) => fix.groupIds.includes(r.groupId)), findings, patch: patchOf(changes, 20), signal: controller.signal })
+    tokens += review.used
     if (groupIds.length) {
       await save({ verify: { fixed: [], worse: [], unconfirmed: [], checked: groupIds } })
       await report.step('check', { planned: groupIds.length, answered: 0 })
-      const models = await d.verifyModels(db)
       const result = await d.runScan({
         workspace: snap.workspace, rules, pack,
         profile: { facts: Object.fromEntries(FACTS.map((f) => [f, saved.facts[f].value])) as Record<Fact, FactValue>, locked: [...FACTS], notes: saved.notes },
@@ -164,12 +170,11 @@ export async function runFixJob(db: Db, fixId: string): Promise<void> {
       // The reasoning is kept for the rules a reader will ask about: the fixed ones, and any that came back worse.
       for (const g of [...fix.groupIds, ...verify.worse]) {
         const a = said.get(g)
-        if (a) verify.details![g] = { status: a.status, was: byGroup.get(g)?.status ?? 'not_reviewed', confidence: a.confidence, rationale: a.rationale, findingDetails: a.findingDetails, citations: a.citations.map((c) => ({ path: c.path, startLine: c.startLine, endLine: c.endLine })) }
+        if (a) verify.details![g] = { status: a.status, was: byGroup.get(g)?.status ?? 'not_reviewed', confidence: a.confidence, rationale: a.rationale, findingDetails: a.findingDetails, citations: a.citations.map((c) => ({ path: c.path, startLine: c.startLine, endLine: c.endLine })), ...(a.status === 'undetermined' ? { reason: result.reasons[g] ?? 'model' } : {}) }
       }
     }
-    const ok = verify.unconfirmed.length === 0 && verify.worse.length === 0
     await report.stop()
-    await save({ progress: null, state: controller.signal.aborted ? 'failed' : ok ? 'verified' : 'verify_failed', verify, tokensUsed: tokens, error: controller.signal.aborted ? 'Drafting was stopped.' : null })
+    await save({ progress: null, state: controller.signal.aborted ? 'failed' : confirmedBy(verify) ? 'verified' : 'verify_failed', verify, tokensUsed: tokens, error: controller.signal.aborted ? 'Drafting was stopped.' : null })
   } catch (err) {
     const message = err instanceof FixEmptyError ? err.message : scrub(err instanceof Error ? err.message : String(err))
     if (!(err instanceof FixEmptyError)) console.error('[fix]', fixId, 'failed:', message)

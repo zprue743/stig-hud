@@ -1,18 +1,20 @@
+import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import { FixEmptyError, loadPack, type ScanInput, type ScanResult } from '@astra/ai'
 import type { Assessment } from '@astra/core'
 import { MockLanguageModelV4 } from 'ai/test'
-import { eq } from 'drizzle-orm'
+import { eq, inArray } from 'drizzle-orm'
 import { afterEach, beforeAll, expect, test } from 'vitest'
 import type { ChangeRequestInput } from '../server/codehost/types'
 import { checklistItems, codeHosts, evidence, fixes, proposals, repositories, scans, teams } from '../server/db/schema'
+import { startBoss, stopBoss } from '../server/jobs/boss'
 import { describeStep, runFixJob } from '../server/jobs/fix'
 import { createChecklist, decideItem, listItems } from '../server/repos/checklists'
-import { discardFix, failInterruptedFixes, getFix, recheckFix, listFixes, openFixRequest, redraftFix, refreshFixRequest, setFixDeps, startFix, type FixDeps } from '../server/repos/fixes'
+import { discardFix, failInterruptedFixes, FIX_QUEUE, fixDeps, getFix, recheckFix, listFixes, openFixRequest, redraftFix, refreshFixRequest, setFixDeps, startFix, type FixDeps } from '../server/repos/fixes'
 import { checkFixRequests } from '../server/repos/triggers'
 import { ConflictError } from '../server/utils/errors'
 import { signInAs } from './helpers/app'
-import { useTestDb } from './helpers/db'
+import { TEST_DATABASE_URL, useTestDb } from './helpers/db'
 import { seedBasics, seedTeam } from './helpers/seed'
 
 const db = useTestDb()
@@ -35,6 +37,7 @@ let disposed = 0
 function deps(over: Partial<FixDeps> = {}): FixDeps {
   return {
     enqueue: async (id) => { queued.push(id) },
+    waiting: async () => [],
     pack: async () => pack,
     model: async () => ({ model: new MockLanguageModelV4({}), label: 'Lab, small' }),
     verifyModels: async () => ({ profile: { model: new MockLanguageModelV4({}), label: 'L' }, assess: { model: new MockLanguageModelV4({}), label: 'L' }, verify: { model: new MockLanguageModelV4({}), label: 'L' } }),
@@ -43,6 +46,7 @@ function deps(over: Partial<FixDeps> = {}): FixDeps {
       seenDraft = { groupIds: o.findings.map((f) => f.groupId), guidance: o.guidance, details: o.findings.map((f) => f.findingDetails) }
       return { title: 'Set the session cookie HttpOnly', summary: 'The cookie is no longer readable by scripts.', changes: CHANGES, tokens: 800 }
     },
+    review: async () => ({}),
     runScan: async (input) => { seenScan = input; return scanResult([assessment(COOKIE, 'not_a_finding')]) },
     host: async () => ({
       kind: 'github',
@@ -98,6 +102,41 @@ test('the job drafts the change from the accepted finding, re-assesses it, and m
   expect(await db().select().from(scans)).toEqual([])
 })
 
+test('the re-check also asks whether the reported problem is gone, and keeps why a rule stayed undecided', async () => {
+  const s = await setup()
+  const id = await startFix(db(), { repositoryId: s.repositoryId, groupIds: [COOKIE] }, s.userId)
+  const gone = { addressed: 'yes' as const, reason: 'Line 1 sets httpOnly.', evidenceNeeded: 'A vulnerability scan report.', howToTest: ['Sign in.'] }
+  let patch = ''
+  setFixDeps(deps({
+    review: async (o) => { patch = o.patch; o.budget.used += 50; return { [COOKIE]: gone } },
+    runScan: async () => ({ ...scanResult([]), undetermined: [COOKIE], reasons: { [COOKIE]: 'budget' } }),
+  }))
+  await runFixJob(db(), id)
+  expect(patch).toContain('+httpOnly: true,')
+  expect(await fixRow(id)).toMatchObject({ state: 'verify_failed', tokensUsed: 1350, verify: { unconfirmed: [COOKIE], findings: { [COOKIE]: gone }, details: { [COOKIE]: { status: 'undetermined', reason: 'budget' } } } })
+})
+
+test('a fix that removed the reported problem is ready to open when the rule only needs evidence outside the code', async () => {
+  const s = await setup()
+  const id = await startFix(db(), { repositoryId: s.repositoryId, groupIds: [COOKIE] }, s.userId)
+  setFixDeps(deps({
+    review: async () => ({ [COOKIE]: { addressed: 'yes', reason: 'Line 1 sets httpOnly.', evidenceNeeded: 'A vulnerability scan report.', howToTest: [] } }),
+    runScan: async () => ({ ...scanResult([]), undetermined: [COOKIE], reasons: { [COOKIE]: 'model' } }),
+  }))
+  await runFixJob(db(), id)
+  expect(await fixRow(id)).toMatchObject({ state: 'verified', verify: { fixed: [], unconfirmed: [COOKIE] } })
+  await openFixRequest(db(), id, {})
+  expect(opened!.body).toMatch(/reported problem is fixed/)
+})
+
+test('a fix whose reported problem is still there is not verified', async () => {
+  const s = await setup()
+  const id = await startFix(db(), { repositoryId: s.repositoryId, groupIds: [COOKIE] }, s.userId)
+  setFixDeps(deps({ review: async () => ({ [COOKIE]: { addressed: 'no', reason: 'A second cookie is still readable.', evidenceNeeded: '', howToTest: [] } }) }))
+  await runFixJob(db(), id)
+  expect((await fixRow(id)).state).toBe('verify_failed')
+})
+
 test('the tokens a fix uses count toward the team\'s monthly limit', async () => {
   const s = await setup()
   const id = await startFix(db(), { repositoryId: s.repositoryId, groupIds: [COOKIE] }, s.userId)
@@ -117,6 +156,40 @@ test('a fix cut off by a restart is marked failed, and one still being worked on
   expect(await failInterruptedFixes(db(), now)).toBe(1)
   expect(await fixRow(cut)).toMatchObject({ state: 'failed', error: expect.stringMatching(/interrupted/i) })
   expect((await fixRow(live)).state).toBe('drafting')
+})
+
+test('a fix waiting behind another is not taken for one that was cut off, however long it waits', async () => {
+  const s = await setup()
+  const old = new Date(Date.now() - 10 * 60_000)
+  const waiting = await startFix(db(), { repositoryId: s.repositoryId, groupIds: [COOKIE] }, s.userId)
+  const recheck = await startFix(db(), { repositoryId: s.repositoryId, groupIds: [COOKIE] }, s.userId)
+  const lost = await startFix(db(), { repositoryId: s.repositoryId, groupIds: [COOKIE] }, s.userId)
+  await db().update(fixes).set({ heartbeatAt: old }).where(inArray(fixes.id, [waiting, recheck, lost]))
+  await db().update(fixes).set({ state: 'verifying', changes: CHANGES }).where(eq(fixes.id, recheck))
+  queued = []
+  setFixDeps(deps({ waiting: async () => [waiting, recheck] }))
+  expect(await failInterruptedFixes(db())).toBe(1)
+  expect(await fixRow(waiting)).toMatchObject({ state: 'drafting', error: null })
+  expect(await fixRow(recheck)).toMatchObject({ state: 'verifying', error: null })
+  expect((await fixRow(lost)).state).toBe('failed')
+  expect(queued).toEqual([])
+})
+
+test('the job queue itself says which fixes are waiting, and stops saying so once one is picked up', async () => {
+  const boss = await startBoss(TEST_DATABASE_URL)
+  try {
+    await boss.createQueue(FIX_QUEUE)
+    const [first, second] = [randomUUID(), randomUUID()]
+    setFixDeps({})
+    await fixDeps().enqueue(first)
+    await fixDeps().enqueue(second)
+    expect((await fixDeps().waiting()).sort()).toEqual([first, second].sort())
+    const [job] = await boss.fetch<{ fixId: string }>(FIX_QUEUE)
+    expect(await fixDeps().waiting()).toEqual([first, second].filter((id) => id !== job!.data.fixId))
+  } finally {
+    await boss.deleteQueue(FIX_QUEUE)
+    await stopBoss()
+  }
 })
 
 /** A workspace that remembers what was written to it, for the re-check of a kept draft. */
