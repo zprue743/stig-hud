@@ -27,3 +27,16 @@ describe.each(texts)('guidance in %s', (_name, text) => {
     expect(text).toMatch(/undetermined[^.]*(only|outside the repository|does not hold)/s)
   })
 })
+
+// A rule about what a log record holds covers every log the application writes. The pipeline's first real
+// accuracy run passed a rule on timestamps by reading only the audit logger and missing a bare console.error.
+describe('audit logging guidance', () => {
+  const text = readFileSync(path.join(skillsDir, 'asd-audit-logging', 'SKILL.md'), 'utf8')
+  it('sends the search to console and standard-error output as well as to loggers', () => {
+    expect(text).toMatch(/`console\.`/)
+    expect(text).toMatch(/error handler/i)
+  })
+  it('says rules on the content of log records cover every place the application logs', () => {
+    expect(text).toMatch(/every place the application writes a log/)
+  })
+})

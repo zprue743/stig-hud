@@ -2,9 +2,9 @@
  * Runs the real scan pipeline over the evaluation's sample application and scores it against the
  * answer key, the same way the accuracy spike was scored (see eval/README.md).
  *
- *   pnpm exec jiti packages/ai/scripts/eval-pipeline.ts --estimate-only
- *   pnpm exec jiti packages/ai/scripts/eval-pipeline.ts
- *   pnpm exec jiti packages/ai/scripts/eval-pipeline.ts --model gpt-6.2-sol --allow-model gpt-6.2-sol --depth deep
+ *   pnpm eval:pipeline --estimate-only
+ *   pnpm eval:pipeline
+ *   pnpm eval:pipeline --model gpt-6.2-sol --allow-model gpt-6.2-sol --depth deep
  *
  * The key is read from ASTRA_STIG_KEY. Nothing runs without it.
  */

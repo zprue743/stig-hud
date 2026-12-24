@@ -20,6 +20,9 @@ importers:
       eslint-plugin-vue:
         specifier: ^10.0.0
         version: 10.14.0(@stylistic/eslint-plugin@5.10.0(eslint@10.17.0(jiti@2.7.0)))(@typescript-eslint/parser@8.77.0(eslint@10.17.0(jiti@2.7.0))(typescript@5.9.3))(eslint@10.17.0(jiti@2.7.0))(vue-eslint-parser@10.5.1(eslint@10.17.0(jiti@2.7.0)))
+      jiti:
+        specifier: 2.7.0
+        version: 2.7.0
       typescript:
         specifier: ~5.9.0
         version: 5.9.3
