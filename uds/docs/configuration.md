@@ -2,7 +2,7 @@
 
 ASTRA is configured with Zarf package values. The defaults are in `zarf-values.yaml`. With the bundle, set them through bundle variables (`bundle/config.example.uds.hcl` shows how); when deploying the package alone, pass a values file.
 
-Nothing in this document has been run on a cluster yet. See the status note in the package README.
+The defaults have been deployed once, on a local test cluster. See the status note in the package README for what that did and did not cover.
 
 ## Package values
 
