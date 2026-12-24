@@ -20,7 +20,7 @@ interface Detail {
   needsRereview: boolean; rereviewReason: string | null; reviewDueAt: string | null; reviewedAt: string | null; reviewedByName: string | null
   reviewIntervalDays: number | null; defaultReviewIntervalDays: number | null; reviewState: string; version: number
   rule: { ruleId: string; discussion: string; checkText: string; fixText: string; ccis: string[] }
-  needsDecision: boolean; decisionReason: string; proposal: Proposal | null
+  needsDecision: boolean; decisionReason: string; decisionSource: string | null; proposal: Proposal | null
   evidence: Evidence[]
   events: { id: string; kind: string; payload: unknown; actor: string; actorName: string | null; at: string }[]
 }
@@ -81,6 +81,21 @@ const dueOn = computed(() => {
   const days = form.interval === 'default' ? defaultDays.value : Number(form.interval)
   return days ? new Date(Date.now() + days * 86_400_000).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : null
 })
+
+// A blocker outside the team, raised by a person. It feeds the leadership report.
+const blocked = computed(() => !!item.value?.needsDecision && item.value.decisionSource === 'person')
+const leadReason = ref('')
+const leadBusy = ref(false)
+const leadError = ref('')
+async function tagForLeadership(on: boolean) {
+  leadBusy.value = true
+  leadError.value = ''
+  try {
+    await api(`/api/items/${item.value?.id}/decision-flag`, { method: 'PUT', body: { needsDecision: on, reason: leadReason.value } })
+    leadReason.value = ''
+    await takeTheirs()
+  } catch (e) { leadError.value = errorText(e) } finally { leadBusy.value = false }
+}
 
 const saving = ref(false)
 const errors = ref<string[]>([])
@@ -208,12 +223,12 @@ const history = computed(() => [...(item.value?.events ?? [])].reverse())
             <GhostButton v-if="canScan" class="btn" data-size="sm" :loading="scanBusy" @click="scanThis">Scan this rule</GhostButton>
           </div>
           <p v-if="scanError" class="error-text" role="alert">{{ scanError }}</p>
-          <p v-if="item.needsDecision" class="notice" role="status">
+          <p v-if="item.needsDecision && item.decisionSource !== 'person'" class="notice" role="status">
             <strong>This CAT I rule needs your decision.</strong> {{ item.decisionReason }}
           </p>
           <WhatChanged v-if="item.proposal?.regression" :regression="item.proposal.regression" class="changed" />
           <ProposalCard v-if="item.proposal" :proposal="item.proposal" :can-decide="canDecide" @changed="takeTheirs" />
-          <p v-else-if="!item.needsDecision" class="muted">No proposal is waiting for this rule.</p>
+          <p v-else-if="!item.needsDecision || item.decisionSource === 'person'" class="muted">No proposal is waiting for this rule.</p>
         </section>
 
         <form class="panel stack" aria-labelledby="decision-h" @submit.prevent="save">
@@ -254,6 +269,23 @@ const history = computed(() => [...(item.value?.events ?? [])].reverse())
       </div>
 
       <div class="side">
+        <section class="panel stack" aria-labelledby="lead-h">
+          <h2 id="lead-h">Waiting on a decision from leadership</h2>
+          <p v-if="blocked" class="notice" role="status"><strong>Tagged.</strong> {{ item.decisionReason }} It is listed in the report for leadership.</p>
+          <p v-else class="muted">Tag this rule when the team cannot settle it alone, for example when a policy or a vendor agreement is missing. It is then listed in the report with your reason.</p>
+          <template v-if="canDecide">
+            <div v-if="!blocked" class="field">
+              <label for="lead-reason">What needs deciding, in one line</label>
+              <input id="lead-reason" v-model="leadReason" class="input" maxlength="500">
+            </div>
+            <p v-if="leadError" class="error-text" role="alert">{{ leadError }}</p>
+            <div class="actions">
+              <GhostButton v-if="!blocked" class="btn" :loading="leadBusy" :disabled="!leadReason.trim()" @click="tagForLeadership(true)">Tag for leadership</GhostButton>
+              <GhostButton v-else class="btn" :loading="leadBusy" @click="tagForLeadership(false)">Remove the tag</GhostButton>
+            </div>
+          </template>
+        </section>
+
         <section class="panel" aria-labelledby="ev-h">
           <h2 id="ev-h">Evidence</h2>
           <p v-if="item.evidence.length === 0" class="muted">None. Attach a document or link when a rule needs proof that is not in the code.</p>

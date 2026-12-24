@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { monthName } from '@astra/core'
 import type { ItemState, Severity, Status } from '@astra/core'
 import { CAT_LABEL, SEVERITIES, STATUSES, STATUS_LABEL } from '~/utils/labels'
 import { CONFIDENCE_LABEL, type ProposalBrief } from '~/utils/scans'
@@ -16,7 +17,7 @@ interface Item {
   evidenceCount: number; reviewState: 'none' | 'ok' | 'due_soon' | 'overdue'; needsDecision: boolean; proposal: ProposalBrief | null
 }
 const one = (v: unknown) => (typeof v === 'string' ? v : '')
-const filters = reactive({ status: one(route.query.status), severity: one(route.query.severity), review: one(route.query.review), q: one(route.query.q), proposed: one(route.query.proposed), regression: one(route.query.regression) })
+const filters = reactive({ status: one(route.query.status), severity: one(route.query.severity), review: one(route.query.review), q: one(route.query.q), proposed: one(route.query.proposed), regression: one(route.query.regression), dueMonth: one(route.query.dueMonth) })
 const query = computed(() => Object.fromEntries(Object.entries(filters).filter(([, v]) => v)))
 const typed = ref(filters.q)
 let timer: ReturnType<typeof setTimeout> | undefined
@@ -35,7 +36,7 @@ const statusOptions = [{ value: '', label: 'Any status' }, ...STATUSES.map((s) =
 const severityOptions = [{ value: '', label: 'Any category' }, ...SEVERITIES.map((s) => ({ value: s, label: CAT_LABEL[s] }))]
 const reviewOptions = [{ ...any, label: 'Any review state' }, { value: 'overdue', label: 'Review overdue' }, { value: 'due_soon', label: 'Review due soon' }, { value: 'flagged', label: 'Needs another look' }]
 const filtered = computed(() => Object.keys(query.value).length > 0)
-function clear() { filters.status = ''; filters.severity = ''; filters.review = ''; filters.q = ''; filters.proposed = ''; filters.regression = ''; typed.value = '' }
+function clear() { filters.status = ''; filters.severity = ''; filters.review = ''; filters.q = ''; filters.proposed = ''; filters.regression = ''; filters.dueMonth = ''; typed.value = '' }
 const day = (d: string) => new Date(d).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
 
 // Rows ticked for a scan of just those rules.
@@ -148,6 +149,7 @@ async function apply() {
         <AppSelect v-model="filters.review" :options="reviewOptions" label="Review state" placeholder="Any review state" />
         <GhostButton class="btn" :aria-pressed="filters.proposed === '1'" @click="filters.proposed = filters.proposed ? '' : '1'">Has a scan proposal</GhostButton>
         <GhostButton class="btn" :aria-pressed="filters.regression === 'true'" @click="filters.regression = filters.regression ? '' : 'true'">Regressions</GhostButton>
+        <GhostButton v-if="filters.dueMonth" class="btn" aria-pressed="true" @click="filters.dueMonth = ''">Re-check due in {{ monthName(filters.dueMonth) }}</GhostButton>
         <GhostButton v-if="filtered" class="btn" @click="clear">Clear</GhostButton>
       </div>
       <div v-if="chosen.size" class="row chosen" role="status">

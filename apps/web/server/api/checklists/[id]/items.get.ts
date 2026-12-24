@@ -18,6 +18,8 @@ const Query = z.object({
   proposed: z.enum(['1']).optional(),
   /** `true` keeps only rules a scan proposes to turn from Not a finding to Open. */
   regression: z.enum(['true']).optional(),
+  /** `YYYY-MM` keeps only answers whose re-review falls in that month. */
+  dueMonth: z.string().regex(/^\d{4}-\d{2}$/).optional(),
 })
 
 export default definePolicy('team.read', async (event, ctx) => {
@@ -30,5 +32,6 @@ export default definePolicy('team.read', async (event, ctx) => {
     ...(q.review === 'flagged' ? { needsRereview: true } : q.review ? { review: q.review } : {}),
   })
   const proposed = new Map((await pendingProposals(ctx.db, id)).map((p) => [p.groupId, { id: p.id, status: p.status, confidence: p.confidence, flags: p.flags, regression: p.regression !== null }]))
-  return rows.filter((r) => !q.proposed || proposed.has(r.groupId) || r.needsDecision).filter((r) => !q.regression || proposed.get(r.groupId)?.regression).map((r) => ({ ...r, reviewState: r.status === 'not_a_finding' ? reviewState(r.reviewDueAt, now) : 'none', proposal: proposed.get(r.groupId) ?? null }))
+  return rows.filter((r) => !q.proposed || proposed.has(r.groupId) || r.needsDecision).filter((r) => !q.regression || proposed.get(r.groupId)?.regression)
+    .filter((r) => !q.dueMonth || (r.status === 'not_a_finding' && r.reviewDueAt?.toISOString().slice(0, 7) === q.dueMonth)).map((r) => ({ ...r, reviewState: r.status === 'not_a_finding' ? reviewState(r.reviewDueAt, now) : 'none', proposal: proposed.get(r.groupId) ?? null }))
 })

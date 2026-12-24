@@ -216,6 +216,8 @@ export const checklistItems = pgTable('checklist_items', {
   overrideJustification: text('override_justification').notNull().default(''),
   needsDecision: boolean('needs_decision').notNull().default(false),
   decisionReason: text('decision_reason').notNull().default(''),
+  /** Who raised the flag: `scan` (the CAT I safeguard) or `person` (a blocker for leadership, shown in reports). */
+  decisionSource: text('decision_source'),
   needsRereview: boolean('needs_rereview').notNull().default(false),
   rereviewReason: text('rereview_reason'),
   reviewedBy: uuid('reviewed_by').references(() => users.id, { onDelete: 'set null' }),

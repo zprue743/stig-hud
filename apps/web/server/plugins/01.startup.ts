@@ -10,6 +10,7 @@ import { enabledSources } from '../utils/stig-sources'
 import { flagDueReviews } from '../repos/checklists'
 import { applyAccessFile } from '../utils/access-file'
 import { refreshAllProviders } from '../repos/providers'
+import { writeSnapshots } from '../repos/reports'
 import { startBus, stopBus } from '../utils/bus'
 import { runScanJob } from '../jobs/scan'
 import { resumeInterruptedScans, SCAN_QUEUE } from '../repos/scans'
@@ -53,6 +54,12 @@ export default defineNitroPlugin(async (nitro) => {
   await scheduleJob(boss, 'provider-models', '30 2 * * *', async () => {
     const r = await refreshAllProviders(db)
     if (r.refreshed + r.failed) console.info(`[providers] model lists refreshed for ${r.refreshed} provider(s), ${r.failed} did not answer`)
+  })
+  // Reporting reads these instead of replaying history for days that already have one.
+  await scheduleJob(boss, 'status-snapshot', '45 2 * * *', async () => {
+    const now = new Date()
+    const n = await writeSnapshots(db, now.toISOString().slice(0, 10), now)
+    console.info(`[reporting] snapshot written for ${n} checklist(s)`)
   })
   // Scans run here, one at a time per process; each scan runs its own workers in parallel.
   await boss.createQueue(SCAN_QUEUE)

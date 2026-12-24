@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { pointLabels, type ReportResponse } from '~/utils/reports'
 import type { Severity, Status } from '@astra/core'
 import { CAT_LABEL, SEVERITIES } from '~/utils/labels'
 import { stateLine } from '~/utils/events'
@@ -31,6 +32,10 @@ async function onCreated(r: { note?: string }) {
 }
 
 const reload = useBatched(async () => { await refresh(); await Promise.all([refreshSummary(), refreshWaiting()]) })
+// The small trend on this page is the report's own series, so the two can never disagree.
+const { data: yearReport } = await useFetch<ReportResponse>('/api/reports', { query: { repositoryId: repoId }, key: `report-overview-${repoId}`, lazy: true })
+const trend = computed(() => (yearReport.value?.report.series ?? []).map((d) => ({ key: d.day, ...pointLabels(d.day, false), value: d.needsWork })))
+
 useLive(['item.changed', 'checklist.changed', 'proposal.changed', 'scan.finished'], (e) => {
   if (e.type === 'resync' || (e.type === 'checklist.changed' && e.repositoryId === repoId) || ('checklistId' in e && e.checklistId === active.value?.id)) reload()
 })
@@ -105,7 +110,7 @@ async function upgrade() {
     </div>
 
     <p v-if="note" class="notice" role="status">{{ note }}</p>
-    <p v-if="!canRead" class="panel muted">Your role here is report reader. The reporting view for this repository arrives with the Reporting page.</p>
+    <p v-if="!canRead" class="panel muted">Your role here is report reader. <NuxtLink :to="`${base}/reporting`">Open the report for this repository.</NuxtLink></p>
     <StartChecklist v-else-if="!active" :repository-id="repoId" :can-import="canImport" @created="onCreated" />
 
     <template v-else-if="summary">
@@ -168,8 +173,10 @@ async function upgrade() {
           </template>
         </section>
         <section class="panel" aria-labelledby="trend-h">
-          <h2 id="trend-h">Open findings over time</h2>
-          <p class="muted">The trend arrives with the Reporting page.</p>
+          <h2 id="trend-h">Open findings this year</h2>
+          <TrendLine v-if="trend.length > 1" :points="trend" label="Open findings over this year" unit="open" />
+          <p v-else class="muted">The trend appears once there is more than a month of history.</p>
+          <p class="muted more"><NuxtLink :to="`${base}/reporting`">Open the report</NuxtLink></p>
         </section>
       </div>
 

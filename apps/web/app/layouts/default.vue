@@ -21,8 +21,8 @@ const nav = computed<NavItem[]>(() => {
     const base = `/repos/${current.value.id}`
     const role = current.value.role
     if (role === 'report_reader') items.push({ to: `${base}/reporting`, label: 'Reporting' })
-    else items.push({ to: base, label: 'Overview', exact: true }, { to: `${base}/checklist`, label: 'Checklist' }, { to: `${base}/scans`, label: 'Scans' })
-  }
+    else items.push({ to: base, label: 'Overview', exact: true }, { to: `${base}/checklist`, label: 'Checklist' }, { to: `${base}/scans`, label: 'Scans' }, { to: `${base}/reporting`, label: 'Reporting' })
+  } else items.push({ to: '/reporting', label: 'Reporting' })
   return items
 })
 const footNav = computed<NavItem[]>(() => {

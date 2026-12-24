@@ -8,7 +8,7 @@ import { repositories } from '../db/schema'
 import { loadAuth, UnauthorizedError, type Auth, type SessionUser } from './auth'
 import { ProviderConfigError } from '@astra/ai'
 import { NotScannableError } from '@astra/ai'
-import { ConfirmationRequiredError, ConflictError, DecisionInvalidError, ForbiddenError, ModelUnavailableError, NotFoundError, ProviderRuleError, RoleNotConfiguredError } from './errors'
+import { BadRequestError, ConfirmationRequiredError, ConflictError, DecisionInvalidError, ForbiddenError, ModelUnavailableError, NotFoundError, ProviderRuleError, RoleNotConfiguredError } from './errors'
 
 /** `signed_in` is for routes any signed-in person may call, such as their own profile. */
 export type PolicyAction = Action | 'signed_in'
@@ -37,6 +37,7 @@ export function toHttpError(e: unknown): unknown {
   if (e instanceof UnauthorizedError) return createError({ statusCode: 401, statusMessage: e.message })
   if (e instanceof ForbiddenError) return createError({ statusCode: 403, statusMessage: e.message })
   if (e instanceof NotFoundError) return createError({ statusCode: 404, statusMessage: e.message })
+  if (e instanceof BadRequestError) return createError({ statusCode: 400, statusMessage: e.message })
   if (e instanceof ConflictError) return createError({ statusCode: 409, statusMessage: e.message, data: e.data })
   if (e instanceof DecisionInvalidError) return createError({ statusCode: 422, statusMessage: e.message, data: { errors: e.errors } })
   if (e instanceof CodeHostError) return createError({ statusCode: e.code === 'rate_limited' ? 429 : e.code === 'unreachable' ? 502 : 422, statusMessage: e.message })

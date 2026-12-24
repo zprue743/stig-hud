@@ -97,6 +97,9 @@ table.plain { width: 100%; border-collapse: collapse; }
 table.plain th { text-align: left; font-weight: 500; color: var(--astra-muted); padding: 8px 10px; border-bottom: 1px solid var(--astra-line); white-space: nowrap; }
 table.plain td { padding: 10px; border-bottom: 1px solid var(--astra-line); vertical-align: top; }
 table.plain tr:last-child td { border-bottom: 0; }
+table.plain tbody th { padding: 10px; border-bottom: 1px solid var(--astra-line); color: inherit; font-weight: 400; vertical-align: top; }
+table.plain tr:last-child th { border-bottom: 0; }
+table.plain th.right { text-align: right; }
 table.plain tbody tr[data-clickable]:hover { background: var(--astra-hover); cursor: pointer; }
 .stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
 .stat { border: 1px solid var(--astra-line); border-radius: var(--astra-radius-panel); padding: 12px 14px; }
@@ -149,4 +152,14 @@ button, input, select, textarea { font-family: inherit; }
   .crumbs a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
   .subnav-link { display: inline-flex; align-items: center; min-height: 44px; box-sizing: border-box; }
   table.plain th button { min-height: 44px; min-width: 44px; text-align: left; }
+}
+
+/* Printing: always the light theme, without the navigation. The report prints on landscape Letter. */
+@page report { size: letter landscape; margin: 9mm; }
+@media print {
+  :root, [data-ghost-mode] { color-scheme: light !important; }
+  .report { page: report; }
+  .page-head { margin-bottom: 8px; }
+  .panel { padding: 10px 12px; }
+  body { font-size: 12px; }
 }

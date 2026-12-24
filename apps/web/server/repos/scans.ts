@@ -255,8 +255,9 @@ export async function recordResults(db: Db, scanId: string, result: ScanResult, 
       const override = { severityOverride: item.severityOverride as 'high' | 'medium' | 'low' | null }
       await tx.update(proposals).set({ state: 'superseded', updatedAt: new Date() }).where(and(eq(proposals.checklistItemId, item.id), eq(proposals.state, 'pending')))
       const flag = async (needsDecision: boolean, decisionReason: string) => {
-        if (item.needsDecision === needsDecision && item.decisionReason === decisionReason) return
-        await tx.update(checklistItems).set({ needsDecision, decisionReason, version: item.version + 1 }).where(eq(checklistItems.id, item.id))
+        // A blocker a person raised for leadership is theirs to clear; a scan leaves it alone.
+        if (item.decisionSource === 'person' || (item.needsDecision === needsDecision && item.decisionReason === decisionReason)) return
+        await tx.update(checklistItems).set({ needsDecision, decisionReason, decisionSource: needsDecision ? 'scan' : null, version: item.version + 1 }).where(eq(checklistItems.id, item.id))
         await publish(tx, { type: 'item.changed', checklistId: scan.checklistId, groupId: a.groupId, version: item.version + 1, teamId })
       }
       if (a.status === item.status) {

@@ -111,3 +111,18 @@ Would help: a display-only mode on `GhostStepper` that renders list items instea
 Workaround: `apps/web/app/pages/repos/[repo]/scans/[id].vue` passes the percentage as a `--p` custom property and draws the fill with `::before`.
 
 Would help: the headless component exposing the percentage as a CSS custom property (or a child element) so a fill can be styled without computing it again.
+
+## No chart components (stacked columns, line, bar)
+
+- **Needed:** the Reporting page shows a stacked column chart, a small line chart and two bar rows, each with hover details and a table view.
+- **Checked:** the `ghostvue` MCP component list and the `@ghostvue/vue` and `@ghostvue/themes` exports for chart, graph, sparkline, bar and meter parts. `GhostProgress` is the nearest and draws a single value only.
+- **Workaround:** `apps/web/app/components/StackedColumns.vue`, `apps/web/app/components/TrendLine.vue` and the bar rows inside `apps/web/app/components/ReportView.vue`, drawn with plain elements and theme tokens.
+- **Would help:** a small set of themed chart primitives (column, stacked column, line) with a built-in hover readout and an accessible table fallback, or documented chart color tokens (series, grid, status) so hand-built charts stay in step with the theme.
+
+## No tooltip that follows a list of marks
+
+- **Needed:** hover and keyboard-focus details for each column of a chart.
+- **Checked:** `GhostTooltip` wraps one trigger each; a chart needs one per column, which mounts a tooltip root for every mark. Collision handling at the chart's edges was not tried.
+- **Workaround:** a CSS popup inside each column in `apps/web/app/components/StackedColumns.vue`, aligned left, centre or right by position.
+- **Would help:** one tooltip that can be shared by a group of triggers and moves between them.
+

@@ -57,4 +57,10 @@ watch(() => route.fullPath, () => { menuOpen.value = false })
   .bar { display: flex; }
   .content { padding: 16px 14px 40px; }
 }
+/* On paper there is no navigation: the page is the whole sheet. */
+@media print {
+  .body { display: block; }
+  .rail, .bar { display: none; }
+  .content { padding: 0; }
+}
 </style>

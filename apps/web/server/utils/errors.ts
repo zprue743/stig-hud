@@ -7,6 +7,10 @@ export class ForbiddenError extends Error {
 export class NotFoundError extends Error {
   constructor(message = 'Not found.') { super(message); this.name = 'NotFoundError' }
 }
+/** The request is well formed but asks for something the rules do not allow: answered with 400. */
+export class BadRequestError extends Error {
+  constructor(message: string) { super(message); this.name = 'BadRequestError' }
+}
 export class ConflictError extends Error {
   constructor(message: string, public readonly data?: Record<string, unknown>) { super(message); this.name = 'ConflictError' }
 }

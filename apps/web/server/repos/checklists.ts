@@ -62,6 +62,7 @@ export interface ItemDetail extends ItemRow {
   severityOverride: Severity | null
   overrideJustification: string
   decisionReason: string
+  decisionSource: string | null
   decidedManually: boolean
   reviewIntervalDays: number | null
   reviewedBy: string | null
@@ -162,6 +163,7 @@ export async function getItem(db: Db, itemId: string): Promise<ItemDetail> {
       severityOverride: checklistItems.severityOverride,
       overrideJustification: checklistItems.overrideJustification,
       decisionReason: checklistItems.decisionReason,
+      decisionSource: checklistItems.decisionSource,
       decidedManually: checklistItems.decidedManually,
       reviewIntervalDays: checklistItems.reviewIntervalDays,
       reviewedBy: checklistItems.reviewedBy,
@@ -286,9 +288,10 @@ export async function decideItem(db: Db, itemId: string, actor: Actor, d: Omit<D
       overrideJustification: override ? (d.overrideJustification ?? '') : '',
       needsRereview: false,
       rereviewReason: null,
-      // A person has now decided, whatever a scan or an upgrade had flagged.
-      needsDecision: false,
-      decisionReason: '',
+      // A person has now decided, whatever a scan had flagged. A blocker raised for leadership stays until it is cleared by hand.
+      needsDecision: cur.decisionSource === 'person' ? cur.needsDecision : false,
+      decisionReason: cur.decisionSource === 'person' ? cur.decisionReason : '',
+      decisionSource: cur.decisionSource === 'person' ? 'person' : null,
       reviewedBy: d.status === 'not_reviewed' ? null : actor.userId,
       reviewedAt: d.status === 'not_reviewed' ? null : now,
       reviewedCommit: opts.commit ?? null,
@@ -467,6 +470,7 @@ export async function upgradeChecklist(db: Db, checklistId: string, toVersionId:
         rereviewReason: flagged.has(it.groupId) ? 'rule_changed' : (prev?.rereviewReason ?? null),
         needsDecision: prev?.needsDecision ?? false,
         decisionReason: prev?.decisionReason ?? '',
+        decisionSource: prev?.decisionSource ?? null,
         reviewedBy: prev?.reviewedBy ?? null,
         reviewedAt: prev?.reviewedAt ?? null,
         reviewedCommit: prev?.reviewedCommit ?? null,
