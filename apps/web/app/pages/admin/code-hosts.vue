@@ -170,11 +170,12 @@ const connect = (h: Host, r: Remote) => run(`connect:${r.externalId}`, async () 
           <GhostField class="field">
             <GhostFieldLabel>Name</GhostFieldLabel>
             <GhostFieldControl v-slot="f"><GhostInput v-bind="f" v-model="form.name" class="input" maxlength="34" :placeholder="formKind?.label" /></GhostFieldControl>
+            <span class="hint">A label for this connection.</span>
           </GhostField>
           <GhostField class="field grow">
             <GhostFieldLabel>Address</GhostFieldLabel>
             <GhostFieldControl v-slot="f"><GhostInput v-bind="f" v-model="form.baseUrl" class="input wide" type="url" :placeholder="formKind?.defaultUrl" /></GhostFieldControl>
-            <span class="hint">Leave empty for {{ formKind?.defaultUrl }}. For {{ formKind?.selfHosted }}, give its own address.</span>
+            <span class="hint">Leave empty for {{ formKind?.defaultUrl }}. For {{ formKind?.selfHosted }}, give the server's own address. This is never a link to a repository; you choose repositories after the connection is saved.</span>
           </GhostField>
         </div>
         <GhostSegmentedControl v-if="formKind?.app" v-model="form.method" class="methods" aria-label="How ASTRA signs in to the host">

@@ -11,7 +11,7 @@ const Query = z.object({ baseUrl: z.url().max(500), name: z.string().trim().min(
 /** Starts the App manifest flow against the host the admin named, hosted or Enterprise Server. */
 export default definePolicy('installation.manage', async (event, { user }) => {
   const q = await getValidatedQuery(event, Query.parse)
-  const host = cleanBaseUrl(q.baseUrl)
+  const host = cleanBaseUrl(q.baseUrl, 'github')
   const state = seal(JSON.stringify({ baseUrl: host, name: q.name, userId: user.id, expires: Date.now() + 3_600_000 }), appSecret())
   setResponseHeader(event, 'content-type', 'text/html; charset=utf-8')
   setResponseHeader(event, 'cache-control', 'no-store')

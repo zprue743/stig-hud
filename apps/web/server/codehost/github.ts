@@ -216,7 +216,10 @@ export function createGitHubHost(config: GitHubConfig, fetchImpl: typeof fetch =
           }
         } catch (e) {
           if (!(e instanceof CodeHostError) || e.code === 'unreachable') throw e
-          missing.unshift(e.message)
+          // No API where the address points: say what the address should be, since "not found" alone reads like a missing repository.
+          missing.unshift(e.code === 'not_found'
+            ? `${name} has no GitHub API at ${api}. Check the Address: it is the server's own address (leave it empty for github.com), not a link to a repository or an account.`
+            : e.message)
         }
       }
       if (!usesApp && read && !write) missing.push('This token cannot open fix pull requests: it needs "Contents: Read and write" and "Pull requests: Read and write" on the repositories. Without them ASTRA only reads.')

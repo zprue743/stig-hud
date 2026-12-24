@@ -62,6 +62,36 @@ test('a connection that cannot read code is not saved', async () => {
   expect(await db().select().from(codeHosts)).toHaveLength(0)
 })
 
+test('a repository link pasted as a GitHub address still connects to the server itself', async () => {
+  const admin = await signInAs(db(), { admin: true })
+  const calls: string[] = []
+  setCodeHostDeps({
+    fetchImpl: (async (input: Parameters<typeof fetch>[0]) => {
+      const url = String(input)
+      calls.push(url)
+      if (url.startsWith('https://api.github.com/user/repos')) return new Response(JSON.stringify([{ id: 1, full_name: 'acme/site', default_branch: 'main', private: true, permissions: { push: false } }]))
+      // What github.com answers for a web page that does not exist: no JSON.
+      return new Response('<html>Not Found</html>', { status: 404 })
+    }) as typeof fetch,
+  })
+  const made = await admin.send('POST', '/api/admin/code-hosts', { kind: 'github', name: 'site', baseUrl: 'https://github.com/acme/site', token: 'github_pat_x' })
+  expect(made.status).toBe(200)
+  expect(made.body.baseUrl).toBe('https://github.com')
+  expect(calls.every((u) => u.startsWith('https://api.github.com/'))).toBe(true)
+  // A GitLab address keeps its path: a self-managed GitLab can live under one.
+  expect((await import('../server/repos/codehosts')).cleanBaseUrl('https://code.example/gitlab/', 'gitlab')).toBe('https://code.example/gitlab')
+})
+
+test('when GitHub cannot find the API at the address given, the message says what the address should be', async () => {
+  const admin = await signInAs(db(), { admin: true })
+  setCodeHostDeps({ fetchImpl: (async () => new Response('<html>Not Found</html>', { status: 404 })) as typeof fetch })
+  const r = await admin.send('POST', '/api/admin/code-hosts', { kind: 'github', name: 'site', baseUrl: 'https://ghe.example', token: 'ghp_x' })
+  expect(r.status).toBe(422)
+  expect(r.text).toMatch(/Address/)
+  expect(r.text).toMatch(/https:\/\/ghe\.example\/api\/v3/)
+  expect(await db().select().from(codeHosts)).toHaveLength(0)
+})
+
 test('only an admin manages connections', async () => {
   const teamId = await seedTeam(db())
   const lead = await signInAs(db(), { teams: { [teamId]: 'lead' } })

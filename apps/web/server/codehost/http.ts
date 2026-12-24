@@ -34,12 +34,45 @@ async function readCapped(r: Response, limit: number, hostName: string): Promise
   return out
 }
 
+const CERTIFICATE = /CERT|SELF_SIGNED|UNABLE_TO_VERIFY|UNABLE_TO_GET_ISSUER|ERR_TLS/
+/** Plain words for the error codes Node and its HTTP client give when a connection fails. */
+function wordsFor(code: string): string | null {
+  if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') return 'its name could not be looked up (DNS)'
+  if (code === 'ECONNREFUSED') return 'the connection was refused'
+  if (code === 'ETIMEDOUT' || code === 'UND_ERR_CONNECT_TIMEOUT') return 'the connection timed out'
+  if (code === 'ENETUNREACH' || code === 'EHOSTUNREACH') return 'there is no network route to it'
+  if (code === 'ECONNRESET' || code === 'UND_ERR_SOCKET' || code === 'EPIPE') return 'the connection was closed before an answer came'
+  if (CERTIFICATE.test(code)) return 'its certificate is not trusted here; for a private certificate authority set NODE_EXTRA_CA_CERTS'
+  return null
+}
+
+/**
+ * Why a request never got an answer. Node's fetch says only "fetch failed" and keeps the reason in
+ * `cause`, sometimes several deep or as a list of attempts. Only error codes are passed on, never
+ * the error text, which can repeat an address or a header.
+ */
+export function whyUnreachable(e: unknown): string {
+  if (e instanceof Error && e.name === 'TimeoutError') return 'it did not answer within 60 seconds'
+  const codes: string[] = []
+  const walk = (x: unknown, depth: number): void => {
+    if (!x || typeof x !== 'object' || depth > 4) return
+    const code = (x as { code?: unknown }).code
+    if (typeof code === 'string' && /^[A-Z0-9_]{3,60}$/.test(code) && !codes.includes(code)) codes.push(code)
+    for (const inner of (x as { errors?: unknown[] }).errors ?? []) walk(inner, depth + 1)
+    walk((x as { cause?: unknown }).cause, depth + 1)
+  }
+  walk(e, 0)
+  if (codes.length === 0) return 'the request failed before any answer, and the system gave no reason'
+  const words = codes.map(wordsFor).find((w) => w !== null) ?? 'the request failed before any answer'
+  return `${words} (${codes.join(', ')})`
+}
+
 export async function hostFetch(fetchImpl: typeof fetch, url: string, init: RequestInit, hostName: string): Promise<HostResponse> {
   let r: Response
   try {
     r = await fetchImpl(url, { ...init, signal: init.signal ?? AbortSignal.timeout(60_000) })
   } catch (e) {
-    throw new CodeHostError('unreachable', `${hostName} could not be reached: ${(e as Error).message}`)
+    throw new CodeHostError('unreachable', `${hostName} could not be reached: ${whyUnreachable(e)}`)
   }
   if (r.ok) return { status: r.status, headers: r.headers, json: <T>() => r.json() as Promise<T>, bytes: (limit = MAX_ARCHIVE_BYTES) => readCapped(r, limit, hostName), cancel: async () => { await r.body?.cancel() } }
   let detail = ''

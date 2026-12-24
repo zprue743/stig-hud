@@ -44,7 +44,12 @@ export async function getCodeHost(db: Db, id: string): Promise<CodeHostView> {
   return view(await rowOf(db, id), (await counts(db)).get(id) ?? 0)
 }
 
-export function cleanBaseUrl(input: string): string {
+/**
+ * The address of the server itself. GitHub and GitHub Enterprise Server are always served from the top of
+ * their host, so anything after it (a pasted repository or account link) is dropped; a self-managed GitLab
+ * can live under a path, so that one is kept.
+ */
+export function cleanBaseUrl(input: string, kind?: CodeHostKind): string {
   let url: URL
   try {
     url = new URL(input.trim())
@@ -52,13 +57,14 @@ export function cleanBaseUrl(input: string): string {
     throw new ProviderRuleError(`"${input}" is not a URL. Use the address people open in a browser, such as https://gitlab.example.mil.`)
   }
   if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new ProviderRuleError('The address must start with https:// or http://.')
+  if (kind === 'github') return url.origin
   return `${url.origin}${url.pathname.replace(/\/+$/, '')}`
 }
 
 const sealed = (credentials: Record<string, unknown>) => seal(JSON.stringify(credentials), appSecret())
 const expiry = (c: HostCapabilities) => (c.tokenExpiresAt ? new Date(c.tokenExpiresAt) : null)
 function mustRead(c: HostCapabilities, name: string): void {
-  if (!c.read) throw new ProviderRuleError(`${name} cannot read code with these credentials, so the connection was not saved. ${c.missing.join('; ')}`)
+  if (!c.read) throw new ProviderRuleError(`The connection "${name}" cannot read code with these credentials, so it was not saved. ${c.missing.join('; ')}`)
 }
 
 /** Probes an unsaved row. Kept apart so nothing is written until reading is known to work. */
@@ -68,7 +74,7 @@ async function probe(row: Row): Promise<HostCapabilities> {
 
 /** Adds a connection that authenticates with an access token. It is tested first and saved only if it can read. */
 export async function addTokenHost(db: Db, input: { kind: CodeHostKind; name: string; baseUrl: string; token: string }): Promise<CodeHostView> {
-  const baseUrl = cleanBaseUrl(input.baseUrl)
+  const baseUrl = cleanBaseUrl(input.baseUrl, input.kind)
   const draft = { kind: input.kind, name: input.name.trim(), baseUrl, authKind: 'token', credentialsCiphertext: sealed({ token: input.token.trim() }) }
   const capabilities = await probe(draft as Row)
   mustRead(capabilities, draft.name)
@@ -78,7 +84,7 @@ export async function addTokenHost(db: Db, input: { kind: CodeHostKind; name: st
 
 /** Adds a GitHub App connection created by the manifest flow. It has no installation yet, so it is saved untested. */
 export async function addAppHost(db: Db, input: { name: string; baseUrl: string; credentials: Record<string, unknown> }): Promise<CodeHostView> {
-  const [row] = await db.insert(codeHosts).values({ kind: 'github', name: input.name.trim(), baseUrl: cleanBaseUrl(input.baseUrl), authKind: 'app', credentialsCiphertext: sealed(input.credentials), webhookMode: 'webhook' }).returning()
+  const [row] = await db.insert(codeHosts).values({ kind: 'github', name: input.name.trim(), baseUrl: cleanBaseUrl(input.baseUrl, 'github'), authKind: 'app', credentialsCiphertext: sealed(input.credentials), webhookMode: 'webhook' }).returning()
   return view(row!, 0)
 }
 
