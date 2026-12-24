@@ -1,4 +1,4 @@
-import { FACTS, FixEmptyError, scannable, overlayFor, scrub, type Fact, type FactValue, type FixChange } from '@astra/ai'
+import { FACTS, FixEmptyError, scannable, overlayFor, scrub, undecided, type Fact, type FactValue, type FixChange } from '@astra/ai'
 import { and, eq, inArray } from 'drizzle-orm'
 import type { Db } from '../db/client'
 import { checklistItems, evidence, fixes, repositories } from '../db/schema'
@@ -81,11 +81,14 @@ export async function runFixJob(db: Db, fixId: string): Promise<void> {
     // Re-assess on the changed copy: the fixed rules, and any other rule that rests on a file the fix touched.
     const changed = new Set(changes.map((c) => c.path))
     const itemGroup = new Map(items.map((i) => [i.id, i.groupId]))
-    const resting = [...new Set(cited.filter((c) => c.path && changed.has(c.path)).map((c) => itemGroup.get(c.itemId!)!))]
+    // Only a rule that passes today can be made worse by the change, so only those are read again.
+    const resting = [...new Set(cited.filter((c) => c.path && changed.has(c.path)).map((c) => itemGroup.get(c.itemId!)!))].filter((g) => byGroup.get(g)?.status === 'not_a_finding')
     const assessable = new Set(rules.filter((r) => scannable(overlayFor(r, pack))).map((r) => r.groupId))
     const groupIds = [...new Set([...fix.groupIds, ...resting])].filter((g) => assessable.has(g))
-    const verify: FixVerify = { fixed: [], worse: [], unconfirmed: fix.groupIds.filter((g) => !assessable.has(g)) }
+    const verify: FixVerify = { fixed: [], worse: [], unconfirmed: fix.groupIds.filter((g) => !assessable.has(g)), checked: groupIds, details: {} }
     if (groupIds.length) {
+      await save({ verify: { fixed: [], worse: [], unconfirmed: [], checked: groupIds } })
+      await announceFix(db, fixId)
       const models = await d.verifyModels(db)
       const result = await d.runScan({
         workspace: snap.workspace, rules, pack,
@@ -95,9 +98,16 @@ export async function runFixJob(db: Db, fixId: string): Promise<void> {
         budget: { limit: Math.max(settings.defaultTokenBudget - tokens, 0), used: 0 }, workerCount: settings.workerCount, signal: controller.signal, treatAsCatI: [],
       })
       tokens += result.tokens
-      const answer = new Map(result.assessments.map((a) => [a.groupId, a.status]))
-      for (const g of fix.groupIds) if (assessable.has(g)) (answer.get(g) === 'not_a_finding' || answer.get(g) === 'not_applicable' ? verify.fixed : verify.unconfirmed).push(g)
-      for (const g of resting) if (!fix.groupIds.includes(g) && answer.get(g) === 'open' && byGroup.get(g)?.status !== 'open') verify.worse.push(g)
+      const said = new Map(result.assessments.map((a) => [a.groupId, a]))
+      for (const g of result.undetermined) if (!said.has(g)) said.set(g, undecided(g, result.reasons[g] ?? ''))
+      const answer = (g: string) => said.get(g)?.status
+      for (const g of fix.groupIds) if (assessable.has(g)) (answer(g) === 'not_a_finding' || answer(g) === 'not_applicable' ? verify.fixed : verify.unconfirmed).push(g)
+      for (const g of resting) if (!fix.groupIds.includes(g) && answer(g) === 'open') verify.worse.push(g)
+      // The reasoning is kept for the rules a reader will ask about: the fixed ones, and any that came back worse.
+      for (const g of [...fix.groupIds, ...verify.worse]) {
+        const a = said.get(g)
+        if (a) verify.details![g] = { status: a.status, was: byGroup.get(g)?.status ?? 'not_reviewed', confidence: a.confidence, rationale: a.rationale, findingDetails: a.findingDetails, citations: a.citations.map((c) => ({ path: c.path, startLine: c.startLine, endLine: c.endLine })) }
+      }
     }
     const ok = verify.unconfirmed.length === 0 && verify.worse.length === 0
     await save({ state: controller.signal.aborted ? 'failed' : ok ? 'verified' : 'verify_failed', verify, tokensUsed: tokens, error: controller.signal.aborted ? 'Drafting was stopped.' : null })

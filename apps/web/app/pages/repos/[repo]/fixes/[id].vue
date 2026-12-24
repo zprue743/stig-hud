@@ -30,6 +30,10 @@ const keptUnchecked = computed(() => f.value.changes.length > 0 && (f.value.stat
 const opened = computed(() => ['pr_open', 'merged', 'closed'].includes(f.value.state))
 const Request = computed(() => `${f.value.requestName[0]!.toUpperCase()}${f.value.requestName.slice(1)}`)
 const counts = computed(() => ({ added: f.value.changes.reduce((n, c) => n + c.added, 0), removed: f.value.changes.reduce((n, c) => n + c.removed, 0) }))
+// How many rules besides the fixed ones the re-check read; fixes checked before the list was kept show none.
+const others = computed(() => Math.max(0, (f.value.verify?.checked?.length ?? 0) - f.value.groupIds.length))
+// A check from before the rules read were kept: it also counted rules that were not passing to begin with.
+const olderCheck = computed(() => !!f.value.verify && !f.value.verify.checked)
 const otherChecked = computed(() => (f.value.verify?.worse.length ?? 0) === 0)
 
 const busy = ref('')
@@ -97,7 +101,7 @@ const openIt = () => (f.value.state === 'verify_failed' ? (confirmOpen.value = t
     <p v-if="error || saveError" class="error-text" role="alert">{{ error || saveError }}</p>
 
     <p v-if="working" class="notice" role="status">
-      {{ f.state === 'drafting' ? 'The model is reading the repository and drafting a change. This page updates when it is done.' : 'The change is drafted. ASTRA is re-assessing the rule against the changed code, which can take a few minutes. This page updates when it is done.' }}
+      {{ f.state === 'drafting' ? 'The model is reading the repository and drafting a change. This page updates when it is done.' : `The change is drafted. ASTRA is re-assessing ${f.verify?.checked?.length ? (f.verify.checked.length === 1 ? 'the rule' : `${f.verify.checked.length} rules`) : 'the rule'} against the changed code, which can take a few minutes. This page updates when it is done.` }}
       <template v-if="f.state === 'verifying' && f.error"> {{ f.error }}</template>
     </p>
     <div v-else-if="keptUnchecked" class="notice recheck" role="status">
@@ -120,7 +124,7 @@ const openIt = () => (f.value.state === 'verify_failed' ? (confirmOpen.value = t
           <p class="summary">{{ f.summary }}</p>
         </section>
 
-        <section v-if="f.verify" class="panel" aria-labelledby="checks-h">
+        <section v-if="f.verify && !working" class="panel" aria-labelledby="checks-h">
           <h2 id="checks-h">Checks</h2>
           <ul class="checks">
             <li :data-ok="f.verify.unconfirmed.length === 0">
@@ -129,13 +133,15 @@ const openIt = () => (f.value.state === 'verify_failed' ? (confirmOpen.value = t
                 <strong>{{ f.verify.unconfirmed.length === 0 ? 'Rule re-assessed on the changed code' : 'The re-assessment did not confirm the fix' }}</strong>
                 <p v-if="f.verify.fixed.length" class="muted">{{ f.verify.fixed.join(', ') }} now {{ f.verify.fixed.length === 1 ? 'assesses' : 'assess' }} as Not a finding.</p>
                 <p v-if="f.verify.unconfirmed.length" class="muted">Still not confirmed: {{ f.verify.unconfirmed.join(', ') }}. Read the change, or ask for another draft.</p>
+                <FixCheckReason v-for="g in [...f.verify.fixed, ...f.verify.unconfirmed]" :key="g" :group-id="g" :detail="f.verify.details?.[g]" />
               </div>
             </li>
             <li :data-ok="otherChecked">
               <span class="mark" aria-hidden="true" />
               <div>
-                <strong>{{ otherChecked ? 'No other rule got worse' : 'Another rule got worse' }}</strong>
-                <p class="muted">{{ otherChecked ? 'Rules whose evidence is in the changed files were assessed again.' : `${f.verify.worse.join(', ')} now ${f.verify.worse.length === 1 ? 'assesses' : 'assess'} as Open on the changed code.` }}</p>
+                <strong>{{ otherChecked ? 'No passing rule got worse' : olderCheck ? 'Another rule was answered Open' : 'A passing rule now assesses as Open' }}</strong>
+                <p class="muted">{{ olderCheck ? (otherChecked ? 'Rules with evidence in the changed files were assessed again.' : `${f.verify.worse.join(', ')} came back Open. This check was made before ASTRA compared with the earlier answer, so the change may not be the cause. Run the re-check again for a fair comparison.`) : otherChecked ? `${others} read again: Not a finding ${others === 1 ? 'rule' : 'rules'} with evidence in the changed files.` : `${f.verify.worse.join(', ')} ${f.verify.worse.length === 1 ? 'was' : 'were'} Not a finding and now ${f.verify.worse.length === 1 ? 'assesses' : 'assess'} as Open on the changed code. Read the reason before opening.` }}</p>
+                <FixCheckReason v-for="g in f.verify.worse" :key="g" :group-id="g" :detail="f.verify.details?.[g]" />
               </div>
             </li>
             <li data-ok="unknown">
@@ -146,6 +152,7 @@ const openIt = () => (f.value.state === 'verify_failed' ? (confirmOpen.value = t
               </div>
             </li>
           </ul>
+          <div v-if="canFix && drafted" class="actions recheck-row"><GhostButton class="btn" data-size="sm" :loading="busy === 'recheck'" :disabled="!!busy" @click="act('recheck')">Run the re-check again</GhostButton><span class="muted">Keeps this draft. Uses model tokens.</span></div>
         </section>
 
         <section v-if="drafted || opened" class="panel" aria-labelledby="merge-h">
@@ -199,6 +206,7 @@ const openIt = () => (f.value.state === 'verify_failed' ? (confirmOpen.value = t
 .files { min-width: 0; }
 .files-head { display: flex; flex-wrap: wrap; gap: 4px 12px; justify-content: space-between; align-items: baseline; margin-bottom: 10px; }
 .files-head h2 { margin: 0; }
+.recheck-row { margin-top: 12px; align-items: center; }
 .recheck { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: space-between; }
 .next { margin: 0 0 6px; }
 .next:last-child { margin-bottom: 0; }

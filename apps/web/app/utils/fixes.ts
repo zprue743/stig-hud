@@ -4,11 +4,12 @@ export interface FixSummary {
   requestName: string; createdAt: string; updatedAt: string; createdByName: string | null
 }
 export interface FileDiff { path: string; kind: 'new' | 'deleted' | 'changed'; added: number; removed: number; hunks: { at: number; lines: { sign: '+' | '-' | ' '; text: string }[] }[] }
+export interface FixVerifyDetail { status: string; was: string; confidence: string; rationale: string; findingDetails: string; citations: { path: string; startLine: number; endLine: number }[] }
 export interface FixView extends FixSummary {
   summary: string; guidance: string; error: string | null; baseSha: string; branch: string | null; defaultBranch: string; tokensUsed: number
   changes: FileDiff[]
   canOpen: boolean
-  verify: { fixed: string[]; worse: string[]; unconfirmed: string[] } | null
+  verify: { fixed: string[]; worse: string[]; unconfirmed: string[]; checked?: string[]; details?: Record<string, FixVerifyDetail> } | null
   rules: { groupId: string; title: string; severity: 'high' | 'medium' | 'low' }[]
 }
 

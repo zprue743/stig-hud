@@ -13,7 +13,7 @@ export { NotScannableError, overlayFor, planRules } from './plan'
 export { hasSavedProfile } from './profile'
 export { notApplicableSentence } from './applicability'
 export { RULES_PER_WORKER } from './assess'
-export { countersOf } from './record'
+export { countersOf, undecided } from './record'
 
 /**
  * Runs one scan over a repository snapshot: profile the system, set aside rules the profile makes

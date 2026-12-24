@@ -23,7 +23,13 @@ export type FixRow = typeof fixes.$inferSelect
  * failed: nothing was drafted. pr_open / merged / closed: handed to the code host. discarded: set aside.
  */
 export type FixState = 'drafting' | 'verifying' | 'verified' | 'verify_failed' | 'failed' | 'pr_open' | 'merged' | 'closed' | 'discarded'
-export interface FixVerify { fixed: string[]; worse: string[]; unconfirmed: string[] }
+/** What the re-check said about one rule: its answer on the changed code, the reason, and what the checklist held before. */
+export interface FixVerifyDetail { status: string; was: string; confidence: string; rationale: string; findingDetails: string; citations: { path: string; startLine: number; endLine: number }[] }
+export interface FixVerify {
+  fixed: string[]; worse: string[]; unconfirmed: string[]
+  /** Every rule the re-check read, and the reasoning for each. Absent on fixes checked before these were kept. */
+  checked?: string[]; details?: Record<string, FixVerifyDetail>
+}
 export const WORKING: FixState[] = ['drafting', 'verifying']
 const DRAFTED: FixState[] = ['verified', 'verify_failed']
 /** A fix with no heartbeat for this long was cut off; nothing is working on it any more. */

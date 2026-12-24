@@ -186,6 +186,32 @@ test('a re-check that fails keeps the draft, and the re-check alone can be run a
   await expect(recheckFix(db(), id)).rejects.toThrow(ConflictError)
 })
 
+test('the re-check reads only passing rules that rest on a changed file, and keeps each rule\'s reason and evidence', async () => {
+  const s = await setup()
+  // SAML rests on the changed file but is Not applicable on the checklist: the change cannot make it worse.
+  await decideItem(db(), (await s.item(SAML)).id, s.reviewer, { status: 'not_applicable', findingDetails: '', comments: 'No SAML here.' })
+  await db().insert(evidence).values({ checklistItemId: (await s.item(SAML)).id, kind: 'code', path: 'src/server.ts', startLine: 1, endLine: 2, commitSha: COMMIT, quote: 'x', verified: true })
+  const id = await startFix(db(), { repositoryId: s.repositoryId, groupIds: [COOKIE] }, s.userId)
+  const reply: Assessment = { groupId: COOKIE, status: 'open', confidence: 'medium', rationale: 'The flag is set, but a second cookie is still readable.', findingDetails: 'sid2 lacks HttpOnly.', citations: [{ path: 'src/server.ts', startLine: 44, endLine: 45, quote: 'sid2' }] }
+  setFixDeps(deps({ runScan: async (input) => { seenScan = input; return scanResult([reply, assessment(SAML, 'open')]) } }))
+  await runFixJob(db(), id)
+  expect(seenScan!.scope).toEqual({ kind: 'rules', groupIds: [COOKIE] })
+  const row = await fixRow(id)
+  expect(row).toMatchObject({ state: 'verify_failed', verify: { fixed: [], worse: [], unconfirmed: [COOKIE], checked: [COOKIE] } })
+  expect((row.verify as { details: Record<string, unknown> }).details[COOKIE]).toEqual({
+    status: 'open', was: 'open', confidence: 'medium', rationale: 'The flag is set, but a second cookie is still readable.', findingDetails: 'sid2 lacks HttpOnly.',
+    citations: [{ path: 'src/server.ts', startLine: 44, endLine: 45 }],
+  })
+})
+
+test('a rule the re-check could not answer says so', async () => {
+  const s = await setup()
+  const id = await startFix(db(), { repositoryId: s.repositoryId, groupIds: [COOKIE] }, s.userId)
+  setFixDeps(deps({ runScan: async () => ({ ...scanResult([]), undetermined: [COOKIE], reasons: { [COOKIE]: 'budget' } }) }))
+  await runFixJob(db(), id)
+  expect((await fixRow(id)).verify).toMatchObject({ unconfirmed: [COOKIE], details: { [COOKIE]: { status: 'undetermined', was: 'open', rationale: expect.stringMatching(/token budget/i) } } })
+})
+
 test('a fix is not verified when the rule is still open, or when another rule gets worse', async () => {
   const s = await setup()
   await decideItem(db(), (await s.item(SAML)).id, s.reviewer, { status: 'not_a_finding', findingDetails: '', comments: 'Checked by hand.' })
