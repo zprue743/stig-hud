@@ -1,10 +1,10 @@
 # ASTRA design spec
 
-ASTRA stands for Application Security Tracking, Remediation and Audit. The repository keeps its original name, `stig-hud`.
+ASTRA stands for Application Security Tracking, Remediation and Audit.
 
 Date: 2026-12-23. Status: draft for the owner's review. No code is written until this is approved.
 
-Companion files: the [implementation plan](../plans/2026-12-23-stig-hud.md) and the mockups in [`docs/mockups/`](../../mockups/).
+Companion files: the [implementation plan](../plans/2026-12-23-astra.md) and the mockups in [`docs/mockups/`](../../mockups/).
 
 ## 1. What this is
 
