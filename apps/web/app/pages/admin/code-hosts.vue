@@ -8,6 +8,7 @@ interface Host {
   id: string; kind: string; name: string; baseUrl: string; authKind: string; hasCredentials: boolean
   tokenExpiresAt: string | null; expiresSoon: boolean; expired: boolean; webhookMode: string
   capabilities: Capabilities; lastTestedAt: string | null; repositoryCount: number
+  repositories: { id: string; fullPath: string; team: string }[]
 }
 interface Kind { kind: string; label: string; defaultUrl: string; selfHosted: string; tokenHelp: string; app: boolean }
 interface Remote { externalId: string; fullPath: string; defaultBranch: string; private: boolean; connected: boolean }
@@ -80,6 +81,15 @@ const remove = () => run('remove', async () => {
   removeOpen.value = false
 })
 
+// A connection with many repositories shows the first few until asked for the rest.
+const SHOWN = 6
+const showAll = ref<Set<string>>(new Set())
+function toggleAll(id: string) {
+  const next = new Set(showAll.value)
+  if (!next.delete(id)) next.add(id)
+  showAll.value = next
+}
+
 // Connecting a repository: one picker open at a time.
 const pickerFor = ref('')
 const search = ref('')
@@ -118,6 +128,15 @@ const connect = (h: Host, r: Remote) => run(`connect:${r.externalId}`, async () 
           <p class="muted">{{ kindOf(h.kind)?.label ?? h.kind }} at <span class="mono">{{ h.baseUrl }}</span><template v-if="h.capabilities.version">, version {{ h.capabilities.version }}</template>. {{ h.authKind === 'app' ? 'GitHub App.' : 'Access token.' }} {{ h.repositoryCount }} {{ h.repositoryCount === 1 ? 'repository' : 'repositories' }} connected.</p>
         </div>
         <span class="state" :data-state="stateOf(h).key">{{ stateOf(h).label }}</span>
+      </div>
+      <div v-if="h.repositories.length" class="connected">
+        <h3 class="lbl">Connected repositories</h3>
+        <ul class="repo-list">
+          <li v-for="r in h.repositories.slice(0, showAll.has(h.id) ? undefined : SHOWN)" :key="r.id">
+            <NuxtLink :to="`/repos/${r.id}`" class="mono">{{ r.fullPath }}</NuxtLink><span class="muted team">{{ r.team }}</span>
+          </li>
+        </ul>
+        <GhostButton v-if="h.repositories.length > SHOWN" class="btn" data-size="sm" :aria-expanded="showAll.has(h.id)" @click="toggleAll(h.id)">{{ showAll.has(h.id) ? 'Show fewer' : `Show all ${h.repositories.length}` }}</GhostButton>
       </div>
       <p v-if="h.expired" class="notice error-text">The token expired on {{ day(h.tokenExpiresAt) }}. Replace it to keep scanning.</p>
       <p v-else-if="h.expiresSoon" class="notice">The token expires on {{ day(h.tokenExpiresAt) }}. Replace it before then; connected repositories are kept.</p>
@@ -206,6 +225,12 @@ const connect = (h: Host, r: Remote) => run(`connect:${r.externalId}`, async () 
 </template>
 
 <style scoped>
+.connected { display: grid; gap: 8px; justify-items: start; }
+.connected .lbl { margin: 0; }
+.repo-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 4px 24px; width: 100%; }
+.repo-list li { display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: baseline; min-width: 0; }
+.repo-list a { overflow-wrap: anywhere; }
+.repo-list .team { font-size: 13px; }
 .check { display: inline-flex; align-items: center; gap: 8px; margin: 0 0 12px; }
 .lede { margin: 0 0 16px; max-width: 80ch; }
 .head { display: flex; flex-wrap: wrap; gap: 8px 16px; justify-content: space-between; align-items: flex-start; }

@@ -122,6 +122,11 @@ test('a connection lists what it can reach, and a repository is connected throug
   expect(repo).toMatchObject({ codeHostId: host.id, externalId: '314', fullPath: 'platform/payments/api', defaultBranch: 'trunk', teamId })
   expect((await admin.get(`/api/admin/code-hosts/${host.id}/repositories`)).body.repositories.find((r: { externalId: string }) => r.externalId === '314').connected).toBe(true)
 
+  // The list of connections names what each one has connected, and which team owns it.
+  const listed = (await admin.get('/api/admin/code-hosts')).body.hosts.find((h: { id: string }) => h.id === host.id)
+  expect(listed.repositoryCount).toBe(1)
+  expect(listed.repositories).toEqual([{ id: added.body.id, fullPath: 'platform/payments/api', team: expect.any(String) }])
+
   expect((await admin.send('POST', '/api/repositories', { teamId, fullPath: 'platform/unknown', codeHostId: host.id })).status).toBe(404)
   expect((await admin.send('POST', '/api/repositories', { teamId, fullPath: 'platform/payments/api', codeHostId: host.id })).status).toBe(409)
 

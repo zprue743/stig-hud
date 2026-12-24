@@ -1,9 +1,9 @@
 import { open, seal } from '@astra/ai'
-import { count, eq } from 'drizzle-orm'
+import { eq, isNotNull } from 'drizzle-orm'
 import { hostFromRow, hostDeps, type CodeHostKind, type HostCapabilities } from '../codehost'
 import { ownsInstallation, type GitHubCredentials } from '../codehost/github'
 import type { Db } from '../db/client'
-import { codeHosts, repositories } from '../db/schema'
+import { codeHosts, repositories, teams } from '../db/schema'
 import { appSecret } from '../utils/config'
 import { ConflictError, NotFoundError, ProviderRuleError } from '../utils/errors'
 
@@ -16,14 +16,17 @@ export interface CodeHostView {
   id: string; kind: CodeHostKind; name: string; baseUrl: string; authKind: string; hasCredentials: boolean
   tokenExpiresAt: Date | null; expiresSoon: boolean; expired: boolean; webhookMode: string
   capabilities: Partial<HostCapabilities>; lastTestedAt: Date | null; repositoryCount: number
+  /** What is connected through it, by path. */
+  repositories: ConnectedRepository[]
 }
+export interface ConnectedRepository { id: string; fullPath: string; team: string }
 /** The only shape of a connection that leaves the server: no credentials. */
-function view(row: Row, repositoryCount: number, now = new Date()): CodeHostView {
+function view(row: Row, connected: ConnectedRepository[], now = new Date()): CodeHostView {
   const left = row.tokenExpiresAt ? row.tokenExpiresAt.getTime() - now.getTime() : null
   return {
     id: row.id, kind: row.kind as CodeHostKind, name: row.name, baseUrl: row.baseUrl, authKind: row.authKind, hasCredentials: !!row.credentialsCiphertext,
     tokenExpiresAt: row.tokenExpiresAt, expiresSoon: left !== null && left < EXPIRY_WARNING_DAYS * 86_400_000, expired: left !== null && left <= 0,
-    webhookMode: row.webhookMode, capabilities: row.capabilities as Partial<HostCapabilities>, lastTestedAt: row.lastTestedAt, repositoryCount,
+    webhookMode: row.webhookMode, capabilities: row.capabilities as Partial<HostCapabilities>, lastTestedAt: row.lastTestedAt, repositoryCount: connected.length, repositories: connected,
   }
 }
 
@@ -32,16 +35,19 @@ async function rowOf(db: Db, id: string): Promise<Row> {
   if (!row) throw new NotFoundError()
   return row
 }
-async function counts(db: Db): Promise<Map<string, number>> {
-  const rows = await db.select({ id: repositories.codeHostId, n: count() }).from(repositories).groupBy(repositories.codeHostId)
-  return new Map(rows.filter((r) => r.id).map((r) => [r.id!, r.n]))
+async function connected(db: Db): Promise<Map<string, ConnectedRepository[]>> {
+  const rows = await db.select({ hostId: repositories.codeHostId, id: repositories.id, fullPath: repositories.fullPath, team: teams.name })
+    .from(repositories).innerJoin(teams, eq(teams.id, repositories.teamId)).where(isNotNull(repositories.codeHostId)).orderBy(repositories.fullPath)
+  const by = new Map<string, ConnectedRepository[]>()
+  for (const { hostId, ...r } of rows) by.set(hostId!, [...(by.get(hostId!) ?? []), r])
+  return by
 }
 export async function listCodeHosts(db: Db): Promise<CodeHostView[]> {
-  const n = await counts(db)
-  return (await db.select().from(codeHosts).orderBy(codeHosts.createdAt)).map((r) => view(r, n.get(r.id) ?? 0))
+  const by = await connected(db)
+  return (await db.select().from(codeHosts).orderBy(codeHosts.createdAt)).map((r) => view(r, by.get(r.id) ?? []))
 }
 export async function getCodeHost(db: Db, id: string): Promise<CodeHostView> {
-  return view(await rowOf(db, id), (await counts(db)).get(id) ?? 0)
+  return view(await rowOf(db, id), (await connected(db)).get(id) ?? [])
 }
 
 /**
@@ -79,13 +85,13 @@ export async function addTokenHost(db: Db, input: { kind: CodeHostKind; name: st
   const capabilities = await probe(draft as Row)
   mustRead(capabilities, draft.name)
   const [row] = await db.insert(codeHosts).values({ ...draft, capabilities, tokenExpiresAt: expiry(capabilities), lastTestedAt: new Date() }).returning()
-  return view(row!, 0)
+  return view(row!, [])
 }
 
 /** Adds a GitHub App connection created by the manifest flow. It has no installation yet, so it is saved untested. */
 export async function addAppHost(db: Db, input: { name: string; baseUrl: string; credentials: Record<string, unknown> }): Promise<CodeHostView> {
   const [row] = await db.insert(codeHosts).values({ kind: 'github', name: input.name.trim(), baseUrl: cleanBaseUrl(input.baseUrl, 'github'), authKind: 'app', credentialsCiphertext: sealed(input.credentials), webhookMode: 'webhook' }).returning()
-  return view(row!, 0)
+  return view(row!, [])
 }
 
 export async function updateCodeHost(db: Db, id: string, patch: { name?: string; token?: string }): Promise<{ host: CodeHostView; credentialsChanged: boolean }> {
