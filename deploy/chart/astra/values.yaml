@@ -1,0 +1,95 @@
+# ASTRA on Kubernetes. Two values are required, plus the sign-in settings:
+#   baseUrl         the address people will use
+#   existingSecret  a Secret you create first (see below)
+# docs/deploy.md walks through an installation; docs/configuration.md explains every setting.
+
+image:
+  repository: astra
+  # Defaults to the chart's appVersion.
+  tag: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# More than one replica is safe: migrations take a database lock, and a scan runs on one replica at a time.
+replicaCount: 1
+
+# Required. The address people use to reach ASTRA, with no trailing slash, for example https://astra.example.com.
+baseUrl: ""
+
+# Required. Name of a Secret in the same namespace with these keys:
+#   ASTRA_SECRET              at least 32 random characters; signs sessions and encrypts stored keys
+#   DATABASE_URL              postgres://user:password@host:5432/database
+#   ASTRA_OIDC_CLIENT_SECRET  only for OIDC sign-in with a confidential client
+#   GITHUB_APP_CLIENT_SECRET  only for GitHub sign-in
+# The chart never creates or reads the Secret's values; the pod takes them by reference.
+existingSecret: ""
+
+auth:
+  # oidc or github.
+  mode: oidc
+  oidc:
+    issuer: ""
+    clientId: ""
+    # Members of this identity-provider group are ASTRA admins.
+    adminGroup: ""
+    groupsClaim: groups
+  github:
+    clientId: ""
+    # Web address of a GitHub Enterprise Server to sign in against. Empty means github.com.
+    url: ""
+
+# Optional. Teams and group mappings as YAML, applied at every start (the access file of docs/configuration.md).
+accessFile: ""
+
+# Optional. PEM certificates of a private certificate authority, for an identity provider, code host
+# or AI endpoint whose certificate public authorities do not vouch for (a self-managed GitLab, for example).
+extraCaCerts: ""
+
+banner:
+  # Fixes the marking banner from configuration. Empty leaves it to the admin area.
+  text: ""
+  color: ""
+
+# Where STIG releases may come from. Use "bundled,upload" on a network with no route to DISA.
+stigSources: ""
+
+service:
+  type: ClusterIP
+  port: 80
+
+ingress:
+  enabled: false
+  className: ""
+  host: ""
+  # Name of a TLS Secret for the host. Empty renders no tls block.
+  tlsSecretName: ""
+  # Live updates are a long-lived response and uploads reach 30 MB. With ingress-nginx, for example:
+  #   nginx.ingress.kubernetes.io/proxy-buffering: "off"
+  #   nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+  #   nginx.ingress.kubernetes.io/proxy-body-size: 30m
+  annotations: {}
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+# A scan holds a copy of the repository in memory and under /tmp while it runs.
+resources:
+  requests:
+    cpu: 250m
+    memory: 512Mi
+  limits:
+    memory: 2Gi
+
+# Size limit of the scratch space at /tmp, where a repository is unpacked during a scan.
+scratchSizeLimit: 2Gi
+
+# Extra environment variables, as a list of {name, value} or {name, valueFrom}. For example a proxy.
+additionalEnv: []
+
+podAnnotations: {}
+podLabels: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}

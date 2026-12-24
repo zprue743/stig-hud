@@ -259,6 +259,8 @@ export const scans = pgTable('scans', {
   tokenBudget: integer('token_budget').notNull(),
   /** How many times a restart has cut this scan off. A second time fails it rather than running it again. */
   interruptions: integer('interruptions').notNull().default(0),
+  /** Written every few seconds by the process running the scan, so another replica can tell a live scan from one that was cut off. */
+  heartbeatAt: timestamp('heartbeat_at', { withTimezone: true }),
   models: jsonb('models').notNull().default({}),
   packHash: text('pack_hash'),
   profileSnapshot: jsonb('profile_snapshot'),

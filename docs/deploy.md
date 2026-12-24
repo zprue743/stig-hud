@@ -17,6 +17,91 @@ Run ASTRA behind a reverse proxy that terminates TLS, and set `NUXT_PUBLIC_BASE_
 
 By default Compose publishes ASTRA on port 3000 of every interface and Postgres only on `127.0.0.1`. Change the host port with `ASTRA_PORT`. Set `ASTRA_DB_PASSWORD` before the first start.
 
+## On Kubernetes
+
+The Helm chart in `deploy/chart/astra` runs ASTRA on any Kubernetes cluster. It installs one Deployment, a Service and a ServiceAccount, and an Ingress if you ask for one. It does not install a database: point it at a Postgres that the cluster can reach, whether a managed database or one run by an operator. ASTRA is tested on Postgres 16 and 17. ASTRA needs one empty database and a user that owns it.
+
+**1. Put the image where the cluster can pull it.** There is no published image yet, so build it from this repository and push it to your registry:
+
+```sh
+docker build -t registry.example.com/astra:0.1.0 .
+docker push registry.example.com/astra:0.1.0
+```
+
+**2. Create the Secret.** It holds the two values that must stay private, plus the sign-in client secret if your identity provider uses one:
+
+```sh
+kubectl create namespace astra
+kubectl -n astra create secret generic astra \
+  --from-literal=ASTRA_SECRET="$(openssl rand -hex 32)" \
+  --from-literal=DATABASE_URL='postgres://astra:PASSWORD@postgres.example.com:5432/astra' \
+  --from-literal=ASTRA_OIDC_CLIENT_SECRET='...'
+```
+
+Keep a copy of `ASTRA_SECRET`: it encrypts the provider keys and code host tokens stored in the database. A password with characters such as `@` or `/` must be percent-encoded inside `DATABASE_URL`.
+
+**3. Write a values file.** This is a complete one for sign-in through an OpenID Connect provider:
+
+```yaml
+image:
+  repository: registry.example.com/astra
+  tag: 0.1.0
+baseUrl: https://astra.example.com
+existingSecret: astra
+auth:
+  mode: oidc
+  oidc:
+    issuer: https://sso.example.com/realms/main
+    clientId: astra
+    adminGroup: /ASTRA/Admins
+ingress:
+  enabled: true
+  className: nginx
+  host: astra.example.com
+  tlsSecretName: astra-tls
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-buffering: "off"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-body-size: 30m
+```
+
+Register `https://astra.example.com/auth/oidc` as the redirect address of the client at your identity provider, and have it put group names in the token (the claim is `groups` unless you set `auth.oidc.groupsClaim`). For GitHub sign-in set `auth.mode: github` and `auth.github.clientId` instead, and add `GITHUB_APP_CLIENT_SECRET` to the Secret. The three annotations are for ingress-nginx; any other ingress controller needs the same three things: no buffering of responses, a long read timeout, and request bodies of 30 MB. Leave `ingress.enabled` off if the cluster routes traffic another way, and send that traffic to the `astra` Service on its `http` port.
+
+**4. Install.**
+
+```sh
+helm install astra deploy/chart/astra -n astra -f values.yaml
+kubectl -n astra rollout status deployment/astra
+```
+
+The first start creates the tables and loads the bundled STIG release. The chart refuses to install, with a sentence saying what is missing, when the address, the Secret or the sign-in settings are absent.
+
+### Private certificate authorities
+
+If the identity provider, the code host or the model endpoint presents a certificate from your organization's own authority, give ASTRA that authority's certificate, or every call to it fails with a certificate error:
+
+```sh
+helm upgrade astra deploy/chart/astra -n astra -f values.yaml --set-file extraCaCerts=corporate-ca.pem
+```
+
+### Connecting a self-managed GitLab
+
+Nothing about GitLab goes in the values file. After the first sign-in, an admin opens **Admin, Code hosts**, chooses GitLab, and enters the server's address (for example `https://gitlab.example.com`) and an access token. A group or project access token is the usual choice (a group token covers every project in the group); it needs the `read_api` and `read_repository` scopes and at least the Reporter role on the projects to be scanned. **Test connection** confirms ASTRA can reach the server and read with that token. Then give repositories to teams under **Admin, Repositories**.
+
+Two things outside ASTRA must be true: pods in the cluster can open HTTPS connections to the GitLab server (check egress network policies and any proxy; a proxy goes in `additionalEnv` as `HTTPS_PROXY`), and the server's certificate is trusted (see above). ASTRA only reads from GitLab in this release: it downloads an archive of the commit being scanned and compares commits. GitLab support has been tested against simulated responses written from GitLab's API reference, not yet against a real server, so treat the first connection as a trial and report anything that does not match.
+
+### What the pod is allowed to do
+
+The container runs as user 1000 with a read-only root filesystem, no added capabilities, no privilege escalation and the default seccomp profile, which meets the `restricted` Pod Security Standard. Its only writable space is an `emptyDir` at `/tmp`, where a repository is unpacked for the length of a scan; `scratchSizeLimit` caps it. It does not use the Kubernetes API and mounts no service account token.
+
+### More than one replica
+
+`replicaCount` can be raised. Migrations take a database lock, scheduled jobs run once across all replicas, live updates reach every replica through the database, and a scan runs on one replica at a time. If the replica running a scan disappears, another notices within a few minutes and starts that scan again from the beginning.
+
+### Upgrading, backup and health
+
+Push the new image, change `image.tag`, and run `helm upgrade astra deploy/chart/astra -n astra -f values.yaml`. Migrations run as the new pods start. Backup is the Postgres database, as described under "Backup and restore"; nothing is stored in the cluster. The probes use `/api/health`.
+
 ## Backup and restore
 
 Back up the database. Nothing else is needed, apart from your `.env`, which holds `ASTRA_SECRET`: without the same secret, the provider keys and code host credentials in a restored database cannot be read.

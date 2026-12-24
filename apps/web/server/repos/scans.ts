@@ -327,21 +327,31 @@ export async function stopScan(db: Db, scanId: string): Promise<void> {
   await announceScan(db, scan, 'scan.finished')
 }
 
+/** How often the process running a scan says it is alive, and how long silence means it is gone. */
+export const HEARTBEAT_EVERY_MS = 20_000
+export const HEARTBEAT_STALE_MS = 3 * 60_000
+
 /**
- * Called when the worker starts: a scan left in `running` was cut off by a restart. It is queued
- * again and runs from the beginning, since its snapshot and conversation are gone.
+ * Finds scans that were cut off: marked `running`, but the process running them has not reported for
+ * a while (or never did). Such a scan is queued again and runs from the beginning, since its snapshot
+ * and conversation are gone. A scan another replica is still working on keeps reporting and is left alone.
+ * Runs when a worker starts and every minute after.
  */
-export async function resumeInterruptedScans(db: Db): Promise<number> {
-  const cut = await db.select().from(scans).where(eq(scans.state, 'running'))
+export async function resumeInterruptedScans(db: Db, now: Date = new Date()): Promise<number> {
+  const stale = new Date(now.getTime() - HEARTBEAT_STALE_MS)
+  const cut = (await db.select().from(scans).where(eq(scans.state, 'running')))
+    .filter((scan) => !running.has(scan.id) && (!scan.heartbeatAt || scan.heartbeatAt < stale))
   for (const scan of cut) {
-    if (running.has(scan.id)) continue
     // Cut off once is bad luck. Twice suggests the scan itself brings the process down, so it is not tried a third time.
     if (scan.interruptions >= 1) {
       await db.update(scans).set({ state: 'failed', error: 'The scan stopped unexpectedly twice and was not started again. The repository may be too large for this installation; try a scan of selected rules, or exclude large directories.', finishedAt: new Date(), updatedAt: new Date() }).where(eq(scans.id, scan.id))
       continue
     }
+    // Guarded on the count, so two replicas noticing the same scan queue it once.
+    const claimed = await db.update(scans).set({ state: 'queued', phase: null, counters: {}, tokensUsed: 0, error: null, heartbeatAt: null, interruptions: scan.interruptions + 1, updatedAt: new Date() })
+      .where(and(eq(scans.id, scan.id), eq(scans.state, 'running'), eq(scans.interruptions, scan.interruptions))).returning({ id: scans.id })
+    if (!claimed.length) continue
     await db.delete(scanEvents).where(eq(scanEvents.scanId, scan.id))
-    await db.update(scans).set({ state: 'queued', phase: null, counters: {}, tokensUsed: 0, error: null, interruptions: scan.interruptions + 1, updatedAt: new Date() }).where(eq(scans.id, scan.id))
     await scanDeps().enqueue(scan.id)
   }
   return cut.length

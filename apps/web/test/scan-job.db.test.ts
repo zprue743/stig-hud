@@ -5,7 +5,7 @@ import { MockLanguageModelV4 } from 'ai/test'
 import { and, eq } from 'drizzle-orm'
 import { afterEach, beforeAll, expect, test } from 'vitest'
 import { checklistItems, evidence, proposals, scanEvents, scans, systemProfiles, teams } from '../server/db/schema'
-import { runScanJob } from '../server/jobs/scan'
+import { beat, runScanJob } from '../server/jobs/scan'
 import { createChecklist, decideItem, listItems } from '../server/repos/checklists'
 import { getProfile, saveProfile } from '../server/repos/profiles'
 import { recordResults, resumeInterruptedScans, setScanDeps, startScan, stopScan, type ScanDeps } from '../server/repos/scans'
@@ -312,3 +312,48 @@ test('profiles keep one row per repository', async () => {
 })
 
 export type { ScanEvent }
+
+test('another replica starting up leaves a scan alone while its worker is still reporting', async () => {
+  const s = await setup()
+  const id = await start(s)
+  const now = new Date()
+  await db().update(scans).set({ state: 'running', phase: 'assess', heartbeatAt: new Date(now.getTime() - 20_000) }).where(eq(scans.id, id))
+  queued = []
+  expect(await resumeInterruptedScans(db(), now)).toBe(0)
+  expect(queued).toEqual([])
+  expect(await scanRow(id)).toMatchObject({ state: 'running', phase: 'assess' })
+})
+
+test('a scan whose worker has stopped reporting is queued again', async () => {
+  const s = await setup()
+  const id = await start(s)
+  const now = new Date()
+  await db().update(scans).set({ state: 'running', heartbeatAt: new Date(now.getTime() - 4 * 60_000) }).where(eq(scans.id, id))
+  queued = []
+  expect(await resumeInterruptedScans(db(), now)).toBe(1)
+  expect(queued).toEqual([id])
+})
+
+test('a running scan reports that it is alive from the moment it starts', async () => {
+  const s = await setup()
+  const id = await start(s)
+  const before = Date.now()
+  await runScanJob(db(), id)
+  const row = await scanRow(id)
+  expect(row.heartbeatAt).not.toBeNull()
+  expect(row.heartbeatAt!.getTime()).toBeGreaterThanOrEqual(before - 1000)
+})
+
+test('a scan stopped from another replica is noticed by the process running it', async () => {
+  const s = await setup()
+  const id = await start(s)
+  await db().update(scans).set({ state: 'running', heartbeatAt: new Date(0) }).where(eq(scans.id, id))
+  const controller = new AbortController()
+  await beat(db(), id, controller)
+  expect(controller.signal.aborted).toBe(false)
+  expect((await scanRow(id)).heartbeatAt!.getTime()).toBeGreaterThan(Date.now() - 5000)
+  // Another replica handles the Stop request: it has no handle on the running job, so it can only mark the row.
+  await db().update(scans).set({ state: 'stopped' }).where(eq(scans.id, id))
+  await beat(db(), id, controller)
+  expect(controller.signal.aborted).toBe(true)
+})

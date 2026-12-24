@@ -5,7 +5,7 @@ import { checklistItems, checklists, scanEvents, scans } from '../db/schema'
 import { getRules, getVersion } from '../repos/catalog'
 import { applyScanProfile, getProfile } from '../repos/profiles'
 import { reportModelFailure } from '../repos/providers'
-import { announceScan, lastCompletedCommit, recordResults, resolveScope, scanDeps, trackRunning, untrackRunning, type RoleModel } from '../repos/scans'
+import { announceScan, HEARTBEAT_EVERY_MS, lastCompletedCommit, recordResults, resolveScope, scanDeps, trackRunning, untrackRunning, type RoleModel } from '../repos/scans'
 import { getSettings } from '../repos/settings'
 import { NotFoundError } from '../utils/errors'
 
@@ -13,16 +13,28 @@ import { NotFoundError } from '../utils/errors'
 const ANNOUNCE_EVERY_MS = 500
 
 /**
+ * One heartbeat of a running scan: says it is alive, and notices when the scan is no longer `running`
+ * in the database, which is how a Stop handled by another replica reaches the process doing the work.
+ */
+export async function beat(db: Db, scanId: string, controller: AbortController): Promise<void> {
+  const alive = await db.update(scans).set({ heartbeatAt: new Date() }).where(and(eq(scans.id, scanId), eq(scans.state, 'running'))).returning({ id: scans.id })
+  if (!alive.length) controller.abort()
+}
+
+/**
  * Runs one queued scan from start to finish: fetch the commit, run the pipeline, keep its events,
  * turn its results into proposals. Every outcome, failure included, ends with the scan in a final
  * state and the fetched files removed.
  */
 export async function runScanJob(db: Db, scanId: string): Promise<void> {
-  const [scan] = await db.update(scans).set({ state: 'running', phase: null, error: null, updatedAt: new Date() }).where(and(eq(scans.id, scanId), eq(scans.state, 'queued'))).returning()
+  const [scan] = await db.update(scans).set({ state: 'running', phase: null, error: null, heartbeatAt: new Date(), updatedAt: new Date() }).where(and(eq(scans.id, scanId), eq(scans.state, 'queued'))).returning()
   if (!scan) return // Finished, stopped, or picked up by another worker.
   const d = scanDeps()
   const controller = new AbortController()
   trackRunning(scanId, controller)
+  // Tells other replicas this scan is alive, so none of them takes it for one cut off by a restart.
+  const heartbeat = setInterval(() => { void beat(db, scanId, controller).catch(() => {}) }, HEARTBEAT_EVERY_MS)
+  heartbeat.unref()
   await announceScan(db, scan, 'scan.progress')
 
   // Events arrive from several workers at once; they are written one at a time so `seq` is their order.
@@ -87,6 +99,7 @@ export async function runScanJob(db: Db, scanId: string): Promise<void> {
     console.error('[scan]', scanId, 'failed:', message)
     await db.update(scans).set({ state: controller.signal.aborted ? 'stopped' : 'failed', error: controller.signal.aborted ? null : message, finishedAt: new Date(), updatedAt: new Date() }).where(eq(scans.id, scanId))
   } finally {
+    clearInterval(heartbeat)
     untrackRunning(scanId)
     await workspace?.dispose().catch(() => {})
     await announceScan(db, scan, 'scan.finished').catch(() => {})

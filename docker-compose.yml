@@ -36,6 +36,14 @@ services:
       # Optional access file: put it beside this file as astra.access.yaml and set ASTRA_ACCESS_FILE=/config/astra.access.yaml in .env.
     volumes:
       - ./deploy/compose/config:/config:ro
+    # The app writes nowhere but /tmp, where a repository is unpacked during a scan.
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     restart: unless-stopped
 
 volumes:

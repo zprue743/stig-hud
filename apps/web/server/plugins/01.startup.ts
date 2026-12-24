@@ -66,8 +66,13 @@ export default defineNitroPlugin(async (nitro) => {
   await boss.work<{ scanId: string }>(SCAN_QUEUE, async (jobs) => {
     for (const job of jobs) await runScanJob(db, job.data.scanId)
   })
-  const resumed = await resumeInterruptedScans(db)
-  if (resumed) console.info(`[scan] ${resumed} scan(s) were cut off by a restart and have been queued again`)
+  const recover = async () => {
+    const resumed = await resumeInterruptedScans(db)
+    if (resumed) console.info(`[scan] ${resumed} scan(s) were cut off and have been looked at again`)
+  }
+  await recover()
+  // A scan cut off moments ago still looks alive; the check comes back for it. Safe on every replica.
+  await scheduleJob(boss, 'scan-recover', '* * * * *', recover)
   nitro.hooks.hook('close', stopBoss)
 
   // The LISTEN connection that feeds the live event streams.

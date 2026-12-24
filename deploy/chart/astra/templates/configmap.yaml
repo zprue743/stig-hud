@@ -1,0 +1,17 @@
+{{- if or .Values.accessFile .Values.extraCaCerts }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "astra.fullname" . }}-config
+  labels:
+    {{- include "astra.labels" . | nindent 4 }}
+data:
+  {{- with .Values.accessFile }}
+  astra.access.yaml: |
+    {{- . | nindent 4 }}
+  {{- end }}
+  {{- with .Values.extraCaCerts }}
+  ca.crt: |
+    {{- . | nindent 4 }}
+  {{- end }}
+{{- end }}

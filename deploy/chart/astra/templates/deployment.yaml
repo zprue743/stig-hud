@@ -1,0 +1,174 @@
+{{- include "astra.validate" . }}
+{{- $hasConfig := or .Values.accessFile .Values.extraCaCerts }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "astra.fullname" . }}
+  labels:
+    {{- include "astra.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "astra.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "astra.selectorLabels" . | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      annotations:
+        # Mounted configuration is read at start, so a change to it restarts the pods.
+        checksum/config: {{ printf "%s\n%s" .Values.accessFile .Values.extraCaCerts | sha256sum }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "astra.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      # A stopping pod is given time to let requests finish; a running scan is picked up again by another start.
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: astra
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          ports:
+            - name: http
+              containerPort: 3000
+              protocol: TCP
+          env:
+            - name: NUXT_PUBLIC_BASE_URL
+              value: {{ .Values.baseUrl | trimSuffix "/" | quote }}
+            - name: ASTRA_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.existingSecret }}
+                  key: ASTRA_SECRET
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.existingSecret }}
+                  key: DATABASE_URL
+            - name: ASTRA_OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.existingSecret }}
+                  key: ASTRA_OIDC_CLIENT_SECRET
+                  optional: true
+            - name: GITHUB_APP_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.existingSecret }}
+                  key: GITHUB_APP_CLIENT_SECRET
+                  optional: true
+            - name: ASTRA_AUTH_MODE
+              value: {{ .Values.auth.mode | quote }}
+            {{- if eq .Values.auth.mode "oidc" }}
+            - name: ASTRA_OIDC_ISSUER
+              value: {{ .Values.auth.oidc.issuer | quote }}
+            - name: ASTRA_OIDC_CLIENT_ID
+              value: {{ .Values.auth.oidc.clientId | quote }}
+            {{- with .Values.auth.oidc.adminGroup }}
+            - name: ASTRA_OIDC_ADMIN_GROUP
+              value: {{ . | quote }}
+            {{- end }}
+            - name: ASTRA_OIDC_GROUPS_CLAIM
+              value: {{ .Values.auth.oidc.groupsClaim | quote }}
+            {{- else }}
+            - name: GITHUB_APP_CLIENT_ID
+              value: {{ .Values.auth.github.clientId | quote }}
+            {{- with .Values.auth.github.url }}
+            - name: ASTRA_GITHUB_URL
+              value: {{ . | quote }}
+            {{- end }}
+            {{- end }}
+            {{- if .Values.accessFile }}
+            - name: ASTRA_ACCESS_FILE
+              value: /config/astra.access.yaml
+            {{- end }}
+            {{- if .Values.extraCaCerts }}
+            - name: NODE_EXTRA_CA_CERTS
+              value: /config/ca.crt
+            {{- end }}
+            {{- with .Values.banner.text }}
+            - name: ASTRA_BANNER_TEXT
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.banner.color }}
+            - name: ASTRA_BANNER_COLOR
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.stigSources }}
+            - name: ASTRA_STIG_SOURCES
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.additionalEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          # Migrations run before the server answers, so the first start can take a little while.
+          startupProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 20
+            failureThreshold: 3
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            {{- if $hasConfig }}
+            - name: config
+              mountPath: /config
+              readOnly: true
+            {{- end }}
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: {{ .Values.scratchSizeLimit }}
+        {{- if $hasConfig }}
+        - name: config
+          configMap:
+            name: {{ include "astra.fullname" . }}-config
+        {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

@@ -1,6 +1,9 @@
 # syntax=docker/dockerfile:1
 # ASTRA as one image: the web app, its API and its background jobs run in a single Node process.
 
+# The runtime base can be swapped for a hardened Node 22 image: --build-arg BASE_IMAGE=...
+ARG BASE_IMAGE=node:22-bookworm-slim
+
 FROM node:22-bookworm-slim AS build
 ENV CI=true
 WORKDIR /src
@@ -14,7 +17,7 @@ RUN pnpm install --frozen-lockfile
 COPY . .
 RUN pnpm build
 
-FROM node:22-bookworm-slim
+FROM ${BASE_IMAGE}
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     PORT=3000 \
@@ -25,7 +28,9 @@ WORKDIR /app
 COPY --from=build /src/apps/web/.output ./.output
 COPY --from=build /src/apps/web/server/db/migrations ./migrations
 COPY --from=build /src/packs ./packs
-USER node
+# Numeric, so Kubernetes can verify the container does not run as root. Nothing is written outside /tmp,
+# so the root filesystem can be read-only.
+USER 1000:1000
 EXPOSE 3000
 HEALTHCHECK --interval=15s --timeout=4s --start-period=40s --retries=5 \
   CMD ["node", "-e", "fetch('http://127.0.0.1:' + (process.env.PORT || 3000) + '/api/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
