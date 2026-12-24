@@ -23,7 +23,7 @@ const CHANGE = { '+': 'add', '-': 'del', ' ': 'same' } as const
 figcaption { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; margin-bottom: 6px; }
 .path { overflow-wrap: anywhere; }
 .empty { margin: 0; }
-.diff { margin: 0; padding: 10px 0; background: var(--astra-rail); border: 1px solid var(--astra-line); border-radius: var(--astra-radius-panel); overflow-x: auto; max-height: 70vh; font-size: 13px; line-height: 1.5; }
+.diff { margin: 0; padding: 10px 0; background: var(--astra-rail); border: 1px solid var(--astra-line); border-radius: var(--astra-radius-panel); overflow-x: auto; max-height: 70vh; font-size: 13px; line-height: 1.5; user-select: text; }
 .diff > span { display: block; padding: 0 12px; min-width: max-content; }
 .gap { color: var(--astra-muted); border-block: 1px dashed var(--astra-line); margin-block: 4px; user-select: none; }
 .sign { user-select: none; }

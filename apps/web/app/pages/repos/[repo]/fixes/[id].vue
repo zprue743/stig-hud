@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { fixStateLabel, fixWorking, type FixView } from '~/utils/fixes'
+import { fixNextSteps, fixStateLabel, fixWorking, type FixView } from '~/utils/fixes'
 
 const { repo, base, canRead, canFix } = await useRepoChecklist()
 if (!canRead) await navigateTo(base, { replace: true })
@@ -25,6 +25,8 @@ onMounted(async () => {
 
 const working = computed(() => fixWorking(f.value.state))
 const drafted = computed(() => f.value.state === 'verified' || f.value.state === 'verify_failed')
+// A draft that exists but has no finished re-check: the check can be run again without drafting again.
+const keptUnchecked = computed(() => f.value.changes.length > 0 && (f.value.state === 'failed' || (f.value.state === 'verify_failed' && !!f.value.error)))
 const opened = computed(() => ['pr_open', 'merged', 'closed'].includes(f.value.state))
 const Request = computed(() => `${f.value.requestName[0]!.toUpperCase()}${f.value.requestName.slice(1)}`)
 const counts = computed(() => ({ added: f.value.changes.reduce((n, c) => n + c.added, 0), removed: f.value.changes.reduce((n, c) => n + c.removed, 0) }))
@@ -35,7 +37,7 @@ const error = ref('')
 const guidance = ref('')
 const confirmOpen = ref(false)
 const confirmDiscard = ref(false)
-async function act(what: 'open-pr' | 'redraft' | 'discard', body: Record<string, unknown> = {}) {
+async function act(what: 'open-pr' | 'redraft' | 'recheck' | 'discard', body: Record<string, unknown> = {}) {
   busy.value = what
   error.value = ''
   try {
@@ -50,6 +52,21 @@ async function act(what: 'open-pr' | 'redraft' | 'discard', body: Record<string,
     confirmDiscard.value = false
   } finally {
     busy.value = ''
+  }
+}
+// The change as a patch: copied, or saved as a file for `git apply`.
+const patchUrl = `/api/fixes/${id}/patch`
+const { download, busy: saving, error: saveError } = useDownload()
+const copied = ref(false)
+async function copyPatch() {
+  error.value = ''
+  try {
+    const text = await $fetch<string>(patchUrl, { responseType: 'text' })
+    await navigator.clipboard.writeText(text)
+    copied.value = true
+    setTimeout(() => { copied.value = false }, 4000)
+  } catch {
+    error.value = 'The patch could not be copied. Download it instead.'
   }
 }
 const openIt = () => (f.value.state === 'verify_failed' ? (confirmOpen.value = true) : act('open-pr'))
@@ -71,17 +88,22 @@ const openIt = () => (f.value.state === 'verify_failed' ? (confirmOpen.value = t
       </div>
       <div v-if="canFix && (drafted || working || f.state === 'failed')" class="actions">
         <GhostButton class="btn" :disabled="!!busy" @click="confirmDiscard = true">Discard</GhostButton>
-        <GhostButton v-if="drafted" class="btn" data-variant="primary" :loading="busy === 'open-pr'" @click="openIt">Open {{ f.requestName }}</GhostButton>
+        <GhostButton v-if="drafted" class="btn" data-variant="primary" :loading="busy === 'open-pr'" :disabled="!f.canOpen" :title="f.canOpen ? undefined : 'This connection can only read code'" @click="openIt">Open {{ f.requestName }}</GhostButton>
       </div>
       <div v-else-if="opened && f.prUrl" class="actions">
         <a class="btn" data-variant="primary" :href="f.prUrl" rel="noopener">See the {{ f.requestName }}</a>
       </div>
     </div>
-    <p v-if="error" class="error-text" role="alert">{{ error }}</p>
+    <p v-if="error || saveError" class="error-text" role="alert">{{ error || saveError }}</p>
 
     <p v-if="working" class="notice" role="status">
-      {{ f.state === 'drafting' ? 'The model is reading the repository and drafting a change. This page updates when it is done.' : 'The change is drafted. ASTRA is re-assessing the rule against the changed code.' }}
+      {{ f.state === 'drafting' ? 'The model is reading the repository and drafting a change. This page updates when it is done.' : 'The change is drafted. ASTRA is re-assessing the rule against the changed code, which can take a few minutes. This page updates when it is done.' }}
+      <template v-if="f.state === 'verifying' && f.error"> {{ f.error }}</template>
     </p>
+    <div v-else-if="keptUnchecked" class="notice recheck" role="status">
+      <span><strong>The draft is kept, but its re-check did not finish.</strong> {{ f.state === 'failed' ? 'The work was interrupted by a restart.' : f.error }}</span>
+      <GhostButton v-if="canFix" class="btn" :loading="busy === 'recheck'" :disabled="!!busy" @click="act('recheck')">Run the re-check again</GhostButton>
+    </div>
     <div v-else-if="f.state === 'failed'" class="notice" role="status">
       <strong>Nothing was drafted.</strong> {{ f.error }}
     </div>
@@ -89,6 +111,10 @@ const openIt = () => (f.value.state === 'verify_failed' ? (confirmOpen.value = t
 
     <div class="layout">
       <div class="side">
+        <section class="panel" aria-labelledby="next-h">
+          <h2 id="next-h">What happens to this fix</h2>
+          <p v-for="(line, i) in fixNextSteps(f)" :key="i" class="next">{{ line }}</p>
+        </section>
         <section v-if="f.summary" class="panel" aria-labelledby="what-h">
           <h2 id="what-h">What changes</h2>
           <p class="summary">{{ f.summary }}</p>
@@ -143,6 +169,11 @@ const openIt = () => (f.value.state === 'verify_failed' ? (confirmOpen.value = t
         <div class="files-head">
           <h2 id="files-h">{{ f.changes.length }} {{ f.changes.length === 1 ? 'file' : 'files' }} changed</h2>
           <span class="muted">{{ counts.added }} {{ counts.added === 1 ? 'line' : 'lines' }} added, {{ counts.removed }} removed</span>
+          <div class="actions patch-actions">
+            <GhostButton class="btn" data-size="sm" @click="copyPatch">{{ copied ? 'Copied' : 'Copy patch' }}</GhostButton>
+            <GhostButton class="btn" data-size="sm" :loading="saving === patchUrl" @click="download(patchUrl)">Download patch</GhostButton>
+          </div>
+          <span class="visually-hidden" aria-live="polite">{{ copied ? 'The patch is on the clipboard.' : '' }}</span>
         </div>
         <DiffView v-for="c in f.changes" :key="c.path" :file="c" />
       </section>
@@ -168,6 +199,10 @@ const openIt = () => (f.value.state === 'verify_failed' ? (confirmOpen.value = t
 .files { min-width: 0; }
 .files-head { display: flex; flex-wrap: wrap; gap: 4px 12px; justify-content: space-between; align-items: baseline; margin-bottom: 10px; }
 .files-head h2 { margin: 0; }
+.recheck { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: space-between; }
+.next { margin: 0 0 6px; }
+.next:last-child { margin-bottom: 0; }
+.patch-actions { margin-left: auto; }
 .summary { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
 .checks li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; align-items: baseline; }

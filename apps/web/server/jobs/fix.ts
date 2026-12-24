@@ -1,4 +1,4 @@
-import { FACTS, FixEmptyError, scannable, overlayFor, scrub, type Fact, type FactValue } from '@astra/ai'
+import { FACTS, FixEmptyError, scannable, overlayFor, scrub, type Fact, type FactValue, type FixChange } from '@astra/ai'
 import { and, eq, inArray } from 'drizzle-orm'
 import type { Db } from '../db/client'
 import { checklistItems, evidence, fixes, repositories } from '../db/schema'
@@ -22,8 +22,10 @@ export async function beatFix(db: Db, fixId: string, controller: AbortController
  * touched: the result is a draft for a person to read.
  */
 export async function runFixJob(db: Db, fixId: string): Promise<void> {
-  const [fix] = await db.update(fixes).set({ heartbeatAt: new Date() }).where(and(eq(fixes.id, fixId), eq(fixes.state, 'drafting'))).returning()
+  const [fix] = await db.update(fixes).set({ heartbeatAt: new Date() }).where(and(eq(fixes.id, fixId), inArray(fixes.state, WORKING))).returning()
   if (!fix) return // Discarded, or already done.
+  // A fix that arrives already drafted has only its re-check left: after a restart, or when a person asks for it again.
+  const kept = fix.state === 'verifying' ? fix.changes as FixChange[] : null
   const d = fixDeps()
   const controller = new AbortController()
   const heartbeat = setInterval(() => { void beatFix(db, fixId, controller).catch(() => {}) }, HEARTBEAT_EVERY_MS)
@@ -31,7 +33,8 @@ export async function runFixJob(db: Db, fixId: string): Promise<void> {
   // Every write of the job is guarded, so a fix discarded meanwhile stays discarded.
   const save = (values: Partial<typeof fixes.$inferInsert>) => db.update(fixes).set(values).where(and(eq(fixes.id, fixId), inArray(fixes.state, WORKING)))
   let workspace: { dispose(): Promise<void> } | undefined
-  let tokens = 0
+  let tokens = kept ? fix.tokensUsed : 0
+  let drafted = !!kept
   try {
     const [repo] = await db.select().from(repositories).where(eq(repositories.id, fix.repositoryId))
     const checklist = repo && await activeChecklist(db, repo.id)
@@ -43,29 +46,40 @@ export async function runFixJob(db: Db, fixId: string): Promise<void> {
       .from(evidence).innerJoin(checklistItems, eq(checklistItems.id, evidence.checklistItemId)).where(and(eq(checklistItems.checklistId, checklist.id), eq(evidence.kind, 'code')))
     const byGroup = new Map(items.map((i) => [i.groupId, i]))
 
-    const snap = await d.snapshot(db, repo)
+    const snap = await d.snapshot(db, repo, kept ? fix.baseSha : undefined)
     workspace = snap.workspace
-    await save({ baseSha: snap.commit })
-
-    const findings = fix.groupIds.map((groupId) => {
-      const item = byGroup.get(groupId)
-      return {
-        groupId, findingDetails: item?.findingDetails ?? '',
-        citations: cited.filter((c) => c.itemId === item?.id && c.path).map((c) => ({ path: c.path!, startLine: c.startLine ?? 1, endLine: c.endLine ?? c.startLine ?? 1, quote: c.quote ?? '' })),
+    let changes: FixChange[]
+    if (kept) {
+      // The same commit with the kept draft laid over it.
+      for (const c of kept) {
+        if (c.after === null) snap.workspace.remove(c.path)
+        else snap.workspace.write(c.path, c.after)
       }
-    })
-    const budget = { limit: settings.defaultTokenBudget, used: 0 }
-    const skill = pack.skills.get('stig-fix')
-    if (!skill) throw new Error('This benchmark has no instructions for drafting fixes.')
-    const draft = await d.draft({
-      workspace: snap.workspace, rules: rules.filter((r) => fix.groupIds.includes(r.groupId)), findings, guidance: fix.guidance || undefined, skill, model: model.model, budget, profile: saved.notes || undefined, signal: controller.signal,
-    })
-    tokens = draft.tokens
-    await save({ state: 'verifying', title: draft.title, summary: draft.summary, changes: draft.changes, tokensUsed: tokens })
-    await announceFix(db, fixId)
+      changes = kept
+    } else {
+      await save({ baseSha: snap.commit })
+      const findings = fix.groupIds.map((groupId) => {
+        const item = byGroup.get(groupId)
+        return {
+          groupId, findingDetails: item?.findingDetails ?? '',
+          citations: cited.filter((c) => c.itemId === item?.id && c.path).map((c) => ({ path: c.path!, startLine: c.startLine ?? 1, endLine: c.endLine ?? c.startLine ?? 1, quote: c.quote ?? '' })),
+        }
+      })
+      const budget = { limit: settings.defaultTokenBudget, used: 0 }
+      const skill = pack.skills.get('stig-fix')
+      if (!skill) throw new Error('This benchmark has no instructions for drafting fixes.')
+      const draft = await d.draft({
+        workspace: snap.workspace, rules: rules.filter((r) => fix.groupIds.includes(r.groupId)), findings, guidance: fix.guidance || undefined, skill, model: model.model, budget, profile: saved.notes || undefined, signal: controller.signal,
+      })
+      tokens = draft.tokens
+      changes = draft.changes
+      await save({ state: 'verifying', title: draft.title, summary: draft.summary, changes: draft.changes, tokensUsed: tokens })
+      drafted = true
+      await announceFix(db, fixId)
+    }
 
     // Re-assess on the changed copy: the fixed rules, and any other rule that rests on a file the fix touched.
-    const changed = new Set(draft.changes.map((c) => c.path))
+    const changed = new Set(changes.map((c) => c.path))
     const itemGroup = new Map(items.map((i) => [i.id, i.groupId]))
     const resting = [...new Set(cited.filter((c) => c.path && changed.has(c.path)).map((c) => itemGroup.get(c.itemId!)!))]
     const assessable = new Set(rules.filter((r) => scannable(overlayFor(r, pack))).map((r) => r.groupId))
@@ -90,7 +104,9 @@ export async function runFixJob(db: Db, fixId: string): Promise<void> {
   } catch (err) {
     const message = err instanceof FixEmptyError ? err.message : scrub(err instanceof Error ? err.message : String(err))
     if (!(err instanceof FixEmptyError)) console.error('[fix]', fixId, 'failed:', message)
-    await save({ state: 'failed', error: message, tokensUsed: tokens })
+    // A draft that exists is kept when only its re-check went wrong.
+    if (drafted) await save({ state: 'verify_failed', verify: { fixed: [], worse: [], unconfirmed: fix.groupIds }, error: `The re-check did not finish: ${message}`, tokensUsed: tokens })
+    else await save({ state: 'failed', error: message, tokensUsed: tokens })
   } finally {
     clearInterval(heartbeat)
     await workspace?.dispose().catch(() => {})

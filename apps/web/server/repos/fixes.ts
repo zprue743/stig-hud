@@ -1,6 +1,7 @@
 import { branchName, draftFix as realDraftFix, pullRequestBody, runScan as realRunScan, type FixChange, type Model, type ModelRoleName, type Pack, type ScanInput, type ScanResult, type Workspace } from '@astra/ai'
 import { structuredPatch } from 'diff'
-import { and, desc, eq, inArray, sql } from 'drizzle-orm'
+import { patchOf } from './fix-patch'
+import { and, desc, eq, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm'
 import type { Db } from '../db/client'
 import { checklistItems, codeHosts, fixes, repositories, users } from '../db/schema'
 import { codeHostFor } from '../codehost'
@@ -36,7 +37,8 @@ export interface FixDeps {
   pack?: (slug: string) => Promise<Pack>
   model?: (db: Db) => Promise<{ model: Model; label: string }>
   verifyModels?: (db: Db) => Promise<Record<ModelRoleName, RoleModel>>
-  snapshot?: (db: Db, repo: RepoRow) => Promise<FixSnapshot>
+  /** The default branch as it is now, or the given commit when a kept draft is checked again. */
+  snapshot?: (db: Db, repo: RepoRow, commit?: string) => Promise<FixSnapshot>
   draft?: typeof realDraftFix
   runScan?: (input: ScanInput) => Promise<ScanResult>
   host?: (db: Db, codeHostId: string) => Promise<CodeHost>
@@ -48,9 +50,9 @@ export function setFixDeps(d: FixDeps): void {
 
 export const repoRef = (repo: RepoRow): RepoRef => ({ codeHostId: repo.codeHostId!, externalId: repo.externalId, fullPath: repo.fullPath, installationId: repo.installationId ?? undefined })
 
-async function defaultSnapshot(db: Db, repo: RepoRow): Promise<FixSnapshot> {
+async function defaultSnapshot(db: Db, repo: RepoRow, at?: string): Promise<FixSnapshot> {
   const host = await codeHostFor(db, repo.codeHostId!)
-  const commit = await host.resolveRef(repoRef(repo), repo.defaultBranch)
+  const commit = at ?? await host.resolveRef(repoRef(repo), repo.defaultBranch)
   const settings = await getSettings(db)
   return { commit, workspace: await fetchSnapshot(host, repoRef(repo), commit, { exclude: [...ALWAYS_EXCLUDED, ...settings.exclusionGlobs] }) }
 }
@@ -176,12 +178,34 @@ export async function refreshFixRequest(db: Db, fixId: string): Promise<FixView>
   return (await getFix(db, fixId))!
 }
 
-/** Marks as failed the fixes whose worker went away (a restart). Run by every replica; the guarded update lets one of them win. */
+export const RECHECK_RESUMED = 'The re-check was interrupted and is running again.'
+/**
+ * Looks after the fixes whose worker went away (a restart). A draft that was never finished fails. A finished draft whose
+ * re-check was cut off is kept: the re-check runs again by itself once, and after a second cut it is left for a person
+ * to run. Run by every replica; the guarded updates let one of them win.
+ */
 export async function failInterruptedFixes(db: Db, now: Date = new Date()): Promise<number> {
+  const stale = sql`coalesce(${fixes.heartbeatAt}, ${fixes.createdAt}) < ${new Date(now.getTime() - FIX_STALE_MS)}`
   const cut = await db.update(fixes).set({ state: 'failed', error: 'Drafting was interrupted by a restart. Draft it again.' })
-    .where(and(inArray(fixes.state, WORKING), sql`coalesce(${fixes.heartbeatAt}, ${fixes.createdAt}) < ${new Date(now.getTime() - FIX_STALE_MS)}`)).returning({ id: fixes.id })
-  for (const f of cut) await announceFix(db, f.id)
-  return cut.length
+    .where(and(eq(fixes.state, 'drafting'), stale)).returning({ id: fixes.id })
+  const resumed = await db.update(fixes).set({ error: RECHECK_RESUMED, heartbeatAt: now })
+    .where(and(eq(fixes.state, 'verifying'), isNull(fixes.error), stale)).returning({ id: fixes.id })
+  for (const f of resumed) await fixDeps().enqueue(f.id)
+  const left = await db.update(fixes).set({ state: 'verify_failed', verify: sql`jsonb_build_object('fixed', '[]'::jsonb, 'worse', '[]'::jsonb, 'unconfirmed', to_jsonb(${fixes.groupIds}))`, error: 'The re-check was interrupted twice and did not finish. The draft is kept. Run the re-check again.' })
+    .where(and(eq(fixes.state, 'verifying'), isNotNull(fixes.error), stale)).returning({ id: fixes.id })
+  for (const f of [...cut, ...resumed, ...left]) await announceFix(db, f.id)
+  return cut.length + resumed.length + left.length
+}
+
+/** Runs the re-check of a kept draft again, without drafting again. */
+export async function recheckFix(db: Db, fixId: string): Promise<void> {
+  const row = await rowOf(db, fixId)
+  await assertWithinMonthlyLimit(db, row.repositoryId)
+  const claimed = await db.update(fixes).set({ state: 'verifying', verify: null, error: null, heartbeatAt: new Date() })
+    .where(and(eq(fixes.id, fixId), inArray(fixes.state, [...DRAFTED, 'failed']), sql`jsonb_array_length(${fixes.changes}) > 0`, ne(fixes.baseSha, ''))).returning({ id: fixes.id })
+  if (!claimed.length) throw new ConflictError(WORKING.includes(row.state as FixState) ? 'This fix is still being worked on.' : (row.changes as FixChange[]).length === 0 ? 'There is no draft to check. Draft the fix again.' : 'This fix is finished and cannot be checked again.')
+  await fixDeps().enqueue(fixId)
+  await announceFix(db, fixId)
 }
 
 /** One changed file as the review screen draws it: the lines that change with three lines around each place. */
@@ -203,6 +227,8 @@ export interface FixSummary {
 }
 export interface FixView extends FixSummary {
   summary: string; guidance: string; error: string | null; baseSha: string; branch: string | null; defaultBranch: string; changes: FileDiff[]; verify: FixVerify | null; tokensUsed: number
+  /** Whether the connection may write, so a request can be opened from here. */
+  canOpen: boolean
   rules: { groupId: string; title: string; severity: string }[]
 }
 
@@ -211,12 +237,18 @@ const summaryOf = (f: FixRow, kind: string | null, name: string | null): FixSumm
   id: f.id, repositoryId: f.repositoryId, groupIds: f.groupIds, title: f.title, state: f.state as FixState, files: (f.changes as FixChange[]).length, prNumber: f.prNumber, prUrl: f.prUrl,
   requestName: requestName(kind), createdAt: f.createdAt, updatedAt: f.updatedAt, createdByName: name,
 })
-const joined = (db: Db) => db.select({ fix: fixes, kind: codeHosts.kind, name: users.name, defaultBranch: repositories.defaultBranch }).from(fixes)
+const joined = (db: Db) => db.select({ fix: fixes, kind: codeHosts.kind, capabilities: codeHosts.capabilities, name: users.name, defaultBranch: repositories.defaultBranch }).from(fixes)
   .innerJoin(repositories, eq(repositories.id, fixes.repositoryId)).leftJoin(codeHosts, eq(codeHosts.id, repositories.codeHostId)).leftJoin(users, eq(users.id, fixes.createdBy))
 
 export async function listFixes(db: Db, repositoryId: string, limit = 100): Promise<FixSummary[]> {
   const rows = await joined(db).where(eq(fixes.repositoryId, repositoryId)).orderBy(desc(fixes.createdAt)).limit(limit)
   return rows.map((r) => summaryOf(r.fix, r.kind, r.name))
+}
+
+/** The drafted change as a patch for `git apply`, with the name to save it under. */
+export async function fixPatch(db: Db, fixId: string): Promise<{ name: string; text: string }> {
+  const row = await rowOf(db, fixId)
+  return { name: `${branchName(row.groupIds, row.title).replace(/\//g, '-')}.patch`, text: patchOf(row.changes as FixChange[]) }
 }
 
 export async function getFix(db: Db, fixId: string): Promise<FixView | null> {
@@ -228,5 +260,6 @@ export async function getFix(db: Db, fixId: string): Promise<FixView | null> {
   return {
     ...summaryOf(r.fix, r.kind, r.name), summary: r.fix.summary, guidance: r.fix.guidance, error: r.fix.error, baseSha: r.fix.baseSha, branch: r.fix.branch, defaultBranch: r.defaultBranch,
     changes: (r.fix.changes as FixChange[]).map(fileDiff), verify: r.fix.verify as FixVerify | null, tokensUsed: r.fix.tokensUsed, rules,
+    canOpen: (r.capabilities as { write?: boolean } | null)?.write === true,
   }
 }

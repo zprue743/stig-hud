@@ -8,7 +8,7 @@ import type { ChangeRequestInput } from '../server/codehost/types'
 import { checklistItems, codeHosts, evidence, fixes, proposals, repositories, scans, teams } from '../server/db/schema'
 import { runFixJob } from '../server/jobs/fix'
 import { createChecklist, decideItem, listItems } from '../server/repos/checklists'
-import { discardFix, failInterruptedFixes, getFix, listFixes, openFixRequest, redraftFix, refreshFixRequest, setFixDeps, startFix, type FixDeps } from '../server/repos/fixes'
+import { discardFix, failInterruptedFixes, getFix, recheckFix, listFixes, openFixRequest, redraftFix, refreshFixRequest, setFixDeps, startFix, type FixDeps } from '../server/repos/fixes'
 import { ConflictError } from '../server/utils/errors'
 import { signInAs } from './helpers/app'
 import { useTestDb } from './helpers/db'
@@ -118,6 +118,74 @@ test('a fix cut off by a restart is marked failed, and one still being worked on
   expect((await fixRow(live)).state).toBe('drafting')
 })
 
+/** A workspace that remembers what was written to it, for the re-check of a kept draft. */
+function recordingWorkspace() {
+  const written: Record<string, string | null> = {}
+  return { written, workspace: { write: (p: string, c: string) => { written[p] = c }, remove: (p: string) => { written[p] = null }, dispose: async () => { disposed++ } } as never }
+}
+
+test('a re-check cut off by a restart runs again by itself on the kept draft, without drafting again', async () => {
+  const s = await setup()
+  const id = await startFix(db(), { repositoryId: s.repositoryId, groupIds: [COOKIE] }, s.userId)
+  // The process dies in the middle of the re-check: the draft is saved, the state is verifying, the heartbeat stops.
+  setFixDeps(deps({ runScan: async () => { throw new Error('gone') } }))
+  await runFixJob(db(), id)
+  await db().update(fixes).set({ state: 'verifying', verify: null, error: null, heartbeatAt: new Date(Date.now() - 10 * 60_000) }).where(eq(fixes.id, id))
+  queued = []
+
+  expect(await failInterruptedFixes(db())).toBe(1)
+  expect(await fixRow(id)).toMatchObject({ state: 'verifying', changes: CHANGES, error: expect.stringMatching(/interrupted.*running again/i) })
+  expect(queued).toEqual([id])
+
+  const ws = recordingWorkspace()
+  let askedFor: string | undefined
+  let drafts = 0
+  setFixDeps(deps({ snapshot: async (_db, _repo, commit) => { askedFor = commit; return { commit: commit ?? COMMIT, workspace: ws.workspace } }, draft: async () => { drafts++; throw new Error('must not draft again') } }))
+  await runFixJob(db(), id)
+  expect(drafts).toBe(0)
+  expect(askedFor).toBe(COMMIT)
+  expect(ws.written).toEqual({ 'src/server.ts': 'httpOnly: true,\n', 'test/cookie.test.ts': 'test()\n' })
+  expect(await fixRow(id)).toMatchObject({ state: 'verified', verify: { fixed: [COOKIE] }, error: null, tokensUsed: 1300 })
+})
+
+test('a re-check cut off a second time keeps the draft and says the check did not finish', async () => {
+  const s = await setup()
+  const id = await startFix(db(), { repositoryId: s.repositoryId, groupIds: [COOKIE] }, s.userId)
+  await runFixJob(db(), id)
+  const old = new Date(Date.now() - 10 * 60_000)
+  await db().update(fixes).set({ state: 'verifying', verify: null, error: null, heartbeatAt: old }).where(eq(fixes.id, id))
+  await failInterruptedFixes(db())
+  await db().update(fixes).set({ heartbeatAt: old }).where(eq(fixes.id, id))
+  queued = []
+  await failInterruptedFixes(db())
+  expect(queued).toEqual([])
+  expect(await fixRow(id)).toMatchObject({ state: 'verify_failed', changes: CHANGES, verify: { fixed: [], worse: [], unconfirmed: [COOKIE] }, error: expect.stringMatching(/re-check.*did not finish/i) })
+})
+
+test('a re-check that fails keeps the draft, and the re-check alone can be run again', async () => {
+  const s = await setup()
+  const id = await startFix(db(), { repositoryId: s.repositoryId, groupIds: [COOKIE] }, s.userId)
+  setFixDeps(deps({ runScan: async () => { throw new Error('The provider did not answer.') } }))
+  await runFixJob(db(), id)
+  expect(await fixRow(id)).toMatchObject({ state: 'verify_failed', changes: CHANGES, verify: { unconfirmed: [COOKIE] }, error: expect.stringMatching(/re-check did not finish.*provider did not answer/i) })
+
+  queued = []
+  const ws = recordingWorkspace()
+  setFixDeps(deps({ snapshot: async (_db, _repo, commit) => ({ commit: commit ?? COMMIT, workspace: ws.workspace }), draft: async () => { throw new Error('must not draft again') } }))
+  await recheckFix(db(), id)
+  expect(queued).toEqual([id])
+  expect(await fixRow(id)).toMatchObject({ state: 'verifying', verify: null, error: null })
+  await runFixJob(db(), id)
+  expect(await fixRow(id)).toMatchObject({ state: 'verified', changes: CHANGES })
+
+  // A draft left as failed by an older version, with its changes kept, can be re-checked too. One with no changes cannot.
+  await db().update(fixes).set({ state: 'failed', error: 'Drafting was interrupted by a restart. Draft it again.' }).where(eq(fixes.id, id))
+  await recheckFix(db(), id)
+  expect((await fixRow(id)).state).toBe('verifying')
+  await db().update(fixes).set({ state: 'failed', changes: [] }).where(eq(fixes.id, id))
+  await expect(recheckFix(db(), id)).rejects.toThrow(ConflictError)
+})
+
 test('a fix is not verified when the rule is still open, or when another rule gets worse', async () => {
   const s = await setup()
   await decideItem(db(), (await s.item(SAML)).id, s.reviewer, { status: 'not_a_finding', findingDetails: '', comments: 'Checked by hand.' })
@@ -211,6 +279,26 @@ test('the review screen gets each file as the lines that change, not as two whol
     { path: 'src/server.ts', kind: 'changed', added: 1, removed: 1, hunks: [{ at: 1, lines: [{ sign: '-', text: 'httpOnly: false,' }, { sign: '+', text: 'httpOnly: true,' }] }] },
     { path: 'test/cookie.test.ts', kind: 'new', added: 1, removed: 0, hunks: [{ at: 1, lines: [{ sign: '+', text: 'test()' }] }] },
   ])
+})
+
+test('a drafted fix can be taken as a patch by anyone who can read it, and says whether a request can be opened', async () => {
+  const s = await setup()
+  const id = await startFix(db(), { repositoryId: s.repositoryId, groupIds: [COOKIE] }, s.userId)
+  await runFixJob(db(), id)
+
+  const viewer = await signInAs(db(), { teams: { [s.teamId]: 'viewer' } })
+  const patch = await viewer.send('GET', `/api/fixes/${id}/patch`)
+  expect(patch.status).toBe(200)
+  expect(String(patch.body)).toContain('diff --git a/src/server.ts b/src/server.ts')
+  expect(String(patch.body)).toContain('+httpOnly: true,')
+  expect(String(patch.body)).toContain('new file mode 100644')
+  const outsider = await signInAs(db(), { teams: { [await seedTeam(db(), 'Elsewhere')]: 'lead' } })
+  expect((await outsider.send('GET', `/api/fixes/${id}/patch`)).status).toBe(404)
+
+  await db().update(codeHosts).set({ capabilities: { read: true, write: false } })
+  expect((await getFix(db(), id))!.canOpen).toBe(false)
+  await db().update(codeHosts).set({ capabilities: { read: true, write: true } })
+  expect((await getFix(db(), id))!.canOpen).toBe(true)
 })
 
 test('the screens say merge request for a GitLab repository', async () => {

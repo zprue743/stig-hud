@@ -7,19 +7,20 @@ export interface FileDiff { path: string; kind: 'new' | 'deleted' | 'changed'; a
 export interface FixView extends FixSummary {
   summary: string; guidance: string; error: string | null; baseSha: string; branch: string | null; defaultBranch: string; tokensUsed: number
   changes: FileDiff[]
+  canOpen: boolean
   verify: { fixed: string[]; worse: string[]; unconfirmed: string[] } | null
   rules: { groupId: string; title: string; severity: 'high' | 'medium' | 'low' }[]
 }
 
 /** What a fix's state reads as. The opened states name the request the way the code host does. */
-export function fixStateLabel(f: Pick<FixSummary, 'state' | 'requestName' | 'prNumber'>): string {
+export function fixStateLabel(f: Pick<FixSummary, 'state' | 'requestName' | 'prNumber'> & { files?: number }): string {
   const request = `${f.requestName[0]!.toUpperCase()}${f.requestName.slice(1)}${f.prNumber ? ` ${f.prNumber}` : ''}`
   switch (f.state) {
     case 'drafting': return 'Drafting'
     case 'verifying': return 'Re-assessing the change'
     case 'verified': return 'Ready to open'
     case 'verify_failed': return 'Drafted, not confirmed'
-    case 'failed': return 'Nothing drafted'
+    case 'failed': return f.files ? 'Drafted, not checked' : 'Nothing drafted'
     case 'pr_open': return `${request} open`
     case 'merged': return `${request} merged`
     case 'closed': return `${request} closed`
@@ -27,3 +28,26 @@ export function fixStateLabel(f: Pick<FixSummary, 'state' | 'requestName' | 'prN
   }
 }
 export const fixWorking = (s: FixState) => s === 'drafting' || s === 'verifying'
+
+/**
+ * What has happened to a fix's code so far and what the reader can do with it, in plain sentences.
+ * ASTRA never writes to a repository until someone opens a request, and never merges one.
+ */
+export function fixNextSteps(f: Pick<FixView, 'state' | 'requestName' | 'canOpen' | 'defaultBranch' | 'branch'> & { files?: number }): string[] {
+  const untouched = 'Nothing has been written to your repository.'
+  const patch = 'Download the patch and run git apply in your checkout to try the change locally.'
+  switch (f.state) {
+    case 'drafting': return [untouched, 'When the draft is ready you choose what happens to it.']
+    case 'verifying': return [untouched, `When the check finishes you can open a draft ${f.requestName} from here, or apply the change yourself. ${patch}`]
+    case 'verified': case 'verify_failed': return f.canOpen
+      ? [untouched, `"Open ${f.requestName}" puts the change on a new branch and opens a draft ${f.requestName} into ${f.defaultBranch}. ASTRA never merges it.`, `Or apply it yourself. ${patch}`]
+      : [untouched, `This connection can only read code, so ASTRA cannot open a ${f.requestName}. An admin can give it write access under Admin, Code hosts.`, patch]
+    case 'pr_open': return [`The change is on the branch ${f.branch ?? 'made for it'} as a draft ${f.requestName}. Review and merge it on the code host. ASTRA never merges it.`]
+    case 'merged': return [`The ${f.requestName} was merged. Run a scan of ${f.defaultBranch} to propose the new status.`]
+    case 'closed': return [`The ${f.requestName} was closed without merging. Its branch is still on the code host until someone deletes it.`]
+    case 'failed': return f.files
+      ? [untouched, `The draft is kept, but its re-check did not run. Run the re-check again to keep this draft, or ask for another one. ${patch}`]
+      : [untouched, 'Ask for another draft below, or discard this one.']
+    default: return [untouched]
+  }
+}
