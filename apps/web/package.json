@@ -18,6 +18,7 @@
     "@astra/ai": "workspace:*",
     "@astra/core": "workspace:*",
     "@fontsource-variable/public-sans": "^5.3.1",
+    "@fontsource-variable/unbounded": "^5.3.1",
     "@fontsource/ibm-plex-mono": "^5.3.2",
     "@ghostvue/nuxt": "0.7.0",
     "@ghostvue/themes": "0.7.0",

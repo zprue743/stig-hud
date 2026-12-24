@@ -32,7 +32,7 @@ async function move() {
 <template>
   <section class="panel" aria-labelledby="repos-h">
     <h2 id="repos-h">Repositories</h2>
-    <p class="muted">Every repository and the team that owns it. A repository belongs to one team. Moving one is written to the audit log.</p>
+    <p class="muted">Each repository belongs to one team. Moves are logged.</p>
     <p v-if="error" class="error-text" role="alert">{{ error }}</p>
     <p v-if="repos.length === 0" class="muted">No repositories yet.</p>
     <div v-else class="table-scroll">

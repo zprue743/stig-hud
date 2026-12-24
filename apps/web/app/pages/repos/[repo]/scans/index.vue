@@ -99,7 +99,7 @@ const factCount = computed(() => Object.keys(profile.value?.facts ?? {}).length)
     <div class="page-head">
       <div>
         <h1>Scans</h1>
-        <p class="lede">A scan reads the repository, proposes a status for each rule it can check, and waits for your review. It never changes a status itself.</p>
+        <p class="lede">A scan proposes a status for each rule. Nothing changes until you accept it.</p>
       </div>
     </div>
 
@@ -132,7 +132,6 @@ const factCount = computed(() => Object.keys(profile.value?.facts ?? {}).length)
         <GhostField class="field">
           <GhostFieldLabel>Branch, tag or commit</GhostFieldLabel>
           <GhostFieldControl v-slot="f"><input v-bind="f" v-model="form.ref" class="input mono" :placeholder="options.defaultBranch" autocomplete="off" spellcheck="false"></GhostFieldControl>
-          <GhostFieldDescription>Leave empty for {{ options.defaultBranch }}.</GhostFieldDescription>
         </GhostField>
 
         <div class="field">
@@ -143,8 +142,8 @@ const factCount = computed(() => Object.keys(profile.value?.facts ?? {}).length)
             <GhostSegmentedControlItem value="unevaluated" class="btn" :disabled="!unevaluated.length">Rules not evaluated yet ({{ unevaluated.length }})</GhostSegmentedControlItem>
             <GhostSegmentedControlItem value="rules" class="btn">Selected rules</GhostSegmentedControlItem>
           </GhostSegmentedControl>
-          <p v-if="form.scope === 'unevaluated'" class="muted hint">The rules that have no status, no proposal and no scan result yet, including the ones an earlier scan ran out of tokens for.</p>
-          <p v-if="!options.lastCompleted" class="muted hint">Scanning only what changed needs one completed scan first.</p>
+          <p v-if="form.scope === 'unevaluated'" class="muted hint">Rules with no status, proposal or scan result yet.</p>
+          <p v-if="!options.lastCompleted" class="muted hint">Needs one completed scan first.</p>
         </div>
 
         <fieldset v-if="form.scope === 'rules'" class="picker">
@@ -178,12 +177,12 @@ const factCount = computed(() => Object.keys(profile.value?.facts ?? {}).length)
           <span id="depth-l" class="lbl">Depth</span>
           <GhostSegmentedControl v-model="form.depth" aria-labelledby="depth-l" class="choices">
             <GhostSegmentedControlItem value="standard" class="btn">Standard</GhostSegmentedControlItem>
-            <GhostSegmentedControlItem value="deep" class="btn">Deep, with a second review of every result</GhostSegmentedControlItem>
+            <GhostSegmentedControlItem value="deep" class="btn">Deep (second review)</GhostSegmentedControlItem>
           </GhostSegmentedControl>
         </div>
 
         <GhostField class="field">
-          <GhostFieldLabel>Stop when the scan has used this many tokens</GhostFieldLabel>
+          <GhostFieldLabel>Token limit</GhostFieldLabel>
           <GhostFieldControl v-slot="f"><input v-bind="f" v-model.number="form.budget" class="input" type="number" min="10000" step="10000" inputmode="numeric"></GhostFieldControl>
           <p v-if="estimate" class="muted hint" :data-over="estimate.tokens > form.budget">
             Earlier scans here used about {{ compact(perRule ?? 0) }} tokens a rule, so {{ estimate.count }} {{ estimate.count === 1 ? 'rule needs' : 'rules need' }} about {{ compact(estimate.tokens) }}.
@@ -205,7 +204,7 @@ const factCount = computed(() => Object.keys(profile.value?.facts ?? {}).length)
         <p v-if="error" class="error-text" role="alert">{{ error }}</p>
         <div class="actions"><GhostButton type="submit" class="btn" data-variant="primary" :loading="starting" :disabled="!canStart">Start scan</GhostButton></div>
       </form>
-      <p v-else-if="!canScan" class="panel muted">Your role can read scans. A reviewer or team lead starts them.</p>
+      <p v-else-if="!canScan" class="panel muted">Read only. A reviewer or team lead starts scans.</p>
     </div>
     <RepoAutomation class="automation" :repo-id="repoId" :can-manage="canManage" :can-sync="canFix" />
   </div>

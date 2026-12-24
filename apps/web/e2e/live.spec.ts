@@ -19,13 +19,13 @@ test('a change made in one browser shows in another without reloading, and after
 
   await first.goto(`/repos/${repo.id}/checklist/V-222607`)
   await first.getByRole('group', { name: 'Status' }).getByRole('button', { name: 'Open' }).click()
-  await first.getByLabel('Finding details, exported to the checklist').fill('Seen live.')
+  await first.getByLabel('Finding details').fill('Seen live.')
   await first.getByRole('button', { name: 'Save decision' }).click()
   await expect(first.getByText('Saved as Open.')).toBeVisible()
   await expect(row).toContainText('Open', { timeout: 2000 })
 
   await second.goto(`/repos/${repo.id}`)
-  const openTile = second.getByRole('link', { name: /Open findings/ })
+  const openTile = second.getByRole('group', { name: 'Counts' }).getByRole('link').first()
   await expect(openTile).toContainText('1')
 
   // While the second browser is offline the first changes the rule again; the second catches up when it is back.
@@ -53,11 +53,11 @@ test('two people editing the same rule: the second is told and nothing is overwr
 
   await b.getByLabel('Comments').fill('My half-written note.')
   await a.getByRole('group', { name: 'Status' }).getByRole('button', { name: 'Open' }).click()
-  await a.getByLabel('Finding details, exported to the checklist').fill('First writer.')
+  await a.getByLabel('Finding details').fill('First writer.')
   await a.getByRole('button', { name: 'Save decision' }).click()
 
-  await expect(b.getByText('Someone else changed this rule while you were editing.')).toBeVisible()
+  await expect(b.getByText('Someone else changed this rule.')).toBeVisible()
   await expect(b.getByLabel('Comments')).toHaveValue('My half-written note.')
   await b.getByRole('button', { name: 'Show their change' }).click()
-  await expect(b.getByLabel('Finding details, exported to the checklist')).toHaveValue('First writer.')
+  await expect(b.getByLabel('Finding details')).toHaveValue('First writer.')
 })

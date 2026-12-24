@@ -32,7 +32,7 @@ const revoke = (grantId: string) => run(() => api(`/api/admin/grants/${grantId}`
 <template>
   <section class="panel" aria-labelledby="people-h">
     <h2 id="people-h">People</h2>
-    <p class="muted">Everyone who has signed in. To add someone who has not signed in yet, invite them from a team's page.</p>
+    <p class="muted">Everyone who has signed in. Invite new people from a team's page.</p>
     <p v-if="error" class="error-text" role="alert">{{ error }}</p>
     <div class="people">
       <article v-for="p in people" :key="p.id" class="person" :data-inactive="!p.active">

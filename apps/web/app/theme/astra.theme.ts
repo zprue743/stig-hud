@@ -4,9 +4,9 @@ import { defineTheme, type DefineThemeInput } from '@ghostvue/themes/define'
 
 export const astraTheme: DefineThemeInput = {
   name: 'astra',
-  primary: '#5e5a1e',
-  neutralTint: '#6b6d60',
-  roundness: 0.25,
+  primary: '#0b7a66',
+  neutralTint: '#5d6068',
+  roundness: 0.7,
   density: 'compact',
   motionIntensity: 0.6,
   elevation: 'subtle',

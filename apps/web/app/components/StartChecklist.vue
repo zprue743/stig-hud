@@ -59,7 +59,7 @@ function onReject() {
     <h2 id="start-h">This repository has no checklist yet</h2>
     <p v-if="!canImport" class="muted">A reviewer or team lead can start one.</p>
     <template v-else>
-      <p v-if="options.length === 0" class="notice">The STIG library is empty. An admin needs to load a STIG release before a checklist can be started.</p>
+      <p v-if="options.length === 0" class="notice">The STIG library is empty. An admin needs to load a release first.</p>
       <div class="choices">
         <div class="choice stack">
           <h3>Start a new checklist</h3>
@@ -69,7 +69,7 @@ function onReject() {
         </div>
         <div class="choice stack">
           <h3>Import an existing checklist</h3>
-          <p class="muted">A .ckl or .cklb file from STIG Viewer. The checklist is created with the file's answers already filled in.</p>
+          <p class="muted">A .ckl or .cklb file from STIG Viewer, answers included.</p>
           <GhostFileUpload :model-value="files" accept=".ckl,.cklb,.xml,.json" :max-files="1" :max-file-size="25 * 1024 * 1024" :disabled="busy !== ''" @update:model-value="fromFile" @reject="onReject">
             <GhostFileUploadDropzone v-slot="{ dragging }">
               <div class="drop" :data-dragging="dragging || undefined">

@@ -46,7 +46,7 @@ svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .line { fill: none; stroke: var(--astra-text); stroke-width: 2; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
 .base { stroke: var(--astra-line); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .cross { stroke: var(--astra-line-strong); stroke-width: 1; vector-effect: non-scaling-stroke; }
-.dot { position: absolute; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: var(--astra-open); box-shadow: 0 0 0 2px var(--astra-panel); pointer-events: none; }
+.dot { position: absolute; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: var(--astra-open); box-shadow: 0 0 0 2px var(--astra-panel-solid); pointer-events: none; }
 .val { position: absolute; font-size: 12px; line-height: 1; translate: -50% -18px; pointer-events: none; }
 .val.first { left: -12px; translate: -50% -50%; }
 .val.last { left: calc(100% + 12px); translate: -50% -50%; }

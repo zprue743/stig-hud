@@ -36,7 +36,7 @@ const remove = (id: string) => run(() => api(`/api/admin/mappings/${id}`, { meth
     <p v-if="settings?.authMode !== 'oidc'" class="notice">Group mappings take effect with OIDC sign-in. This installation signs in with {{ settings?.authMode === 'dev' ? 'the development sign-in' : 'GitHub' }}, which has no groups, so access is given per person.</p>
     <section class="panel" aria-labelledby="new-map-h">
       <h2 id="new-map-h">Add a mapping</h2>
-      <p class="muted">Members of an identity-provider group get a role in a team. ASTRA follows the group at each person's next sign-in. Group names are matched exactly.</p>
+      <p class="muted">Members of an identity-provider group get a role in a team, applied at next sign-in. Names match exactly.</p>
       <form class="row" @submit.prevent="add">
         <GhostInput v-model="form.groupPath" class="input wide" required aria-label="Group" placeholder="/ASTRA/Payments/Developers" />
         <span class="muted">gets</span>

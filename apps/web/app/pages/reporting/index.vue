@@ -7,7 +7,7 @@ useHead({ title: 'Reporting' })
     <div class="page-head">
       <div>
         <h1>Reporting</h1>
-        <p class="lede">Where each application stands against its security requirements, and how that has moved.</p>
+        <p class="lede">Where each application stands, and how it has moved.</p>
       </div>
     </div>
     <ReportView />

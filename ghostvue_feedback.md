@@ -8,6 +8,20 @@ Last cleared: 2026-12-23.
 
 ## Open
 
+### No icon component or icon set
+
+- **Version:** 0.7.0. **Doing:** a navigation rail with an icon beside each label, an icon-only theme switch and an icon-only sign-out button.
+- **In the way:** GhostVue has no icon primitive. Checked the component manifests in `@ghostvue/mcp` (nothing named icon, glyph or symbol) and the examples; buttons and links take any slot content but nothing supplies or sizes an icon.
+- **Did instead:** `apps/web/app/components/AppIcon.vue`, sixteen line icons drawn as inline SVG paths, decorative only (`aria-hidden`), colored with `currentColor`.
+- **Would help:** a small `GhostIcon` that takes a name or an SVG path, sets `aria-hidden` and `focusable="false"`, and sizes with the control it sits in; an icon-only button recipe that insists on an accessible name.
+
+### A translucent surface color breaks popups that reuse the surface token
+
+- **Version:** 0.7.0. **Doing:** glass panels, where the panel color is mostly transparent.
+- **In the way:** the select and dialog recipes paint their popups with `--ghost-surface-subtle-bg`, the same token a page would naturally use for panels. Pointing it at a translucent color makes menus and dialogs see-through.
+- **Did instead:** two tokens in `apps/web/app/theme/astra.css`: `--astra-panel` (glass, used by page panels) and `--astra-panel-solid` (opaque, pinned to `--ghost-surface-subtle-bg` for anything that floats).
+- **Would help:** a separate token for floating surfaces (`--ghost-surface-overlay-bg`), which recipes for popups, menus and dialogs use.
+
 ### startThemeTransition cannot return to "follow the system"
 
 - **Version:** 0.7.0. **Doing:** a three-way Light, Dark, System toggle.

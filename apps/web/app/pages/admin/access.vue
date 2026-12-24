@@ -18,7 +18,7 @@ const byRepo = computed(() => (result.value && typeof result.value === 'object' 
 <template>
   <section class="panel" aria-labelledby="access-h">
     <h2 id="access-h">Who can see what</h2>
-    <p class="muted">For account reviews: pick a person to see everything they can reach, or a repository to see everyone who can reach it, with the reason for each.</p>
+    <p class="muted">Pick a person or a repository to see who can reach what, and why.</p>
     <div class="row controls">
       <GhostSegmentedControl v-model="by" aria-label="Look up by" class="seg-group">
         <GhostSegmentedControlItem value="user" class="btn" data-size="sm">By person</GhostSegmentedControlItem>

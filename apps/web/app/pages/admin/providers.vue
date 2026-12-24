@@ -143,7 +143,7 @@ const saveLimits = () => run('limits', async () => {
 
 <template>
   <div>
-    <p class="lede muted">Bring your own model. Keys are encrypted on the server and are never shown again after you save them.</p>
+    <p class="lede muted">Bring your own model. Keys are encrypted and never shown again.</p>
     <p v-if="error" class="notice error-text" role="alert">{{ error }}</p>
     <p v-if="note" class="notice" role="status">{{ note }}</p>
 
@@ -196,17 +196,17 @@ const saveLimits = () => run('limits', async () => {
                 <AppSelect :model-value="chosen(r)" :options="modelOptions" :label="`Model for ${JOBS[r.role].label}`" placeholder="No model" :disabled="!anyModels || busy === `role:${r.role}`" @update:model-value="(v) => setRole(r, v)" />
                 <span v-if="busy === `role:${r.role}`" class="muted small" role="status">Testing the model…</span>
                 <span v-else-if="r.modelId && r.available === false" class="small error-text" role="status">Needs attention: the saved key can no longer use {{ r.modelId }}. Choose another model; scans cannot start until you do.</span>
-                <span v-else-if="r.modelId && r.structuredOutput === false" class="muted small">No structured output: answers are parsed from text and retried when they do not parse.</span>
+                <span v-else-if="r.modelId && r.structuredOutput === false" class="muted small">No structured output; answers are parsed from text.</span>
               </td>
             </tr>
           </tbody>
         </table>
-        <p class="muted small">Only models the saved keys can use are listed, read from each provider's own list. Choosing a model tests it with two very small calls; a model that cannot call tools is refused. If a provider lists a model but later refuses it for this key, the model is removed from the list.</p>
+        <p class="muted small">Only models your keys can use are listed. Choosing one runs a quick test.</p>
       </section>
 
       <section class="panel stack" aria-labelledby="endpoint-h">
         <h2 id="endpoint-h">Add an OpenAI-compatible endpoint</h2>
-        <p class="muted">Any server that speaks the OpenAI chat API, such as vLLM or Ollama, for open-weight models you host.</p>
+        <p class="muted">Any server that speaks the OpenAI chat API, such as vLLM or Ollama.</p>
         <form class="stack" @submit.prevent="saveEndpoint">
           <GhostField class="field">
             <GhostFieldLabel>Name</GhostFieldLabel>
@@ -247,7 +247,7 @@ const saveLimits = () => run('limits', async () => {
           <span v-if="limitsSaved" class="muted" role="status">Saved.</span>
         </div>
       </form>
-      <p class="muted small">Scans send source code to the provider you pick. For code that cannot leave your network, use an OpenAI-compatible endpoint you host.</p>
+      <p class="muted small">Scans send source code to the provider. For code that must stay on your network, host an OpenAI-compatible endpoint.</p>
     </section>
 
     <ConfirmDialog v-model:open="removeOpen" :title="`Remove ${removing?.name ?? 'provider'}`" confirm-label="Remove provider" danger :busy="busy === 'remove'" @confirm="remove">

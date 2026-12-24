@@ -12,7 +12,7 @@ test('a reviewer adds a repository, starts a checklist, marks a rule Open and ex
 
   await expect(page.getByRole('heading', { name: 'This repository has no checklist yet' })).toBeVisible()
   await page.getByRole('button', { name: 'Start checklist' }).click()
-  await expect(page.getByRole('heading', { name: 'Every rule in the checklist' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Rule map' })).toBeVisible()
   await expect(page.locator('a[data-cell]')).toHaveCount(286)
 
   await page.getByRole('link', { name: 'V-222607, Not reviewed' }).click()
@@ -20,7 +20,7 @@ test('a reviewer adds a repository, starts a checklist, marks a rule Open and ex
   await page.getByRole('group', { name: 'Status' }).getByRole('button', { name: 'Open' }).click()
   await page.getByRole('button', { name: 'Save decision' }).click()
   await expect(page.getByRole('alert')).toContainText('Open needs finding details')
-  await page.getByLabel('Finding details, exported to the checklist').fill('The reports endpoint builds SQL from request parameters.')
+  await page.getByLabel('Finding details').fill('The reports endpoint builds SQL from request parameters.')
   await page.getByRole('button', { name: 'Save decision' }).click()
   await expect(page.getByText('Saved as Open.')).toBeVisible()
   await expect(page.getByText('admin marked Open')).toBeVisible()

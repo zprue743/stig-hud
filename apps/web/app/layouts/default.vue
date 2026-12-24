@@ -15,22 +15,22 @@ const repoOptions = computed(() => (repos.value ?? []).map((r) => ({ value: r.id
 const current = computed(() => (repos.value ?? []).find((r) => r.id === repoId.value))
 
 const nav = computed<NavItem[]>(() => {
-  if (reportOnly.value) return [{ to: '/reporting', label: 'Reporting' }]
-  const items: NavItem[] = [{ to: '/', label: 'Repositories' }]
+  if (reportOnly.value) return [{ to: '/reporting', label: 'Reporting', icon: 'reporting' }]
+  const items: NavItem[] = [{ to: '/', label: 'Repositories', icon: 'repositories' }]
   if (current.value) {
     const base = `/repos/${current.value.id}`
     const role = current.value.role
-    if (role === 'report_reader') items.push({ to: `${base}/reporting`, label: 'Reporting' })
-    else items.push({ to: base, label: 'Overview', exact: true }, { to: `${base}/checklist`, label: 'Checklist' }, { to: `${base}/scans`, label: 'Scans' }, { to: `${base}/fixes`, label: 'Fixes' }, { to: `${base}/reporting`, label: 'Reporting' })
-  } else items.push({ to: '/reporting', label: 'Reporting' })
+    if (role === 'report_reader') items.push({ to: `${base}/reporting`, label: 'Reporting', icon: 'reporting' })
+    else items.push({ to: base, label: 'Overview', icon: 'overview', exact: true }, { to: `${base}/checklist`, label: 'Checklist', icon: 'checklist' }, { to: `${base}/scans`, label: 'Scans', icon: 'scans' }, { to: `${base}/fixes`, label: 'Fixes', icon: 'fixes' }, { to: `${base}/reporting`, label: 'Reporting', icon: 'reporting' })
+  } else items.push({ to: '/reporting', label: 'Reporting', icon: 'reporting' })
   return items
 })
 const footNav = computed<NavItem[]>(() => {
   if (reportOnly.value) return []
-  const items: NavItem[] = [{ to: '/library', label: 'STIG library' }]
-  for (const t of boot.value?.teams ?? []) if (t.role === 'lead' && !boot.value?.user?.isAdmin) items.push({ to: `/teams/${t.id}`, label: `Team: ${t.name}` })
-  items.push({ to: '/tokens', label: 'API tokens' })
-  if (boot.value?.user?.isAdmin) items.push({ to: '/admin', label: 'Admin' })
+  const items: NavItem[] = [{ to: '/library', label: 'STIG library', icon: 'library' }]
+  for (const t of boot.value?.teams ?? []) if (t.role === 'lead' && !boot.value?.user?.isAdmin) items.push({ to: `/teams/${t.id}`, label: `Team: ${t.name}`, icon: 'team' })
+  items.push({ to: '/tokens', label: 'API tokens', icon: 'tokens' })
+  if (boot.value?.user?.isAdmin) items.push({ to: '/admin', label: 'Admin', icon: 'admin' })
   return items
 })
 
@@ -49,20 +49,23 @@ async function signOut() {
 <template>
   <AppShell :marking="marking" :nav="nav" :foot-nav="footNav">
     <template #context>
-      <AppSelect
-        v-if="repoOptions.length && !reportOnly"
-        :model-value="repoId"
-        :options="repoOptions"
-        label="Repository"
-        placeholder="Choose a repository"
-        size="sm"
-        @update:model-value="(id) => navigateTo(`/repos/${id}`)"
-      />
+      <div v-if="repoOptions.length && !reportOnly" class="switch">
+        <span class="switch-label">{{ current ? current.teamName : 'Repository' }}</span>
+        <AppSelect
+          :model-value="repoId"
+          :options="repoOptions"
+          label="Repository"
+          placeholder="Choose a repository"
+          size="sm"
+          @update:model-value="(id) => navigateTo(`/repos/${id}`)"
+        />
+      </div>
     </template>
     <template #rail>
       <div v-if="boot?.user" class="who">
+        <GhostAvatar class="avatar" :name="boot.user.name || boot.user.login" />
         <span class="who-name">{{ boot.user.name || boot.user.login }}</span>
-        <GhostButton class="btn" data-size="sm" @click="signOut">Sign out</GhostButton>
+        <GhostButton class="icon-btn" aria-label="Sign out" title="Sign out" @click="signOut"><AppIcon name="signout" :size="16" /></GhostButton>
       </div>
     </template>
     <slot />
@@ -70,6 +73,13 @@ async function signOut() {
 </template>
 
 <style scoped>
-.who { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-left: 10px; }
-.who-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.switch { display: grid; gap: 4px; }
+.switch-label { color: var(--astra-muted); font-size: 12px; padding-left: 2px; }
+.switch :deep(.app-select) { width: 100%; }
+.who { display: flex; align-items: center; gap: 8px; padding: 0 8px; }
+.avatar { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--astra-line-strong); font-size: 11px; font-weight: 600; overflow: hidden; }
+.who-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.icon-btn { display: grid; place-items: center; width: 30px; height: 30px; border: 0; border-radius: 50%; background: transparent; color: var(--astra-muted); cursor: pointer; }
+.icon-btn:hover { color: var(--astra-text); background: var(--astra-hover); }
+@media (pointer: coarse) { .icon-btn { width: 44px; height: 44px; } }
 </style>
