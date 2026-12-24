@@ -199,7 +199,8 @@ button, input, select, textarea { font-family: inherit; }
 /* The state of a drafted fix: a mark and words, so it never rests on color alone. */
 .fix-state { display: inline-flex; gap: 6px; align-items: baseline; }
 .fix-state .mark { width: 9px; height: 9px; flex: none; border: 1.5px solid var(--astra-nr); border-radius: 2px; }
-.fix-state[data-state='drafting'] .mark, .fix-state[data-state='verifying'] .mark, .fix-state[data-state='pr_open'] .mark { border-color: var(--astra-accent); border-radius: 50%; }
+/* An open request is out of ASTRA's hands but not settled: a slow pulse, unlike the turning ring of work under way. */
+.fix-state[data-state='pr_open'] .mark { background: var(--astra-accent); border-color: var(--astra-accent); border-radius: 50%; animation: astra-pulse 2.4s ease-out infinite; }
 .fix-state[data-state='verified'] .mark, .fix-state[data-state='merged'] .mark { background: var(--astra-naf); border-color: var(--astra-naf); border-radius: 50%; }
 .fix-state[data-state='verify_failed'], .fix-state[data-state='failed'] { color: var(--astra-open-text); }
 .fix-state[data-state='verify_failed'] .mark, .fix-state[data-state='failed'] .mark { background: var(--astra-open); border-color: var(--astra-open); }
@@ -207,4 +208,23 @@ button, input, select, textarea { font-family: inherit; }
 /* GhostSpinner renders an empty status element; the ring is drawn here. */
 .ghost-spinner { display: inline-block; box-sizing: border-box; width: 1em; height: 1em; border: 2px solid color-mix(in srgb, currentColor 25%, transparent); border-top-color: currentColor; border-radius: 50%; animation: astra-spin 0.8s linear infinite; }
 @keyframes astra-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .ghost-spinner { animation-duration: 6s; } }
+
+/* Work under way. The unstyled GhostProgress has no bar and the unstyled GhostButton shows nothing while loading, so both are drawn here (see ghostvue_feedback.md). */
+.live-bar { display: block; height: 4px; border-radius: 3px; background: var(--astra-line-strong); overflow: hidden; }
+.live-bar > [data-part='indicator'] { position: relative; overflow: hidden; height: 100%; border-radius: inherit; background: var(--astra-accent); transition: inline-size 0.5s ease; }
+.live-bar > [data-part='indicator']::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--astra-ground) 60%, transparent), transparent); animation: astra-sheen 1.8s linear infinite; }
+.live-bar[data-state='indeterminate'] > [data-part='indicator'] { width: 40%; animation: astra-sweep 1.6s ease-in-out infinite; }
+.live-bar[data-state='indeterminate'] > [data-part='indicator']::after { content: none; }
+.btn[data-state='loading']::before { content: ''; flex: none; width: 13px; height: 13px; border: 2px solid color-mix(in srgb, currentColor 30%, transparent); border-top-color: currentColor; border-radius: 50%; animation: astra-spin 0.8s linear infinite; }
+.btn[data-state='loading'] { opacity: 0.85; cursor: progress; }
+@keyframes astra-sweep { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+@keyframes astra-sheen { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+@keyframes astra-breathe { 50% { opacity: 0.45; } }
+@keyframes astra-pulse { from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--astra-accent) 55%, transparent); } 70%, to { box-shadow: 0 0 0 7px transparent; } }
+@media (prefers-reduced-motion: reduce) {
+  .ghost-spinner, .btn[data-state='loading']::before { animation-duration: 6s; }
+  .live-bar > [data-part='indicator'] { transition: none; }
+  .live-bar > [data-part='indicator']::after { content: none; }
+  .live-bar[data-state='indeterminate'] > [data-part='indicator'] { width: 100%; animation: astra-breathe 3s ease-in-out infinite; }
+  .fix-state[data-state='pr_open'] .mark { animation: none; }
+}

@@ -43,7 +43,6 @@ const reloadFixes = useBatched(() => refreshFixes())
 useLive(['fix.changed'], (e) => {
   if (e.type === 'resync' || ('repositoryId' in e && e.repositoryId === repoId)) reloadFixes()
 })
-useRequestStates(() => fixData.value.fixes, refreshFixes)
 
 const form = reactive({ status: 'not_reviewed' as Status, findingDetails: '', comments: '', severityOverride: '' as Severity | '', overrideJustification: '', interval: 'default' })
 function fill() {
@@ -225,6 +224,8 @@ const history = computed(() => [...(item.value?.events ?? [])].reverse())
         <NuxtLink v-if="next" class="btn" :to="`${base}/checklist/${next}`">Next rule</NuxtLink>
       </div>
     </div>
+
+    <RunningNow :repo-id="repoId" :group-id="groupId" />
 
     <p v-if="item.needsRereview" class="notice" role="status">
       {{ item.rereviewReason === 'rule_changed' ? 'The STIG text changed since this was answered.' : item.rereviewReason === 'review_due' ? 'This manual answer is due for review.' : 'Flagged for another look.' }}

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { CAT_LABEL } from '~/utils/labels'
 import type { Severity } from '@astra/core'
-import { PHASE_LABEL, SCAN_STATE_LABEL, compact, scanActive, scanProgress, scopeLabel, tokensPerRule, type ScanRow, type SystemProfile } from '~/utils/scans'
+import { SCAN_STATE_LABEL, compact, scopeLabel, tokensPerRule, type ScanRow, type SystemProfile } from '~/utils/scans'
+import { scanLive } from '~/utils/running'
 
 const { repo, repoId, active, base, canRead, canScan, canDecide, canFix, canManage } = await useRepoChecklist()
 useHead({ title: () => `${repo.value.fullPath} scans` })
@@ -88,9 +89,9 @@ async function start() {
   }
 }
 
+const rows = computed(() => scans.value.map((s) => ({ ...s, live: scanLive(s) })))
 function result(s: ScanRow): string {
   const c = s.counters
-  if (s.state === 'running') return c.planned ? `Running, ${c.answered ?? c.assessed ?? 0} of ${c.planned} rules` : 'Running'
   if (s.state === 'completed') return `${c.open ?? 0} open, ${c.notAFinding ?? 0} not a finding, ${c.notApplicable ?? 0} not applicable`
   return SCAN_STATE_LABEL[s.state] ?? s.state
 }
@@ -206,7 +207,7 @@ const factCount = computed(() => Object.keys(profile.value?.facts ?? {}).length)
           <table class="plain">
             <thead><tr><th>Started</th><th>Started by</th><th>Branch</th><th>Commit</th><th>Scope</th><th>Model</th><th class="right">Tokens</th><th>Result</th></tr></thead>
             <tbody>
-              <tr v-for="s in scans" :key="s.id">
+              <tr v-for="s in rows" :key="s.id">
                 <td class="nowrap"><NuxtLink :to="`${base}/scans/${s.id}`">{{ when(s.createdAt) }}</NuxtLink></td>
                 <td>{{ startedBy(s) }}</td>
                 <td class="mono ref" :title="s.ref">{{ branchOf(s) }}</td>
@@ -215,15 +216,8 @@ const factCount = computed(() => Object.keys(profile.value?.facts ?? {}).length)
                 <td class="mono model">{{ s.models.assess ?? '' }}</td>
                 <td class="right tokens">{{ compact(s.tokensUsed) }}</td>
                 <td>
-                  <span class="state" :data-state="s.state">
-                    <GhostSpinner v-if="scanActive(s.state)" class="spin" label="In progress" />
-                    <span v-else class="mark" aria-hidden="true" />
-                    {{ result(s) }}
-                  </span>
-                  <template v-if="s.state === 'running'">
-                    <GhostProgress v-if="scanProgress(s.counters) !== null" class="row-meter" label="Rules answered" :value="scanProgress(s.counters) ?? 0" :max="100" :style="{ '--p': `${scanProgress(s.counters)}%` }" />
-                    <span v-if="s.phase && PHASE_LABEL[s.phase]" class="muted phase">{{ PHASE_LABEL[s.phase] }}</span>
-                  </template>
+                  <LiveProgress v-if="s.live" :live="s.live" />
+                  <span v-else class="state" :data-state="s.state"><span class="mark" aria-hidden="true" />{{ result(s) }}</span>
                 </td>
               </tr>
             </tbody>
@@ -251,11 +245,6 @@ const factCount = computed(() => Object.keys(profile.value?.facts ?? {}).length)
 .tokens { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .state { display: inline-flex; gap: 6px; align-items: baseline; }
 .state .mark { width: 9px; height: 9px; flex: none; border: 1.5px solid var(--astra-nr); border-radius: 2px; }
-.state .spin { flex: none; align-self: center; width: 12px; height: 12px; color: var(--astra-accent); }
-.row-meter { display: block; height: 4px; min-width: 140px; margin-top: 5px; border-radius: 2px; background: var(--astra-line-strong); overflow: hidden; }
-.row-meter::before { content: ''; display: block; height: 100%; width: var(--p, 0%); background: var(--astra-accent); transition: width 0.4s ease; }
-.phase { display: block; margin-top: 3px; font-size: var(--astra-text-xs, 12px); }
-@media (prefers-reduced-motion: reduce) { .row-meter::before { transition: none; } }
 .state[data-state='completed'] .mark { background: var(--astra-naf); border-color: var(--astra-naf); border-radius: 50%; }
 .state[data-state='failed'], .state[data-state='budget_exhausted'] { color: var(--astra-open-text); }
 .state[data-state='failed'] .mark, .state[data-state='budget_exhausted'] .mark { background: var(--astra-open); border-color: var(--astra-open); }

@@ -33,11 +33,6 @@ export type ScanState = 'queued' | 'running' | 'completed' | 'stopped' | 'failed
 export const SCAN_STATE_LABEL: Record<string, string> = {
   queued: 'Waiting to start', running: 'Running', completed: 'Completed', stopped: 'Stopped', failed: 'Failed', budget_exhausted: 'Stopped at the token limit',
 }
-/** How far a running scan is, as a whole percent of its planned rules; null before the plan is known. */
-export function scanProgress(c: ScanCounters): number | null {
-  if (!c.planned) return null
-  return Math.max(0, Math.min(100, Math.round(100 * (c.answered ?? c.assessed ?? 0) / c.planned)))
-}
 export const scanActive = (state: string) => state === 'queued' || state === 'running'
 
 export const PHASE_LABEL: Record<string, string> = {
@@ -49,7 +44,7 @@ export interface ScanCounters { planned?: number; answered?: number; assessed?: 
 /** Where a scan's tokens went: by phase, and by what was sent and written. Cached input is part of input, reasoning part of output. */
 export interface TokenDetail { profile: number; assess: number; verify: number; input: number; cachedInput: number; output: number; reasoning: number }
 export interface ScanRow {
-  id: string; ref: string; commitSha: string | null; trigger: string; scope: { kind: string; groupIds?: string[] }; depth: string; state: string; phase: string | null
+  id: string; repositoryId: string; ref: string; commitSha: string | null; trigger: string; scope: { kind: string; groupIds?: string[] }; depth: string; state: string; phase: string | null
   counters: ScanCounters; tokensUsed: number; tokenBudget: number; models: Record<string, string>; error: string | null
   startedByName: string | null; createdAt: string; finishedAt: string | null
 }

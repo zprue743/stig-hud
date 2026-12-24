@@ -8,7 +8,7 @@ import type { CodeHost, HostEvent, RepoRef } from '../codehost/types'
 import { newWebhookSecret, type WebhookSecrets } from '../codehost/webhooks'
 import { appSecret, baseUrl } from '../utils/config'
 import { NotFoundError } from '../utils/errors'
-import { announceFix } from './fixes'
+import { announceFix, refreshFixRequest } from './fixes'
 import { activeChecklist, startScan, type ScanRow, type ScanTrigger } from './scans'
 
 /**
@@ -158,6 +158,21 @@ export async function checkBranches(db: Db): Promise<number> {
     }
   }
   return queued
+}
+
+/** On the same connections: asks whether the requests opened for fixes have merged or closed. Returns how many had. */
+export async function checkFixRequests(db: Db): Promise<number> {
+  const rows = await db.select({ id: fixes.id }).from(fixes).innerJoin(repositories, eq(repositories.id, fixes.repositoryId)).innerJoin(codeHosts, eq(codeHosts.id, repositories.codeHostId))
+    .where(and(eq(codeHosts.webhookMode, 'scheduled_check'), eq(fixes.state, 'pr_open'), isNotNull(fixes.prNumber)))
+  let settled = 0
+  for (const f of rows) {
+    try {
+      if ((await refreshFixRequest(db, f.id)).state !== 'pr_open') settled++
+    } catch (e) {
+      console.warn(`[fix] ${f.id}: its request could not be checked: ${e instanceof Error ? e.message : String(e)}`)
+    }
+  }
+  return settled
 }
 
 /** Queues the weekly full scan for the repositories that ask for one. */

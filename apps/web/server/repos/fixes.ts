@@ -1,7 +1,7 @@
-import { branchName, draftFix as realDraftFix, reviewFix as realReviewFix, pullRequestBody, runScan as realRunScan, type FindingCheck, type FixChange, type Model, type ModelRoleName, type Pack, type ScanInput, type ScanResult, type Workspace } from '@astra/ai'
+import { branchName, draftFix as realDraftFix, reviewFix as realReviewFix, pullRequestBody, runScan as realRunScan, type FindingCheck, type FixChange, type Model, type ModelRoleName, type Pack, type ScanEvent, type ScanInput, type ScanResult, type Workspace } from '@astra/ai'
 import { structuredPatch } from 'diff'
 import { patchOf } from './fix-patch'
-import { and, arrayContains, desc, eq, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm'
+import { and, arrayContains, desc, eq, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm'
 import type { Db } from '../db/client'
 import { checklistItems, codeHosts, fixes, repositories, users } from '../db/schema'
 import { codeHostFor } from '../codehost'
@@ -32,9 +32,31 @@ export interface FixVerify {
   /** Whether the reported problem itself is gone, per fixed rule. A rule can still need evidence that no code change supplies. */
   findings?: Record<string, FindingCheck>
 }
+/**
+ * How far the work on a fix has come. queued: waiting for the worker. fetch: getting the code. draft: the model is
+ * writing the change. check: the changed code is being re-assessed. open: the request is being opened on the code host.
+ */
+export interface FixProgress {
+  step: 'queued' | 'fetch' | 'draft' | 'check' | 'open'
+  startedAt: string
+  /** The last thing the model did, in words. */
+  doing?: string
+  /** Rules the re-check reads, and how many have an answer. */
+  planned?: number; answered?: number
+}
+const begin = (step: FixProgress['step']): FixProgress => ({ step, startedAt: new Date().toISOString() })
 /** Rules the re-check could not settle because code does not hold the answer: the model said so, or ASTRA never assesses them. */
 export const outsideCode = (v: FixVerify): string[] => v.unconfirmed.filter((g) => (v.details?.[g]?.status === 'undetermined' && v.details[g].reason === 'model') || (!!v.checked && !v.checked.includes(g)))
 const answered = (v: FixVerify, as: FindingCheck['addressed']) => Object.entries(v.findings ?? {}).filter(([, f]) => f.addressed === as).map(([g]) => g)
+/**
+ * Whether the re-check confirmed the fix. A rule left open only for evidence that code cannot hold does not count
+ * against a change that removed the reported problem.
+ */
+export function confirmedBy(v: FixVerify): boolean {
+  const outside = outsideCode(v)
+  const settled = (g: string) => outside.includes(g) && v.findings?.[g]?.addressed === 'yes'
+  return v.unconfirmed.every(settled) && v.worse.length === 0 && answered(v, 'no').length === 0
+}
 export const WORKING: FixState[] = ['drafting', 'verifying']
 const DRAFTED: FixState[] = ['verified', 'verify_failed']
 /** A fix with no heartbeat for this long was cut off; nothing is working on it any more. */
@@ -45,6 +67,8 @@ export interface FixSnapshot { commit: string; workspace: Workspace }
 /** Seams for tests, and the place the job's collaborators are wired. */
 export interface FixDeps {
   enqueue?: (fixId: string) => Promise<void>
+  /** The fixes whose turn in the queue has not come yet. */
+  waiting?: () => Promise<string[]>
   pack?: (slug: string) => Promise<Pack>
   model?: (db: Db) => Promise<{ model: Model; label: string }>
   verifyModels?: (db: Db) => Promise<Record<ModelRoleName, RoleModel>>
@@ -52,7 +76,7 @@ export interface FixDeps {
   snapshot?: (db: Db, repo: RepoRow, commit?: string) => Promise<FixSnapshot>
   draft?: typeof realDraftFix
   review?: typeof realReviewFix
-  runScan?: (input: ScanInput) => Promise<ScanResult>
+  runScan?: (input: ScanInput, onEvent: (e: ScanEvent) => void) => Promise<ScanResult>
   host?: (db: Db, codeHostId: string) => Promise<CodeHost>
 }
 let deps: FixDeps = {}
@@ -71,13 +95,14 @@ async function defaultSnapshot(db: Db, repo: RepoRow, at?: string): Promise<FixS
 
 export const fixDeps = () => ({
   enqueue: deps.enqueue ?? (async (fixId: string) => { await getBoss().send(FIX_QUEUE, { fixId }, { expireInSeconds: 2 * 3600, retryLimit: 0 }) }),
+  waiting: deps.waiting ?? (async () => (await getBoss().findJobs<{ fixId: string }>(FIX_QUEUE, { queued: true })).map((j) => j.data.fixId)),
   pack: deps.pack ?? scanDeps().pack,
   model: deps.model ?? ((db: Db) => resolveRole(db, 'fix')),
   verifyModels: deps.verifyModels ?? ((db: Db) => scanDeps().models(db, 'standard')),
   snapshot: deps.snapshot ?? defaultSnapshot,
   draft: deps.draft ?? realDraftFix,
   review: deps.review ?? realReviewFix,
-  runScan: deps.runScan ?? ((input: ScanInput) => realRunScan(input, () => {})),
+  runScan: deps.runScan ?? realRunScan,
   host: deps.host ?? codeHostFor,
 })
 
@@ -110,7 +135,7 @@ export async function startFix(db: Db, req: StartFixRequest, actorId: string | n
   await assertWithinMonthlyLimit(db, req.repositoryId)
   await fixDeps().model(db) // Refuses now, with the reason, when no model is chosen for drafting fixes.
   const [row] = await db.insert(fixes).values({
-    repositoryId: req.repositoryId, groupIds, title: `Fix ${groupIds.join(', ')}`, baseSha: '', guidance: (req.guidance ?? '').trim(), state: 'drafting', heartbeatAt: new Date(), createdBy: actorId,
+    repositoryId: req.repositoryId, groupIds, title: `Fix ${groupIds.join(', ')}`, baseSha: '', guidance: (req.guidance ?? '').trim(), state: 'drafting', progress: begin('queued'), heartbeatAt: new Date(), createdBy: actorId,
   }).returning({ id: fixes.id })
   await fixDeps().enqueue(row!.id)
   await announceFix(db, row!.id)
@@ -128,7 +153,7 @@ export async function redraftFix(db: Db, fixId: string, guidance: string): Promi
   const row = await rowOf(db, fixId)
   await assertWithinMonthlyLimit(db, row.repositoryId)
   const claimed = await db.update(fixes)
-    .set({ state: 'drafting', guidance: guidance.trim(), changes: [], summary: '', verify: null, error: null, baseSha: '', heartbeatAt: new Date() })
+    .set({ state: 'drafting', guidance: guidance.trim(), changes: [], summary: '', verify: null, error: null, progress: begin('queued'), baseSha: '', heartbeatAt: new Date() })
     .where(and(eq(fixes.id, fixId), inArray(fixes.state, [...DRAFTED, 'failed']))).returning({ id: fixes.id })
   if (!claimed.length) throw new ConflictError(row.state === 'drafting' || row.state === 'verifying' ? 'This fix is still being drafted.' : 'This fix is finished and cannot be drafted again. Start a new one from the item.')
   await fixDeps().enqueue(fixId)
@@ -137,7 +162,7 @@ export async function redraftFix(db: Db, fixId: string, guidance: string): Promi
 
 export async function discardFix(db: Db, fixId: string): Promise<void> {
   const row = await rowOf(db, fixId)
-  const done = await db.update(fixes).set({ state: 'discarded' }).where(and(eq(fixes.id, fixId), inArray(fixes.state, [...WORKING, ...DRAFTED, 'failed']))).returning({ id: fixes.id })
+  const done = await db.update(fixes).set({ state: 'discarded', progress: null }).where(and(eq(fixes.id, fixId), inArray(fixes.state, [...WORKING, ...DRAFTED, 'failed']))).returning({ id: fixes.id })
   if (!done.length) throw new ConflictError(row.state === 'discarded' ? 'This fix was already discarded.' : 'This fix has been opened on the code host. Close it there.')
   await announceFix(db, fixId)
 }
@@ -150,9 +175,10 @@ export async function openFixRequest(db: Db, fixId: string, opts: { evenIfUnconf
   const row = await rowOf(db, fixId)
   if (row.state === 'verify_failed' && !opts.evenIfUnconfirmed) throw new ConflictError('This fix was not confirmed by the re-assessment. Read the change, then open it anyway if it is right.')
   // Claimed first, so two people pressing the button open one request, not two.
-  const claimed = await db.update(fixes).set({ state: 'pr_open' }).where(and(eq(fixes.id, fixId), inArray(fixes.state, DRAFTED))).returning()
+  const claimed = await db.update(fixes).set({ state: 'pr_open', progress: begin('open'), heartbeatAt: new Date() }).where(and(eq(fixes.id, fixId), inArray(fixes.state, DRAFTED))).returning()
   if (!claimed.length) throw new ConflictError(row.state === 'drafting' || row.state === 'verifying' ? 'This fix is still being drafted.' : row.state === 'failed' ? 'Nothing was drafted, so there is nothing to open.' : 'This fix was already opened or discarded.')
   try {
+    await announceFix(db, fixId)
     const repo = await repositoryOf(db, row.repositoryId)
     const checklist = await activeChecklist(db, row.repositoryId)
     const version = checklist && await getVersion(db, checklist.benchmarkVersionId)
@@ -167,9 +193,10 @@ export async function openFixRequest(db: Db, fixId: string, opts: { evenIfUnconf
       branch, base: repo.defaultBranch, baseSha: row.baseSha, title: row.title, body: pullRequestBody({ summary: row.summary, changes }, rules, { ...verify, cannotTell: outsideCode(verify), addressed: answered(verify, 'yes'), notAddressed: answered(verify, 'no') }, { recordIncluded: record.length > 0 }), draft: true, labels: ['stig'],
       files: [...changes.map((c) => ({ path: c.path, content: c.after, existed: c.before !== null })), ...record],
     })
-    await db.update(fixes).set({ branch, prNumber: opened.number, prUrl: opened.url }).where(eq(fixes.id, fixId))
+    await db.update(fixes).set({ state: 'pr_open', branch, prNumber: opened.number, prUrl: opened.url, progress: null }).where(eq(fixes.id, fixId))
   } catch (e) {
-    await db.update(fixes).set({ state: row.state }).where(eq(fixes.id, fixId))
+    await db.update(fixes).set({ state: row.state, progress: null }).where(eq(fixes.id, fixId))
+    await announceFix(db, fixId).catch(() => {})
     throw e
   }
   await announceFix(db, fixId)
@@ -195,26 +222,37 @@ export const RECHECK_RESUMED = 'The re-check was interrupted and is running agai
 /**
  * Looks after the fixes whose worker went away (a restart). A draft that was never finished fails. A finished draft whose
  * re-check was cut off is kept: the re-check runs again by itself once, and after a second cut it is left for a person
- * to run. Run by every replica; the guarded updates let one of them win.
+ * to run. A request that was being opened goes back to being a draft. A fix still waiting for its turn in the queue has no
+ * worker to speak for it and was not cut off, so it is kept alive here. Run by every replica; the guarded updates let one win.
  */
 export async function failInterruptedFixes(db: Db, now: Date = new Date()): Promise<number> {
+  const waiting = await fixDeps().waiting()
+  if (waiting.length) await db.update(fixes).set({ heartbeatAt: now }).where(and(inArray(fixes.id, waiting), inArray(fixes.state, WORKING)))
   const stale = sql`coalesce(${fixes.heartbeatAt}, ${fixes.createdAt}) < ${new Date(now.getTime() - FIX_STALE_MS)}`
-  const cut = await db.update(fixes).set({ state: 'failed', error: 'Drafting was interrupted by a restart. Draft it again.' })
+  const cut = await db.update(fixes).set({ state: 'failed', progress: null, error: 'Drafting was interrupted by a restart. Draft it again.' })
     .where(and(eq(fixes.state, 'drafting'), stale)).returning({ id: fixes.id })
-  const resumed = await db.update(fixes).set({ error: RECHECK_RESUMED, heartbeatAt: now })
+  const resumed = await db.update(fixes).set({ error: RECHECK_RESUMED, progress: begin('queued'), heartbeatAt: now })
     .where(and(eq(fixes.state, 'verifying'), isNull(fixes.error), stale)).returning({ id: fixes.id })
   for (const f of resumed) await fixDeps().enqueue(f.id)
-  const left = await db.update(fixes).set({ state: 'verify_failed', verify: sql`jsonb_build_object('fixed', '[]'::jsonb, 'worse', '[]'::jsonb, 'unconfirmed', to_jsonb(${fixes.groupIds}))`, error: 'The re-check was interrupted twice and did not finish. The draft is kept. Run the re-check again.' })
+  const left = await db.update(fixes).set({ state: 'verify_failed', progress: null, verify: sql`jsonb_build_object('fixed', '[]'::jsonb, 'worse', '[]'::jsonb, 'unconfirmed', to_jsonb(${fixes.groupIds}))`, error: 'The re-check was interrupted twice and did not finish. The draft is kept. Run the re-check again.' })
     .where(and(eq(fixes.state, 'verifying'), isNotNull(fixes.error), stale)).returning({ id: fixes.id })
-  for (const f of [...cut, ...resumed, ...left]) await announceFix(db, f.id)
-  return cut.length + resumed.length + left.length
+  const halfOpened = await db.select({ id: fixes.id, verify: fixes.verify }).from(fixes).where(and(eq(fixes.state, 'pr_open'), isNull(fixes.prNumber), stale))
+  const reverted: { id: string }[] = []
+  for (const f of halfOpened) {
+    const v = f.verify as FixVerify | null
+    reverted.push(...await db.update(fixes).set({ state: v && confirmedBy(v) ? 'verified' : 'verify_failed', progress: null })
+      .where(and(eq(fixes.id, f.id), eq(fixes.state, 'pr_open'), isNull(fixes.prNumber), stale)).returning({ id: fixes.id }))
+  }
+  const all = [...cut, ...resumed, ...left, ...reverted]
+  for (const f of all) await announceFix(db, f.id)
+  return all.length
 }
 
 /** Runs the re-check of a kept draft again, without drafting again. */
 export async function recheckFix(db: Db, fixId: string): Promise<void> {
   const row = await rowOf(db, fixId)
   await assertWithinMonthlyLimit(db, row.repositoryId)
-  const claimed = await db.update(fixes).set({ state: 'verifying', verify: null, error: null, heartbeatAt: new Date() })
+  const claimed = await db.update(fixes).set({ state: 'verifying', verify: null, error: null, progress: begin('queued'), heartbeatAt: new Date() })
     .where(and(eq(fixes.id, fixId), inArray(fixes.state, [...DRAFTED, 'failed']), sql`jsonb_array_length(${fixes.changes}) > 0`, ne(fixes.baseSha, ''))).returning({ id: fixes.id })
   if (!claimed.length) throw new ConflictError(WORKING.includes(row.state as FixState) ? 'This fix is still being worked on.' : (row.changes as FixChange[]).length === 0 ? 'There is no draft to check. Draft the fix again.' : 'This fix is finished and cannot be checked again.')
   await fixDeps().enqueue(fixId)
@@ -236,6 +274,8 @@ export interface FixSummary {
   id: string; repositoryId: string; groupIds: string[]; title: string; state: FixState; files: number; prNumber: number | null; prUrl: string | null
   /** "pull request" or "merge request", as the repository's code host calls it. */
   requestName: string
+  /** Set while work on the fix is under way. */
+  progress: FixProgress | null
   createdAt: Date; updatedAt: Date; createdByName: string | null
 }
 export interface FixView extends FixSummary {
@@ -248,7 +288,7 @@ export interface FixView extends FixSummary {
 const requestName = (kind: string | null) => CHANGE_REQUEST_NAME[(kind as CodeHostKind) ?? 'github'] ?? CHANGE_REQUEST_NAME.github
 const summaryOf = (f: FixRow, kind: string | null, name: string | null): FixSummary => ({
   id: f.id, repositoryId: f.repositoryId, groupIds: f.groupIds, title: f.title, state: f.state as FixState, files: (f.changes as FixChange[]).length, prNumber: f.prNumber, prUrl: f.prUrl,
-  requestName: requestName(kind), createdAt: f.createdAt, updatedAt: f.updatedAt, createdByName: name,
+  requestName: requestName(kind), progress: f.progress as FixProgress | null, createdAt: f.createdAt, updatedAt: f.updatedAt, createdByName: name,
 })
 const joined = (db: Db) => db.select({ fix: fixes, kind: codeHosts.kind, capabilities: codeHosts.capabilities, name: users.name, defaultBranch: repositories.defaultBranch }).from(fixes)
   .innerJoin(repositories, eq(repositories.id, fixes.repositoryId)).leftJoin(codeHosts, eq(codeHosts.id, repositories.codeHostId)).leftJoin(users, eq(users.id, fixes.createdBy))
@@ -256,6 +296,13 @@ const joined = (db: Db) => db.select({ fix: fixes, kind: codeHosts.kind, capabil
 /** A repository's fixes, newest first; with a group ID, only those for that rule. */
 export async function listFixes(db: Db, repositoryId: string, groupId?: string, limit = 100): Promise<FixSummary[]> {
   const rows = await joined(db).where(and(eq(fixes.repositoryId, repositoryId), groupId ? arrayContains(fixes.groupIds, [groupId]) : undefined)).orderBy(desc(fixes.createdAt)).limit(limit)
+  return rows.map((r) => summaryOf(r.fix, r.kind, r.name))
+}
+
+/** The fixes of these teams that are being worked on right now: drafted, re-checked, or opened on the code host. */
+export async function runningFixes(db: Db, teamIds: string[]): Promise<FixSummary[]> {
+  if (!teamIds.length) return []
+  const rows = await joined(db).where(and(inArray(repositories.teamId, teamIds), or(inArray(fixes.state, WORKING), and(eq(fixes.state, 'pr_open'), isNull(fixes.prNumber))))).orderBy(desc(fixes.createdAt))
   return rows.map((r) => summaryOf(r.fix, r.kind, r.name))
 }
 

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { Status } from '@astra/core'
 import { CONFIDENCE_LABEL, PHASES, PHASE_LABEL, SCAN_STATE_LABEL, compact, scanActive, scopeLabel, quietMinutes, rawTokens, tokenBreakdown, type Confidence, type ScanRow } from '~/utils/scans'
+import { scanLive, type StepState } from '~/utils/running'
 
 const { repo, base, canRead, canScan } = await useRepoChecklist()
 const route = useRoute()
@@ -84,6 +85,8 @@ const quiet = computed(() => (scan.value!.state === 'running' ? quietMinutes(las
 const heading = computed(() => (scan.value!.state === 'running' ? 'The scan is running' : scan.value!.state === 'queued' ? 'The scan is waiting to start' : `Scan: ${(SCAN_STATE_LABEL[scan.value!.state] ?? scan.value!.state).toLowerCase()}`))
 const phaseAt = computed(() => (scan.value!.phase ? PHASES.indexOf(scan.value!.phase) : -1))
 const phaseState = (i: number) => (!active.value && scan.value!.state === 'completed' ? 'done' : i < phaseAt.value ? 'done' : i === phaseAt.value ? (active.value ? 'current' : 'stopped') : 'pending')
+const steps = computed(() => PHASES.map((p, i) => ({ label: PHASE_LABEL[p]!, state: phaseState(i) as StepState })))
+const live = computed(() => scanLive(scan.value!))
 const c = computed(() => scan.value!.counters)
 const answered = computed(() => c.value.answered ?? c.value.assessed ?? 0)
 const resultRows = computed(() => [...results.value.entries()].map(([groupId, r]) => ({ groupId, ...r })).reverse())
@@ -156,15 +159,12 @@ async function stop() {
     </div>
     <p v-for="(f, n) in scan.summary?.modelFailures ?? []" :key="n" class="notice error-text" role="alert">The {{ f.role }} model failed: {{ f.error }}</p>
 
-    <ol class="phases panel" aria-label="Phases">
-      <li v-for="(p, i) in PHASES" :key="p" :data-state="phaseState(i)" :aria-current="phaseState(i) === 'current' ? 'step' : undefined">
-        <span class="bar" aria-hidden="true" />
-        <span class="name">{{ i + 1 }}. {{ PHASE_LABEL[p] }}</span>
-        <span class="visually-hidden">{{ phaseState(i) === 'done' ? 'done' : phaseState(i) === 'current' ? 'in progress' : phaseState(i) === 'stopped' ? 'stopped here' : 'not started' }}</span>
-      </li>
-    </ol>
+    <section class="panel progress" aria-label="Progress">
+      <LiveProgress v-if="live" :live="live" size="panel" />
+      <LiveSteps :steps="steps" label="Phases" />
+    </section>
 
-    <section class="stat-grid tiles" aria-label="Progress">
+    <section class="stat-grid tiles" aria-label="Figures">
       <div class="stat">
         <span>Rules answered</span><b>{{ answered }} <small>of {{ c.planned ?? 0 }}</small></b>
         <GhostProgress class="meter" label="Rules answered" :value="answered" :max="Math.max(1, c.planned ?? 0)" :style="{ '--p': `${Math.min(100, 100 * answered / Math.max(1, c.planned ?? 0))}%` }" />
@@ -239,17 +239,9 @@ async function stop() {
 </template>
 
 <style scoped>
+.progress { display: grid; gap: 18px; margin-bottom: 20px; }
 .done { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: space-between; }
 .done p { margin: 0; }
-.phases { list-style: none; margin: 0 0 20px; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; }
-.phases li { display: grid; gap: 8px; color: var(--astra-muted); }
-.phases .bar { height: 5px; border-radius: 3px; background: var(--astra-line-strong); }
-.phases li[data-state='done'] { color: var(--astra-text); }
-.phases li[data-state='done'] .bar { background: var(--astra-naf); }
-.phases li[data-state='current'] { color: var(--astra-text); font-weight: 600; }
-.phases li[data-state='current'] .bar { background: var(--astra-accent); }
-.phases li[data-state='stopped'] .bar { background: repeating-linear-gradient(90deg, var(--astra-open) 0 6px, transparent 6px 10px); }
-@media (max-width: 760px) { .phases { grid-template-columns: minmax(0, 1fr); gap: 8px; } .phases li { grid-template-columns: 40px minmax(0, 1fr); align-items: center; } }
 .tiles { margin: 0 0 20px; }
 .tiles .stat { background: var(--astra-panel); display: grid; gap: 6px; align-content: start; }
 .tiles small { font-size: 15px; font-weight: 400; color: var(--astra-muted); }

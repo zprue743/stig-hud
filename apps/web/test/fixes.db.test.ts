@@ -1,17 +1,20 @@
+import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import { FixEmptyError, loadPack, type ScanInput, type ScanResult } from '@astra/ai'
 import type { Assessment } from '@astra/core'
 import { MockLanguageModelV4 } from 'ai/test'
-import { eq } from 'drizzle-orm'
+import { eq, inArray } from 'drizzle-orm'
 import { afterEach, beforeAll, expect, test } from 'vitest'
 import type { ChangeRequestInput } from '../server/codehost/types'
 import { checklistItems, codeHosts, evidence, fixes, proposals, repositories, scans, teams } from '../server/db/schema'
-import { runFixJob } from '../server/jobs/fix'
+import { startBoss, stopBoss } from '../server/jobs/boss'
+import { describeStep, runFixJob } from '../server/jobs/fix'
 import { createChecklist, decideItem, listItems } from '../server/repos/checklists'
-import { discardFix, failInterruptedFixes, getFix, recheckFix, listFixes, openFixRequest, redraftFix, refreshFixRequest, setFixDeps, startFix, type FixDeps } from '../server/repos/fixes'
+import { discardFix, failInterruptedFixes, FIX_QUEUE, fixDeps, getFix, recheckFix, listFixes, openFixRequest, redraftFix, refreshFixRequest, setFixDeps, startFix, type FixDeps } from '../server/repos/fixes'
+import { checkFixRequests } from '../server/repos/triggers'
 import { ConflictError } from '../server/utils/errors'
 import { signInAs } from './helpers/app'
-import { useTestDb } from './helpers/db'
+import { TEST_DATABASE_URL, useTestDb } from './helpers/db'
 import { seedBasics, seedTeam } from './helpers/seed'
 
 const db = useTestDb()
@@ -34,6 +37,7 @@ let disposed = 0
 function deps(over: Partial<FixDeps> = {}): FixDeps {
   return {
     enqueue: async (id) => { queued.push(id) },
+    waiting: async () => [],
     pack: async () => pack,
     model: async () => ({ model: new MockLanguageModelV4({}), label: 'Lab, small' }),
     verifyModels: async () => ({ profile: { model: new MockLanguageModelV4({}), label: 'L' }, assess: { model: new MockLanguageModelV4({}), label: 'L' }, verify: { model: new MockLanguageModelV4({}), label: 'L' } }),
@@ -152,6 +156,40 @@ test('a fix cut off by a restart is marked failed, and one still being worked on
   expect(await failInterruptedFixes(db(), now)).toBe(1)
   expect(await fixRow(cut)).toMatchObject({ state: 'failed', error: expect.stringMatching(/interrupted/i) })
   expect((await fixRow(live)).state).toBe('drafting')
+})
+
+test('a fix waiting behind another is not taken for one that was cut off, however long it waits', async () => {
+  const s = await setup()
+  const old = new Date(Date.now() - 10 * 60_000)
+  const waiting = await startFix(db(), { repositoryId: s.repositoryId, groupIds: [COOKIE] }, s.userId)
+  const recheck = await startFix(db(), { repositoryId: s.repositoryId, groupIds: [COOKIE] }, s.userId)
+  const lost = await startFix(db(), { repositoryId: s.repositoryId, groupIds: [COOKIE] }, s.userId)
+  await db().update(fixes).set({ heartbeatAt: old }).where(inArray(fixes.id, [waiting, recheck, lost]))
+  await db().update(fixes).set({ state: 'verifying', changes: CHANGES }).where(eq(fixes.id, recheck))
+  queued = []
+  setFixDeps(deps({ waiting: async () => [waiting, recheck] }))
+  expect(await failInterruptedFixes(db())).toBe(1)
+  expect(await fixRow(waiting)).toMatchObject({ state: 'drafting', error: null })
+  expect(await fixRow(recheck)).toMatchObject({ state: 'verifying', error: null })
+  expect((await fixRow(lost)).state).toBe('failed')
+  expect(queued).toEqual([])
+})
+
+test('the job queue itself says which fixes are waiting, and stops saying so once one is picked up', async () => {
+  const boss = await startBoss(TEST_DATABASE_URL)
+  try {
+    await boss.createQueue(FIX_QUEUE)
+    const [first, second] = [randomUUID(), randomUUID()]
+    setFixDeps({})
+    await fixDeps().enqueue(first)
+    await fixDeps().enqueue(second)
+    expect((await fixDeps().waiting()).sort()).toEqual([first, second].sort())
+    const [job] = await boss.fetch<{ fixId: string }>(FIX_QUEUE)
+    expect(await fixDeps().waiting()).toEqual([first, second].filter((id) => id !== job!.data.fixId))
+  } finally {
+    await boss.deleteQueue(FIX_QUEUE)
+    await stopBoss()
+  }
 })
 
 /** A workspace that remembers what was written to it, for the re-check of a kept draft. */
@@ -405,4 +443,84 @@ test('fixes belong to a team: reviewers of the team work with them, viewers and 
   expect(openedReply.status).toBe(200)
   expect(openedReply.body.prNumber).toBe(42)
   expect((await db().select().from(checklistItems).where(eq(checklistItems.status, 'open'))).length).toBe(1)
+})
+
+test('a fix says what is being done on it while it is drafted and re-checked, and nothing once it is done', async () => {
+  const s = await setup()
+  const id = await startFix(db(), { repositoryId: s.repositoryId, groupIds: [COOKIE] }, s.userId)
+  expect((await fixRow(id)).progress).toMatchObject({ step: 'queued' })
+  const startedAt = ((await fixRow(id)).progress as { startedAt: string }).startedAt
+  const seen: Record<string, unknown> = {}
+  const settle = () => new Promise((r) => setTimeout(r, 1200))
+  setFixDeps(deps({
+    draft: async (o) => {
+      o.onEvent!({ kind: 'tool_call', name: 'read_file', summary: 'read_file {"path":"src/server.ts","start_line":1}' })
+      await settle()
+      seen.draft = (await fixRow(id)).progress
+      return { title: 'T', summary: 'S', changes: CHANGES, tokens: 1 }
+    },
+    runScan: async (_input, onEvent) => {
+      seen.check = (await fixRow(id)).progress
+      onEvent({ kind: 'counters', counters: { planned: 1, answered: 1, assessed: 0, open: 0, notAFinding: 0, notApplicable: 0, undetermined: 0, tokens: 1 } })
+      await settle()
+      seen.answered = (await fixRow(id)).progress
+      return scanResult([assessment(COOKIE, 'not_a_finding')])
+    },
+  }))
+  await runFixJob(db(), id)
+  expect(seen.draft).toEqual({ step: 'draft', startedAt, doing: 'Reading src/server.ts' })
+  expect(seen.check).toEqual({ step: 'check', startedAt, planned: 1, answered: 0 })
+  expect(seen.answered).toMatchObject({ step: 'check', planned: 1, answered: 1 })
+  expect(await fixRow(id)).toMatchObject({ state: 'verified', progress: null })
+})
+
+test('a step shown to people carries the file path and none of the file', () => {
+  expect(describeStep({ kind: 'tool_call', name: 'write_file', summary: 'write_file {"path":"src/a.ts","content":"const password = 1"}' })).toBe('Changing src/a.ts')
+  expect(describeStep({ kind: 'tool_call', name: 'write_file', summary: 'write_file {"content":"const password' })).toBe('Changing a file')
+  expect(describeStep({ kind: 'tool_result', name: 'read_file', summary: 'const password = 1' })).toBeNull()
+})
+
+test('opening a request shows as under way until the code host answers, and running work is listed for the team only', async () => {
+  const s = await setup()
+  const id = await startFix(db(), { repositoryId: s.repositoryId, groupIds: [COOKIE] }, s.userId)
+  const reviewer = await signInAs(db(), { teams: { [s.teamId]: 'reviewer' } })
+  const reader = await signInAs(db(), { teams: { [s.teamId]: 'report_reader' } })
+  const outsider = await signInAs(db(), { teams: { [await seedTeam(db(), 'Away')]: 'lead' } })
+  const fixesOf = async (c: typeof reviewer) => (await c.get('/api/running')).body.fixes as { id: string; state: string }[]
+  expect(await fixesOf(reviewer)).toMatchObject([{ id, state: 'drafting' }])
+  expect(await fixesOf(reader)).toEqual([])
+  expect(await fixesOf(outsider)).toEqual([])
+  await runFixJob(db(), id)
+  expect(await fixesOf(reviewer)).toEqual([])
+
+  let during: unknown
+  setFixDeps(deps({ host: async () => ({ openChangeRequest: async () => {
+    during = (await fixesOf(reviewer))[0]
+    throw new Error('The host said no.')
+  } }) as never }))
+  await expect(openFixRequest(db(), id, {})).rejects.toThrow('The host said no.')
+  expect(during).toMatchObject({ id, state: 'pr_open', prNumber: null, progress: { step: 'open' } })
+  expect(await fixRow(id)).toMatchObject({ state: 'verified', progress: null })
+})
+
+test('a request whose opening was cut off goes back to being a draft', async () => {
+  const s = await setup()
+  const id = await startFix(db(), { repositoryId: s.repositoryId, groupIds: [COOKIE] }, s.userId)
+  await runFixJob(db(), id)
+  await db().update(fixes).set({ state: 'pr_open', heartbeatAt: new Date(Date.now() - 10 * 60_000) }).where(eq(fixes.id, id))
+  expect(await failInterruptedFixes(db())).toBe(1)
+  expect(await fixRow(id)).toMatchObject({ state: 'verified', progress: null })
+})
+
+test('where webhooks do not arrive, the scheduled check notices that an opened request has merged', async () => {
+  const s = await setup()
+  const id = await startFix(db(), { repositoryId: s.repositoryId, groupIds: [COOKIE] }, s.userId)
+  await runFixJob(db(), id)
+  await openFixRequest(db(), id, {})
+  await db().update(codeHosts).set({ webhookMode: 'webhook' })
+  expect(await checkFixRequests(db())).toBe(0)
+  await db().update(codeHosts).set({ webhookMode: 'scheduled_check' })
+  expect(await checkFixRequests(db())).toBe(1)
+  expect((await fixRow(id)).state).toBe('merged')
+  expect(await checkFixRequests(db())).toBe(0)
 })

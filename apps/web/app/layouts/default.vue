@@ -14,14 +14,20 @@ const repoId = computed(() => (typeof route.params.repo === 'string' ? route.par
 const repoOptions = computed(() => (repos.value ?? []).map((r) => ({ value: r.id, label: r.fullPath, group: r.teamName })))
 const current = computed(() => (repos.value ?? []).find((r) => r.id === repoId.value))
 
+// What is being worked on now, kept current here for every page that shows it.
+const { running, refresh: refreshRunning } = useRunning()
+const reloadRunning = useBatched(() => refreshRunning())
+useLive(['scan.progress', 'scan.finished', 'fix.changed'], reloadRunning)
+const runs = (kind: 'scan' | 'fix') => running.value.filter((w) => w.kind === kind && w.repositoryId === repoId.value).length
+
 const nav = computed<NavItem[]>(() => {
   if (reportOnly.value) return [{ to: '/reporting', label: 'Reporting', icon: 'reporting' }]
-  const items: NavItem[] = [{ to: '/', label: 'Repositories', icon: 'repositories' }]
+  const items: NavItem[] = [{ to: '/', label: 'Repositories', icon: 'repositories', running: running.value.filter((w) => w.repositoryId !== repoId.value).length }]
   if (current.value) {
     const base = `/repos/${current.value.id}`
     const role = current.value.role
     if (role === 'report_reader') items.push({ to: `${base}/reporting`, label: 'Reporting', icon: 'reporting' })
-    else items.push({ to: base, label: 'Overview', icon: 'overview', exact: true }, { to: `${base}/checklist`, label: 'Checklist', icon: 'checklist' }, { to: `${base}/scans`, label: 'Scans', icon: 'scans' }, { to: `${base}/fixes`, label: 'Fixes', icon: 'fixes' }, { to: `${base}/reporting`, label: 'Reporting', icon: 'reporting' })
+    else items.push({ to: base, label: 'Overview', icon: 'overview', exact: true }, { to: `${base}/checklist`, label: 'Checklist', icon: 'checklist' }, { to: `${base}/scans`, label: 'Scans', icon: 'scans', running: runs('scan') }, { to: `${base}/fixes`, label: 'Fixes', icon: 'fixes', running: runs('fix') }, { to: `${base}/reporting`, label: 'Reporting', icon: 'reporting' })
   } else items.push({ to: '/reporting', label: 'Reporting', icon: 'reporting' })
   return items
 })

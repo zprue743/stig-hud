@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { fixStateLabel, type FixSummary } from '~/utils/fixes'
+import { fixLive } from '~/utils/running'
 
 const { repo, repoId, base, canRead, canFix } = await useRepoChecklist()
 useHead({ title: () => `${repo.value.fullPath} fixes` })
@@ -11,7 +12,7 @@ const reload = useBatched(() => refresh())
 useLive(['fix.changed'], (e) => {
   if (e.type === 'resync' || ('repositoryId' in e && e.repositoryId === repoId)) reload()
 })
-useRequestStates(() => data.value.fixes, refresh)
+const rows = computed(() => data.value.fixes.map((f) => ({ ...f, live: fixLive(f) })))
 </script>
 
 <template>
@@ -32,10 +33,10 @@ useRequestStates(() => data.value.fixes, refresh)
         <table class="plain">
           <thead><tr><th>Fix</th><th>Rules</th><th>State</th><th class="right">Files</th><th>Started</th><th>Started by</th></tr></thead>
           <tbody>
-            <tr v-for="f in data.fixes" :key="f.id">
+            <tr v-for="f in rows" :key="f.id">
               <td><NuxtLink :to="`${base}/fixes/${f.id}`">{{ f.title }}</NuxtLink></td>
               <td class="mono">{{ f.groupIds.join(', ') }}</td>
-              <td><span class="fix-state" :data-state="f.state"><span class="mark" aria-hidden="true" />{{ fixStateLabel(f) }}</span></td>
+              <td><LiveProgress v-if="f.live" :live="f.live" /><span v-else class="fix-state" :data-state="f.state"><span class="mark" aria-hidden="true" />{{ fixStateLabel(f) }}</span></td>
               <td class="right">{{ f.files || '' }}</td>
               <td>{{ when(f.createdAt) }}</td>
               <td>{{ f.createdByName ?? '' }}</td>

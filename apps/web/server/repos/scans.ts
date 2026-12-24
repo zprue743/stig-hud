@@ -407,6 +407,14 @@ export async function listScans(db: Db, repositoryId: string, limit = 50): Promi
   return (await withStarter(db).where(eq(scans.repositoryId, repositoryId)).orderBy(desc(scans.createdAt)).limit(limit)).map((r) => ({ ...r.scan, startedByName: r.startedByName }))
 }
 
+/** The scans of these teams' repositories that are waiting or running right now, newest first. */
+export async function runningScans(db: Db, teamIds: string[]) {
+  if (!teamIds.length) return []
+  return db.select({ id: scans.id, repositoryId: scans.repositoryId, state: scans.state, phase: scans.phase, scope: scans.scope, counters: scans.counters, createdAt: scans.createdAt })
+    .from(scans).innerJoin(repositories, eq(repositories.id, scans.repositoryId))
+    .where(and(inArray(repositories.teamId, teamIds), inArray(scans.state, ['queued', 'running']))).orderBy(desc(scans.createdAt))
+}
+
 /** One scan with what it led to: the proposals it made and, once finished, its closing summary. */
 export async function scanView(db: Db, scanId: string) {
   const [r] = await withStarter(db).where(eq(scans.id, scanId))
