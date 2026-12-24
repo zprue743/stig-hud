@@ -82,15 +82,25 @@ export async function teamOfRepository(db: Db, repositoryId: string, access: Acc
   return r.teamId
 }
 
+export interface PolicyOptions {
+  /** Lets a request that carries an API token use this route although it changes something. Off unless said. */
+  tokenMayWrite?: boolean
+}
+
 /**
  * Every API route is written with this. It names the action the route needs, refuses callers who
  * could not take that action in any team, and hands the route what it needs to check the exact team.
  */
-export function definePolicy<T>(action: PolicyAction, handler: (event: H3Event<EventHandlerRequest>, ctx: PolicyContext) => T | Promise<T>) {
+export function definePolicy<T>(action: PolicyAction, handler: (event: H3Event<EventHandlerRequest>, ctx: PolicyContext) => T | Promise<T>, options: PolicyOptions = {}) {
   return defineEventHandler(async (event) => {
     try {
       const db = getDb()
       const { user, access, viaToken } = await authenticate(event, db)
+      // A token reads what its owner can read. It changes nothing unless the route says a token may,
+      // so an agent can never accept its own proposal or set a status: a person in the browser decides.
+      if (viaToken && MUTATING.has(getMethod(event)) && !options.tokenMayWrite) {
+        throw new ForbiddenError('An API token can read and propose, nothing more. Sign in to ASTRA to do this.')
+      }
       if (action !== 'signed_in' && !can(access, action)) throw new ForbiddenError()
       const routeAction = action === 'signed_in' ? undefined : action
       return await handler(event, {

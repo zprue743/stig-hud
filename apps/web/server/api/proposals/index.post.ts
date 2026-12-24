@@ -27,4 +27,4 @@ export default definePolicy('scan.run', async (event, ctx) => {
   const body = await readValidatedBody(event, Body.parse)
   await repositoryScope(ctx, body.repositoryId)
   return proposeFromAgent(ctx.db, body, ctx.user.id)
-})
+}, { tokenMayWrite: true })

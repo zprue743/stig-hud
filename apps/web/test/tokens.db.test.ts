@@ -126,6 +126,29 @@ test('a reviewer\'s token proposes a status with citations, and the item itself 
   expect(JSON.stringify(detail.body)).toContain('"startLine":2')
 })
 
+test('a token can propose but cannot decide: it may not accept its own proposal, set a status or start a scan', async () => {
+  const s = await setup()
+  const person = await signInAs(db(), { teams: { [s.teamId]: 'lead' } })
+  const { token } = await tokenFor(person)
+  const made = await anonymous.send('POST', '/api/proposals', { repositoryId: s.repositoryId, assessment: cookieOpen }, bearer(token))
+  expect(made.status).toBe(200)
+  const item = (await listItems(db(), s.checklistId, {})).find((i) => i.groupId === COOKIE)!
+
+  const accept = await anonymous.send('POST', `/api/proposals/${made.body.proposalId}/accept`, {}, bearer(token))
+  expect(accept.status).toBe(403)
+  expect(accept.text).toMatch(/token/i)
+  expect((await anonymous.send('PUT', `/api/items/${item.id}/decision`, { status: 'not_a_finding', findingDetails: 'Looks fine.', comments: '' }, bearer(token))).status).toBe(403)
+  expect((await anonymous.send('POST', '/api/scans', { repositoryId: s.repositoryId, scope: { kind: 'full' } }, bearer(token))).status).toBe(403)
+  expect((await anonymous.send('POST', '/api/repositories', { teamId: s.teamId, fullPath: 'acme/other' }, bearer(token))).status).toBe(403)
+
+  expect((await listItems(db(), s.checklistId, {})).find((i) => i.groupId === COOKIE)!.status).toBe('not_reviewed')
+  const [proposal] = await db().select().from(proposals)
+  expect(proposal!.state).toBe('pending')
+  // Reading still works, and the same person in the browser can do all of it.
+  expect((await anonymous.get(`/api/items/${item.id}`, bearer(token))).status).toBe(200)
+  expect((await person.send('POST', `/api/proposals/${made.body.proposalId}/accept`, {})).status).toBe(200)
+})
+
 test('a proposal on another ref reads that ref', async () => {
   const s = await setup()
   const person = await signInAs(db(), { teams: { [s.teamId]: 'reviewer' } })
