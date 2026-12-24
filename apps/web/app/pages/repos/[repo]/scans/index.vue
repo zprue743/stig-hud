@@ -185,6 +185,7 @@ const factCount = computed(() => Object.keys(profile.value?.facts ?? {}).length)
         <GhostField class="field">
           <GhostFieldLabel>Stop when the scan has used this many tokens</GhostFieldLabel>
           <GhostFieldControl v-slot="f"><input v-bind="f" v-model.number="form.budget" class="input" type="number" min="10000" step="10000" inputmode="numeric"></GhostFieldControl>
+          <p class="muted hint">The limit follows cost: input the provider has cached counts a quarter.</p>
           <p v-if="estimate" class="muted hint" :data-over="estimate.tokens > form.budget">
             Earlier scans here used about {{ compact(perRule ?? 0) }} tokens a rule, so {{ estimate.count }} {{ estimate.count === 1 ? 'rule needs' : 'rules need' }} about {{ compact(estimate.tokens) }}.
             <template v-if="estimate.tokens > form.budget">That is more than this limit. The scan will stop when it reaches it, and the rest can be finished later with "Rules not evaluated yet".</template>

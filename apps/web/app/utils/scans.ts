@@ -98,6 +98,13 @@ export function tokenBreakdown(d: TokenDetail | undefined): string | null {
   return `${used[0]!.toUpperCase()}${used.slice(1)}. ${sent}`
 }
 
+/** Every token a scan sent and received, uncounted by the limit's weighting, when it differs from what the limit counted. */
+export function rawTokens(d: TokenDetail | undefined, counted: number): number | null {
+  if (!d) return null
+  const raw = d.input + d.output
+  return raw > counted ? raw : null
+}
+
 /** A running scan that has shown nothing for this long is waiting on something, usually one model call. */
 const QUIET_AFTER_MS = 2 * 60_000
 

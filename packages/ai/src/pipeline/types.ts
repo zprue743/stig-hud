@@ -24,6 +24,8 @@ export interface ScanInput {
   models: Record<ModelRoleName, LanguageModel>
   /** Shared by every model call of the scan. */
   budget: Budget
+  /** The saved profile was written by a scan of this same commit, so reading the system again would tell nothing new. */
+  profileCurrent?: boolean
   /** Answers kept from an earlier run of this scan on the same commit. Their rules are not assessed again. */
   answered?: Assessment[]
   workerCount: number

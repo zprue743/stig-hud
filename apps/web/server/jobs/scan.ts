@@ -1,5 +1,5 @@
 import { FACTS, scrub, type Fact, type FactValue, type ScanEvent } from '@astra/ai'
-import { and, eq, sql } from 'drizzle-orm'
+import { and, eq, isNotNull, ne, sql } from 'drizzle-orm'
 import type { Db } from '../db/client'
 import { checklistItems, checklists, scanEvents, scans } from '../db/schema'
 import { getRules, getVersion } from '../repos/catalog'
@@ -72,6 +72,9 @@ export async function runScanJob(db: Db, scanId: string): Promise<void> {
     workspace = snap.workspace
     await db.update(scans).set({ commitSha: snap.commit }).where(eq(scans.id, scanId))
 
+    // An earlier scan that finished on this very commit has already described the system from the same code.
+    const described = await db.select({ id: scans.id }).from(scans)
+      .where(and(eq(scans.repositoryId, scan.repositoryId), eq(scans.commitSha, snap.commit), ne(scans.id, scanId), isNotNull(scans.profileSnapshot), isNotNull(scans.finishedAt))).limit(1)
     const raised = await db.select({ groupId: checklistItems.groupId }).from(checklistItems).where(and(eq(checklistItems.checklistId, scan.checklistId), eq(checklistItems.severityOverride, 'high')))
 
     const result = await d.runScan({
@@ -82,6 +85,7 @@ export async function runScanJob(db: Db, scanId: string): Promise<void> {
       budget: { limit: scan.tokenBudget, used: 0 }, workerCount: settings.workerCount, signal: controller.signal, treatAsCatI: raised.map((r) => r.groupId),
       // Answers are tied to the code they were read from: a restart that lands on another commit asks again.
       answered: scan.commitSha === snap.commit ? kept : [],
+      profileCurrent: described.length > 0,
     }, onEvent)
     await writes
 

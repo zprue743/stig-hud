@@ -259,6 +259,17 @@ describe('runScan', () => {
     expect(new Set(c.events.filter((e) => e.kind === 'worker').map((e) => (e as { worker: string }).worker))).toEqual(new Set(['asd-session-management']))
   })
 
+  it('skips the profile model in a full scan when the saved profile was read from this same commit', async () => {
+    const saved = { facts: factsOf({ web_ui: 'yes', soap_or_ws_security: 'no' }), locked: [], notes: 'Saved earlier.' }
+    const out = await runScan(input({ profile: saved, profileCurrent: true, models: { profile: never(), assess: assessModel(), verify: never() } }), () => {})
+    expect(out.assessments.find((a) => a.groupId === SOAP.groupId)?.status).toBe('not_applicable')
+    expect(out.profileNotes).toBe('')
+    // Without a saved profile there is nothing to reuse, whatever the caller says.
+    const p = profileModel()
+    await runScan(input({ profileCurrent: true, models: { profile: p.model, assess: assessModel(), verify: never() } }), () => {})
+    expect(p.count()).toBe(1)
+  })
+
   it('profiles first for selected rules when no profile is saved', async () => {
     const p = profileModel()
     await runScan(input({ scope: { kind: 'rules', groupIds: [COOKIE.groupId] }, models: { profile: p.model, assess: assessModel(), verify: never() } }), () => {})

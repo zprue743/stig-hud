@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Status } from '@astra/core'
-import { CONFIDENCE_LABEL, PHASES, PHASE_LABEL, SCAN_STATE_LABEL, compact, scanActive, scopeLabel, quietMinutes, tokenBreakdown, type Confidence, type ScanRow } from '~/utils/scans'
+import { CONFIDENCE_LABEL, PHASES, PHASE_LABEL, SCAN_STATE_LABEL, compact, scanActive, scopeLabel, quietMinutes, rawTokens, tokenBreakdown, type Confidence, type ScanRow } from '~/utils/scans'
 
 const { repo, base, canRead, canScan } = await useRepoChecklist()
 const route = useRoute()
@@ -173,6 +173,7 @@ async function stop() {
       <div class="stat">
         <span>Tokens</span><b>{{ compact(scan.tokensUsed) }} <small>of {{ compact(scan.tokenBudget) }}</small></b>
         <GhostProgress class="meter" label="Tokens used" :value="scan.tokensUsed" :max="Math.max(1, scan.tokenBudget)" :style="{ '--p': `${Math.min(100, 100 * scan.tokensUsed / Math.max(1, scan.tokenBudget))}%` }" />
+        <span v-if="rawTokens(c.tokenDetail, scan.tokensUsed)">Counted toward the limit. {{ compact(rawTokens(c.tokenDetail, scan.tokensUsed) ?? 0) }} tokens in all; repeated input the provider cached counts a quarter.</span>
         <span v-if="tokenBreakdown(c.tokenDetail)">{{ tokenBreakdown(c.tokenDetail) }}</span>
       </div>
       <div class="stat"><span>Results</span><b>{{ c.open ?? 0 }} <small>open</small></b><span>{{ c.notAFinding ?? 0 }} not a finding, {{ c.notApplicable ?? 0 }} not applicable, {{ c.undetermined ?? 0 }} undecided</span></div>

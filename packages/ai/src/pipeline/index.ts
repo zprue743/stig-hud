@@ -42,7 +42,7 @@ export async function runScan(input: ScanInput, onEvent: (e: ScanEvent) => void)
   onEvent({ kind: 'phase', phase: 'profile' })
   let facts = { ...Object.fromEntries(FACTS.map((f) => [f, 'unknown'])), ...input.profile.facts } as Record<Fact, FactValue>
   let notes = ''
-  if (planned.length && !(input.scope.kind === 'rules' && hasSavedProfile(input.profile))) {
+  if (planned.length && !((input.scope.kind === 'rules' || input.profileCurrent) && hasSavedProfile(input.profile))) {
     const p = await runProfile(input, (event) => onEvent({ kind: 'worker', worker: 'profile', event }))
     facts = p.facts
     notes = p.notes
