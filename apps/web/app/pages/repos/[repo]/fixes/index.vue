@@ -7,13 +7,12 @@ useHead({ title: () => `${repo.value.fullPath} fixes` })
 if (!canRead) await navigateTo(base, { replace: true })
 const { when } = useWhen()
 
-const { data, refresh } = await useFetch<{ fixes: FixSummary[] }>('/api/fixes', { query: { repositoryId: repoId }, key: `fixes-${repoId}`, default: () => ({ fixes: [] }) })
+const { data, refresh } = await useFetch<{ requestName: string; fixes: FixSummary[] }>('/api/fixes', { query: { repositoryId: repoId }, key: `fixes-${repoId}`, default: () => ({ requestName: 'pull request', fixes: [] }) })
 const reload = useBatched(() => refresh())
 useLive(['fix.changed'], (e) => {
   if (e.type === 'resync' || ('repositoryId' in e && e.repositoryId === repoId)) reload()
 })
 const rows = computed(() => data.value.fixes.map((f) => ({ ...f, live: fixLive(f) })))
-const requestName = computed(() => data.value.fixes[0]?.requestName ?? 'pull request')
 </script>
 
 <template>
@@ -21,7 +20,7 @@ const requestName = computed(() => data.value.fixes[0]?.requestName ?? 'pull req
     <div class="page-head">
       <div>
         <h1>Fixes</h1>
-        <p class="lede">Drafted changes for Open items. Nothing reaches the repository until you open a {{ requestName }}.</p>
+        <p class="lede">Drafted changes for Open items. Nothing reaches the repository until you open a {{ data.requestName }}.</p>
       </div>
     </div>
 

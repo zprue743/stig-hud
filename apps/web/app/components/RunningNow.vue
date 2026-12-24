@@ -1,8 +1,11 @@
 <script setup lang="ts">
-/** What ASTRA is working on in a repository, or on one rule of it, each linked to where it can be followed. Shows nothing when nothing runs. */
+/**
+ * What ASTRA is working on in a repository, each linked to where it can be followed. Shows nothing when nothing runs.
+ * With a rule, only the scans that cover it: the rule's page shows its fixes, running ones too, in RelatedFixes.
+ */
 const props = defineProps<{ repoId: string; groupId?: string }>()
 const { running } = useRunning()
-const shown = computed(() => running.value.filter((w) => w.repositoryId === props.repoId && (!props.groupId || !w.groupIds || w.groupIds.includes(props.groupId))))
+const shown = computed(() => running.value.filter((w) => w.repositoryId === props.repoId && (!props.groupId || (w.kind === 'scan' && (!w.groupIds || w.groupIds.includes(props.groupId))))))
 </script>
 
 <template>

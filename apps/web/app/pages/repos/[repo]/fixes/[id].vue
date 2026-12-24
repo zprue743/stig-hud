@@ -100,7 +100,7 @@ const openIt = () => (f.value.state === 'verify_failed' ? (confirmOpen.value = t
         <GhostButton v-if="drafted" class="btn" data-variant="primary" :loading="busy === 'open-pr'" :disabled="!f.canOpen" :title="f.canOpen ? undefined : 'This connection can only read code'" @click="openIt">Open {{ f.requestName }}</GhostButton>
       </div>
       <div v-else-if="opened && f.prUrl" class="actions">
-        <a class="btn" data-variant="primary" :href="f.prUrl" rel="noopener">See the {{ f.requestName }}</a>
+        <a class="btn" data-variant="primary" :href="f.prUrl" target="_blank" rel="noopener noreferrer">See the {{ f.requestName }}<span class="visually-hidden"> (opens in a new tab)</span></a>
       </div>
     </div>
     <p v-if="error || saveError" class="error-text" role="alert">{{ error || saveError }}</p>
