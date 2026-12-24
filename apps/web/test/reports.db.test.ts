@@ -221,3 +221,14 @@ test('a next-release estimate that has already passed is not shown', async () =>
   const stale = await buildReport(db(), { repositoryIds: [s.repositoryId] }, { from: '2031-01-01', to: '2031-06-30' }, on('2031-06-30'))
   expect(stale.upcoming.nextRelease).toBeNull()
 })
+
+test('the report names each repository\'s current checklist and counts planned fix dates by month', async () => {
+  const s = await setup()
+  await s.decide(COOKIE, 'open', '2026-06-03')
+  await db().update(checklistItems).set({ plan: { scheduledCompletion: '2026-08-14' } }).where(eq(checklistItems.id, s.items[COOKIE]!.id))
+  // A plan on an item that is not Open is not counted.
+  await db().update(checklistItems).set({ plan: { scheduledCompletion: '2026-08-20' } }).where(eq(checklistItems.id, s.items[CAT1]!.id))
+  const r = await buildReport(db(), { repositoryIds: [s.repositoryId] }, period, NOW)
+  expect(r.repositories[0]!.checklistId).toBe(s.checklistId)
+  expect(r.plansDue).toEqual({ '2026-08': 1 })
+})

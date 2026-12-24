@@ -44,6 +44,14 @@ const saveInterval = () => run(async () => {
   await api(`/api/teams/${id.value}/settings`, { method: 'PUT', body })
   note.value = 'Review interval saved.'
 })
+
+// Days allowed to close a finding when no completion date has been planned, by category.
+const due = reactive({ high: String(s.poamDueDays?.high ?? 30), medium: String(s.poamDueDays?.medium ?? 90), low: String(s.poamDueDays?.low ?? 180) })
+const dueValid = computed(() => Object.values(due).every((v) => /^\d+$/.test(v) && Number(v) >= 1 && Number(v) <= 3650))
+const saveDue = () => run(async () => {
+  await api(`/api/teams/${id.value}/settings`, { method: 'PUT', body: { poamDueDays: { high: Number(due.high), medium: Number(due.medium), low: Number(due.low) } } })
+  note.value = 'POA&M default dates saved.'
+})
 </script>
 
 <template>
@@ -113,6 +121,17 @@ const saveInterval = () => run(async () => {
         <GhostInput v-if="interval === 'custom'" v-model="customDays" class="input narrow" inputmode="numeric" aria-label="Days (1 to 730)" />
         <GhostButton class="btn" :loading="busy" @click="saveInterval">Save interval</GhostButton>
       </div>
+    </section>
+
+    <section class="panel stack" aria-labelledby="poam-h">
+      <h2 id="poam-h">POA&amp;M default completion dates</h2>
+      <p class="muted">When an Open finding has no planned completion date, the POA&amp;M uses the day it was opened plus this many days.</p>
+      <div class="row">
+        <div class="field"><label for="due-high">CAT I, days</label><GhostInput id="due-high" v-model="due.high" class="input narrow" inputmode="numeric" /></div>
+        <div class="field"><label for="due-medium">CAT II, days</label><GhostInput id="due-medium" v-model="due.medium" class="input narrow" inputmode="numeric" /></div>
+        <div class="field"><label for="due-low">CAT III, days</label><GhostInput id="due-low" v-model="due.low" class="input narrow" inputmode="numeric" /></div>
+      </div>
+      <div class="actions"><GhostButton class="btn" :loading="busy" :disabled="!dueValid" @click="saveDue">Save default dates</GhostButton></div>
     </section>
   </div>
 </template>

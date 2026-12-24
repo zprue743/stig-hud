@@ -117,6 +117,16 @@ async function applyPlan() {
   } catch (e) { planError.value = errorText(e); planOpen.value = false } finally { planBusy.value = false }
 }
 function print() { window.print() }
+
+// The POA&M covers one repository, or a whole team in one workbook.
+const { busy: poamBusy, error: poamError, download } = useDownload()
+const poamUrl = computed(() => {
+  const rows = r.value?.repositories ?? []
+  if (rows.length === 1) return rows[0]!.checklistId ? `/api/checklists/${rows[0]!.checklistId}/poam` : ''
+  const teams = new Set(rows.map((x) => x.teamId))
+  return teams.size === 1 ? `/api/teams/${[...teams][0]}/poam` : ''
+})
+const plannedTotal = computed(() => Object.values(r.value?.plansDue ?? {}).reduce((a, b) => a + b, 0))
 </script>
 
 <template>
@@ -135,9 +145,12 @@ function print() { window.print() }
       </div>
       <div class="row tight push">
         <GhostButton class="btn" :aria-pressed="asTable" @click="asTable = !asTable">Show as table</GhostButton>
+        <GhostButton v-if="poamUrl && r?.current.needsWork" class="btn" title="Plan of Action and Milestones: one row per Open item" :loading="poamBusy !== ''" @click="download(poamUrl)">Download POA&amp;M</GhostButton>
         <GhostButton class="btn" data-variant="primary" @click="print">Print or save as PDF</GhostButton>
       </div>
     </div>
+    <p v-if="poamError" class="panel error-text" role="alert">{{ poamError }}</p>
+    <p v-else-if="!poamUrl && several && r?.current.needsWork" class="muted asof">To download a POA&amp;M, choose one team or one repository.</p>
 
     <p v-if="error" class="panel error-text" role="alert">The report could not be loaded. {{ errorText(error) }}</p>
     <p v-else-if="!r || r.total === 0" class="panel muted">There is nothing to report on yet. The report fills in once a repository has a checklist.</p>
@@ -191,6 +204,7 @@ function print() { window.print() }
               <span class="n">{{ u.due }}</span>
               <span class="bar" aria-hidden="true"><i :style="{ height: `${(u.due / upcomingTop) * 100}%` }" /></span>
               <span class="x muted">{{ u.label }}</span>
+              <span v-if="u.month && r.plansDue[u.month]" class="x planned">{{ r.plansDue[u.month] }} {{ r.plansDue[u.month] === 1 ? 'fix' : 'fixes' }} planned</span>
               <span class="visually-hidden">: {{ u.due }} due, {{ u.full }}</span>
             </component>
           </li>
@@ -199,6 +213,7 @@ function print() { window.print() }
           {{ longMonth(heavy.month) }} is the heavy month: {{ heavy.due }} answers{{ heavy.sameDayCluster > 1 ? `, ${heavy.sameDayCluster} of them entered on the same day` : '' }}.
           <template v-if="canDecide && checklistId"> <GhostButton class="btn" data-size="sm" @click="openPlan">Spread these out</GhostButton></template>
         </p>
+        <p v-if="plannedTotal" class="muted note">Planned fixes are the scheduled completion dates entered on open items. They are the same dates the POA&amp;M shows.</p>
         <p v-if="planNote" class="note" role="status">{{ planNote }}</p>
         <p v-if="planError" class="note error-text" role="alert">{{ planError }}</p>
         <p v-if="r.upcoming.nextRelease" class="muted note">DISA usually publishes a new release each quarter. The next is likely around {{ monthName(r.upcoming.nextRelease.around.slice(0, 7)) }}{{ r.upcoming.nextRelease.typicalChanges ? ` and typically changes about ${r.upcoming.nextRelease.typicalChanges} requirements` : '' }}.</p>
@@ -302,7 +317,7 @@ function print() { window.print() }
 h3 { font-size: 15px; margin: 18px 0 8px; }
 
 .coming { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: clamp(4px, 2vw, 28px); list-style: none; margin: 0; padding: 0; }
-.slot { display: grid; grid-template-rows: auto 110px auto; justify-items: center; gap: 4px; color: inherit; text-decoration: none; border-radius: 3px; }
+.slot { display: grid; grid-template-rows: auto 110px auto auto; justify-items: center; gap: 4px; color: inherit; text-decoration: none; border-radius: 3px; }
 a.slot:hover .bar i { filter: brightness(1.12); }
 .slot .n { font-weight: 600; }
 .slot .bar { display: flex; align-items: flex-end; width: min(100%, 86px); height: 100%; border-bottom: 1px solid var(--astra-line); }

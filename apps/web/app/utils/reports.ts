@@ -1,7 +1,7 @@
 import type { DayCounts, RegressionCause, Report } from '@astra/core'
 
-export interface RepositoryRow { repositoryId: string; fullPath: string; teamId: string; teamName: string; total: number; settled: number; needsWork: number; notAssessed: number; seriousOpen: number; trend: 'better' | 'worse' | 'same' | 'new' }
-export type BuiltReport = Report & { period: { from: string; to: string }; days: DayCounts[]; repositories: RepositoryRow[]; peakNeedsWork: number; startSettled: number }
+export interface RepositoryRow { repositoryId: string; checklistId: string | null; fullPath: string; teamId: string; teamName: string; total: number; settled: number; needsWork: number; notAssessed: number; seriousOpen: number; trend: 'better' | 'worse' | 'same' | 'new' }
+export type BuiltReport = Report & { period: { from: string; to: string }; days: DayCounts[]; repositories: RepositoryRow[]; plansDue: Record<string, number>; peakNeedsWork: number; startSettled: number }
 export interface ReportResponse { report: BuiltReport; headline: { standing: string; outlook: string } }
 
 export type PeriodChoice = 'quarter' | 'year' | 'custom'

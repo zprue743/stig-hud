@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { PoamPlan } from '@astra/core'
 import type { Severity, Status } from '@astra/core'
 import { DECISION_ERROR_TEXT, type DecisionError } from '@astra/core'
 import { CAT_LABEL, SEVERITIES, STATUS_LABEL } from '~/utils/labels'
@@ -20,7 +21,7 @@ interface Detail {
   needsRereview: boolean; rereviewReason: string | null; reviewDueAt: string | null; reviewedAt: string | null; reviewedByName: string | null
   reviewIntervalDays: number | null; defaultReviewIntervalDays: number | null; reviewState: string; version: number
   rule: { ruleId: string; discussion: string; checkText: string; fixText: string; ccis: string[] }
-  needsDecision: boolean; decisionReason: string; decisionSource: string | null; proposal: Proposal | null
+  needsDecision: boolean; decisionReason: string; decisionSource: string | null; plan: PoamPlan | null; proposal: Proposal | null
   evidence: Evidence[]
   events: { id: string; kind: string; payload: unknown; actor: string; actorName: string | null; at: string }[]
 }
@@ -226,7 +227,7 @@ const history = computed(() => [...(item.value?.events ?? [])].reverse())
           <p v-if="item.needsDecision && item.decisionSource !== 'person'" class="notice" role="status">
             <strong>This CAT I rule needs your decision.</strong> {{ item.decisionReason }}
           </p>
-          <WhatChanged v-if="item.proposal?.regression" :regression="item.proposal.regression" class="changed" />
+          <LazyWhatChanged v-if="item.proposal?.regression" :regression="item.proposal.regression" class="changed" />
           <ProposalCard v-if="item.proposal" :proposal="item.proposal" :can-decide="canDecide" @changed="takeTheirs" />
           <p v-else-if="!item.needsDecision || item.decisionSource === 'person'" class="muted">No proposal is waiting for this rule.</p>
         </section>
@@ -269,6 +270,8 @@ const history = computed(() => [...(item.value?.events ?? [])].reverse())
       </div>
 
       <div class="side">
+        <LazyPlanPanel v-if="item.status === 'open'" :key="item.id" :item-id="item.id" :plan="item.plan" :can-decide="canDecide" @saved="takeTheirs" />
+
         <section class="panel stack" aria-labelledby="lead-h">
           <h2 id="lead-h">Waiting on a decision from leadership</h2>
           <p v-if="blocked" class="notice" role="status"><strong>Tagged.</strong> {{ item.decisionReason }} It is listed in the report for leadership.</p>

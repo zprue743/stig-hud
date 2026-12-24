@@ -1,5 +1,5 @@
 import { and, asc, count, desc, eq, gte, inArray, lt, sql } from 'drizzle-orm'
-import { DUE_SOON_DAYS, diffBenchmarks, planUpgrade, reviewDueAt, summarize, validateDecision, type Decision, type ItemState, type Role, type Severity, type Status } from '@astra/core'
+import { DUE_SOON_DAYS, diffBenchmarks, planUpgrade, reviewDueAt, summarize, validateDecision, type Decision, type ItemState, type PoamPlan, type Role, type Severity, type Status } from '@astra/core'
 import type { Db } from '../db/client'
 import {
   benchmarkVersions, benchmarks, checklistItems, checklists, evidence, itemEvents, repositories, rules, settings, teams, users,
@@ -53,6 +53,13 @@ export interface EvidenceRow {
   createdAt: Date
 }
 export interface EventRow { id: string; actor: string; actorName: string | null; kind: string; payload: unknown; at: Date }
+/** The stored plan as a complete object, or null when nothing has been entered. */
+export function readPlan(stored: unknown): PoamPlan | null {
+  const p = (stored ?? {}) as Partial<PoamPlan>
+  if (!p.scheduledCompletion && !p.milestones?.length && !p.mitigations && !p.resources && !p.pointOfContact) return null
+  return { scheduledCompletion: p.scheduledCompletion ?? null, milestones: p.milestones ?? [], mitigations: p.mitigations ?? '', resources: p.resources ?? '', pointOfContact: p.pointOfContact ?? '' }
+}
+
 export interface ItemDetail extends ItemRow {
   checklistId: string
   repositoryId: string
@@ -69,6 +76,7 @@ export interface ItemDetail extends ItemRow {
   reviewedByName: string | null
   reviewedCommit: string | null
   openedAt: Date | null
+  plan: PoamPlan | null
   rule: { ruleId: string; discussion: string; checkText: string; fixText: string; ccis: string[] }
   evidence: EvidenceRow[]
   events: EventRow[]
@@ -164,6 +172,7 @@ export async function getItem(db: Db, itemId: string): Promise<ItemDetail> {
       overrideJustification: checklistItems.overrideJustification,
       decisionReason: checklistItems.decisionReason,
       decisionSource: checklistItems.decisionSource,
+      storedPlan: checklistItems.plan,
       decidedManually: checklistItems.decidedManually,
       reviewIntervalDays: checklistItems.reviewIntervalDays,
       reviewedBy: checklistItems.reviewedBy,
@@ -198,8 +207,10 @@ export async function getItem(db: Db, itemId: string): Promise<ItemDetail> {
     .leftJoin(users, sql`${users.id}::text = ${itemEvents.actor}`)
     .where(eq(itemEvents.checklistItemId, itemId))
     .orderBy(asc(itemEvents.at), asc(itemEvents.id))
-  const { ruleId, discussion, checkText, fixText, ccis, ...rest } = row
-  return { ...(rest as Omit<ItemDetail, 'rule' | 'evidence' | 'events'>), rule: { ruleId, discussion, checkText, fixText, ccis }, evidence: ev, events }
+  const { ruleId, discussion, checkText, fixText, ccis, storedPlan, ...rest } = row
+  // The plan belongs to an Open finding. It is kept when the item leaves Open, and shown again if it reopens.
+  const plan = row.status === 'open' ? readPlan(storedPlan) : null
+  return { ...(rest as Omit<ItemDetail, 'rule' | 'evidence' | 'events' | 'plan'>), plan, rule: { ruleId, discussion, checkText, fixText, ccis }, evidence: ev, events }
 }
 
 /** The re-review interval in force for a repository's team: the team's own setting when it has one, else the installation's. */

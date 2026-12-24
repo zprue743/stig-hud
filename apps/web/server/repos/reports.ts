@@ -8,19 +8,22 @@ import { benchmarkVersions, checklistItems, checklists, evidence, itemEvents, re
 import { publish } from '../utils/bus'
 import { BadRequestError, ForbiddenError, NotFoundError } from '../utils/errors'
 import { canDecide, type Actor } from './checklists'
+import { plannedByMonth } from './poam'
 
 const DAY_MS = 86_400_000
 const dayOf = (d: Date | string | number) => new Date(d).toISOString().slice(0, 10)
 const SETTLED = new Set<string>(['not_a_finding', 'not_applicable'])
 const STATUS_EVENTS = ['status_changed', 'imported']
 
-export interface RepositoryRow { repositoryId: string; fullPath: string; teamId: string; teamName: string; total: number; settled: number; needsWork: number; notAssessed: number; seriousOpen: number; trend: 'better' | 'worse' | 'same' | 'new' }
+export interface RepositoryRow { repositoryId: string; checklistId: string | null; fullPath: string; teamId: string; teamName: string; total: number; settled: number; needsWork: number; notAssessed: number; seriousOpen: number; trend: 'better' | 'worse' | 'same' | 'new' }
 export type BuiltReport = Report & {
   period: { from: string; to: string }
   /** Every day of the period, for the table view and for charts that want more than the bucketed points. */
   days: DayCounts[]
   /** One row per repository in scope. */
   repositories: RepositoryRow[]
+  /** Planned completion dates of Open items, counted by month (`YYYY-MM`). */
+  plansDue: Record<string, number>
   /** The largest number needing work on any day of the period, and how settled things were when it began. */
   peakNeedsWork: number
   startSettled: number
@@ -213,7 +216,7 @@ export async function buildReport(db: Db, scope: { repositoryIds: string[] }, pe
     const then = mine?.get(period.from)
     const count = nowC.settled + nowC.needsWork + nowC.notAssessed
     const trend = !then || then.settled + then.needsWork + then.notAssessed === 0 ? 'new' : nowC.settled > then.settled ? 'better' : nowC.settled < then.settled ? 'worse' : 'same'
-    return { repositoryId: r.id, fullPath: r.fullPath, teamId: r.teamId, teamName: r.teamName, total: count, settled: nowC.settled, needsWork: nowC.needsWork, notAssessed: nowC.notAssessed, seriousOpen: nowC.seriousOpen, trend }
+    return { repositoryId: r.id, checklistId: chains.find((c) => c[0]!.repositoryId === r.id)?.at(-1)?.id ?? null, fullPath: r.fullPath, teamId: r.teamId, teamName: r.teamName, total: count, settled: nowC.settled, needsWork: nowC.needsWork, notAssessed: nowC.notAssessed, seriousOpen: nowC.seriousOpen, trend }
   })
 
   return {
@@ -229,7 +232,7 @@ export async function buildReport(db: Db, scope: { repositoryIds: string[] }, pe
       overdue, months, heaviest: heaviest?.month ?? null, reviewDaysEstimate: null,
       nextRelease: nextRelease && nextRelease.around >= today ? nextRelease : null,
     },
-    repositories: rows, peakNeedsWork: Math.max(0, ...days.map((d) => d.needsWork)), startSettled: days[0]?.settled ?? 0,
+    repositories: rows, plansDue: await plannedByMonth(db, [...activeIds]), peakNeedsWork: Math.max(0, ...days.map((d) => d.needsWork)), startSettled: days[0]?.settled ?? 0,
   }
 }
 

@@ -18,7 +18,7 @@ const toState = (i: ItemRecord): ItemState => ({
   severityOverride: i.severityOverride as Severity | null, overrideJustification: i.overrideJustification, needsRereview: i.needsRereview,
 })
 
-async function checklistHead(db: Db | Tx, checklistId: string) {
+export async function checklistHead(db: Db | Tx, checklistId: string) {
   const [c] = await db
     .select({
       id: checklists.id, state: checklists.state, target: checklists.target, versionId: checklists.benchmarkVersionId,
@@ -32,6 +32,30 @@ async function checklistHead(db: Db | Tx, checklistId: string) {
     .where(eq(checklists.id, checklistId))
   if (!c) throw new NotFoundError('That checklist was not found.')
   return c
+}
+
+/** The checklist as the document the exporters take, with code citations appended to finding details. */
+export async function checklistDoc(db: Db, checklistId: string, known?: Awaited<ReturnType<typeof checklistHead>>) {
+  const head = known ?? await checklistHead(db, checklistId)
+  const items = await db.select().from(checklistItems).where(eq(checklistItems.checklistId, checklistId))
+  const cites = await db
+    .select({ itemId: evidence.checklistItemId, path: evidence.path, startLine: evidence.startLine, endLine: evidence.endLine, commitSha: evidence.commitSha })
+    .from(evidence)
+    .where(and(eq(evidence.kind, 'code'), inArray(evidence.checklistItemId, items.length ? items.map((i) => i.id) : ['00000000-0000-0000-0000-000000000000'])))
+    .orderBy(asc(evidence.createdAt), asc(evidence.id))
+  const citeLines = new Map<string, string[]>()
+  for (const c of cites) if (c.itemId) citeLines.set(c.itemId, [...(citeLines.get(c.itemId) ?? []), `${c.path}:${c.startLine}-${c.endLine} @ ${c.commitSha}`])
+  const doc: ChecklistDoc = {
+    benchmarkTitle: head.title, version: head.version, release: head.release, releaseDate: head.releaseDate,
+    target: { ...EMPTY_TARGET, ...(head.target as Partial<TargetInfo>) },
+    rules: await getRules(db, head.versionId),
+    items: items.map((i) => {
+      const lines = citeLines.get(i.id)
+      const state = toState(i)
+      return lines ? { ...state, findingDetails: [state.findingDetails, ...lines].filter(Boolean).join('\n') } : state
+    }),
+  }
+  return { head, doc, items }
 }
 
 export type ExportFormat = 'cklb' | 'ckl' | 'csv'
@@ -59,24 +83,7 @@ export async function exportChecklist(db: Db, checklistId: string, format: Expor
     )
     return { fileName: `${base}.csv`, contentType: 'text/csv; charset=utf-8', body }
   }
-  const items = await db.select().from(checklistItems).where(eq(checklistItems.checklistId, checklistId))
-  const cites = await db
-    .select({ itemId: evidence.checklistItemId, path: evidence.path, startLine: evidence.startLine, endLine: evidence.endLine, commitSha: evidence.commitSha })
-    .from(evidence)
-    .where(and(eq(evidence.kind, 'code'), inArray(evidence.checklistItemId, items.length ? items.map((i) => i.id) : ['00000000-0000-0000-0000-000000000000'])))
-    .orderBy(asc(evidence.createdAt), asc(evidence.id))
-  const citeLines = new Map<string, string[]>()
-  for (const c of cites) if (c.itemId) citeLines.set(c.itemId, [...(citeLines.get(c.itemId) ?? []), `${c.path}:${c.startLine}-${c.endLine} @ ${c.commitSha}`])
-  const doc: ChecklistDoc = {
-    benchmarkTitle: head.title, version: head.version, release: head.release, releaseDate: head.releaseDate,
-    target: { ...EMPTY_TARGET, ...(head.target as Partial<TargetInfo>) },
-    rules: await getRules(db, head.versionId),
-    items: items.map((i) => {
-      const lines = citeLines.get(i.id)
-      const state = toState(i)
-      return lines ? { ...state, findingDetails: [state.findingDetails, ...lines].filter(Boolean).join('\n') } : state
-    }),
-  }
+  const { doc } = await checklistDoc(db, checklistId, head)
   return format === 'cklb'
     ? { fileName: `${base}.cklb`, contentType: 'application/json; charset=utf-8', body: exportCklb(doc) }
     : { fileName: `${base}.ckl`, contentType: 'application/xml; charset=utf-8', body: exportCkl(doc) }

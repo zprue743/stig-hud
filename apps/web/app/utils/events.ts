@@ -23,6 +23,12 @@ export function describeEvent(e: HistoryEvent): string {
     case 'upgraded':
       if (p.change === 'added') return `New in ${String(p.to)}`
       return p.change === 'changed' ? `Carried to ${String(p.to)}. The rule changed, so it needs another look` : `Carried to ${String(p.to)}`
+    case 'plan_changed':
+      return by(`updated the plan${p.scheduledCompletion ? `: due ${String(p.scheduledCompletion)}` : ''}`)
+    case 'decision_flag_changed':
+      return p.needsDecision ? by(`tagged this for a decision from leadership: ${String(p.reason ?? '')}`) : by('removed the leadership tag')
+    case 'review_date_moved':
+      return by(`moved the review date earlier, from ${String(p.from).slice(0, 10)} to ${String(p.to).slice(0, 10)}`)
     default:
       return e.kind.replaceAll('_', ' ')
   }

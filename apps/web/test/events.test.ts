@@ -21,3 +21,12 @@ test('the state line under a strip card says where the rule stands', () => {
   expect(stateLine({ status: 'open', needsRereview: false })).toBe('Marked Open.')
   expect(stateLine({ status: 'not_a_finding', needsRereview: true })).toBe('Marked Not a finding. Needs another look.')
 })
+
+test('plans, leadership tags and moved review dates read as plain sentences', () => {
+  const e = (kind: string, payload: unknown) => describeEvent({ kind, payload, actorName: 'R. Alvarez', actor: 'u1' })
+  expect(e('plan_changed', { scheduledCompletion: '2026-09-30', milestones: 2 })).toBe('R. Alvarez updated the plan: due 2026-09-30')
+  expect(e('plan_changed', { scheduledCompletion: null, milestones: 0 })).toBe('R. Alvarez updated the plan')
+  expect(e('decision_flag_changed', { needsDecision: true, reason: 'No policy.' })).toBe('R. Alvarez tagged this for a decision from leadership: No policy.')
+  expect(e('decision_flag_changed', { needsDecision: false, reason: '' })).toBe('R. Alvarez removed the leadership tag')
+  expect(e('review_date_moved', { from: '2027-03-12T12:00:00.000Z', to: '2027-02-12T12:00:00.000Z' })).toBe('R. Alvarez moved the review date earlier, from 2027-03-12 to 2027-02-12')
+})
