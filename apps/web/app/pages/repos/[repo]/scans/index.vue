@@ -40,6 +40,9 @@ const shown = computed(() => {
   const q = search.value.trim().toLowerCase()
   return q ? pickable.value.filter((r) => `${r.groupId} ${r.stigId} ${r.title}`.toLowerCase().includes(q)) : pickable.value
 })
+const categories = computed(() => categoryPicks(pickable.value, picked.value))
+const shownIds = computed(() => shown.value.map((r) => r.groupId))
+const allShown = computed(() => shownIds.value.length > 0 && shownIds.value.every((id) => picked.value.has(id)))
 function toggle(groupId: string, on: boolean) {
   const next = new Set(picked.value)
   if (on) next.add(groupId)
@@ -132,6 +135,14 @@ const factCount = computed(() => Object.keys(profile.value?.facts ?? {}).length)
 
         <fieldset v-if="form.scope === 'rules'" class="picker">
           <legend>{{ picked.size }} of {{ pickable.length }} rules selected</legend>
+          <div class="quick" role="group" aria-label="Select a whole category">
+            <GhostButton v-for="c in categories" :key="c.severity" type="button" class="btn" data-size="sm" :aria-pressed="c.all" @click="picked = togglePicks(picked, c.ids)">
+              {{ c.all ? 'Remove' : 'All' }} {{ c.label }} ({{ c.ids.length }})
+            </GhostButton>
+            <GhostButton v-if="shownIds.length" type="button" class="btn" data-size="sm" :aria-pressed="allShown" @click="picked = togglePicks(picked, shownIds)">
+              {{ allShown ? 'Remove' : 'All' }} {{ search.trim() ? 'matching the search' : 'rules' }} ({{ shownIds.length }})
+            </GhostButton>
+          </div>
           <input v-model="search" class="input" type="search" placeholder="Search by rule ID, STIG ID or title" aria-label="Search rules to scan">
           <ul>
             <li v-for="r in shown" :key="r.groupId">
@@ -196,6 +207,8 @@ const factCount = computed(() => Object.keys(profile.value?.facts ?? {}).length)
 .choices .btn { height: auto; min-height: var(--astra-control-h); white-space: normal; text-align: left; padding-block: 4px; }
 .hint { margin: 4px 0 0; font-size: 13px; }
 .picker { border: 1px solid var(--astra-line); border-radius: var(--astra-radius-panel); padding: 10px 12px; margin: 0; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.quick { display: flex; flex-wrap: wrap; gap: 6px; }
+.quick .btn[aria-pressed='true'] { border-color: var(--astra-accent); }
 .picker legend { padding: 0 6px; font-weight: 500; }
 .picker ul { list-style: none; margin: 0; padding: 0; max-height: 280px; overflow: auto; display: grid; gap: 2px; }
 .picker label { display: flex; gap: 8px; align-items: baseline; padding: 4px 2px; cursor: pointer; min-height: var(--astra-control-h-sm); }
