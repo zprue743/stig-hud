@@ -5,6 +5,7 @@ import { DECISION_ERROR_TEXT, type DecisionError } from '@astra/core'
 import { CAT_LABEL, SEVERITIES, STATUS_LABEL } from '~/utils/labels'
 import { describeEvent } from '~/utils/events'
 import type { Proposal } from '~/utils/scans'
+import { draftChoice, relatedFixes, type FixSummary } from '~/utils/fixes'
 
 const { repo, repoId, active, base, canRead, canDecide, canScan, canFix } = await useRepoChecklist()
 const route = useRoute()
@@ -33,6 +34,16 @@ if (active.value && !itemId.value) throw createError({ statusCode: 404, statusMe
 const prev = computed(() => order.value[index.value - 1]?.groupId)
 const next = computed(() => order.value[index.value + 1]?.groupId)
 const { data: item, refresh } = await useAsyncData(`item-${itemId.value}`, () => fetcher<Detail>(`/api/items/${itemId.value}`))
+
+// Fixes for this rule, so a drafted or opened solution is not missed. They load beside the form and never touch it.
+const { data: fixData, refresh: refreshFixes } = await useFetch<{ fixes: FixSummary[] }>('/api/fixes', { query: { repositoryId: repoId, groupId }, key: `fixes-${repoId}-${groupId}`, default: () => ({ fixes: [] }) })
+const related = computed(() => (item.value ? relatedFixes(fixData.value.fixes, item.value) : []))
+const drafting = computed(() => draftChoice(fixData.value.fixes))
+const reloadFixes = useBatched(() => refreshFixes())
+useLive(['fix.changed'], (e) => {
+  if (e.type === 'resync' || ('repositoryId' in e && e.repositoryId === repoId)) reloadFixes()
+})
+useRequestStates(() => fixData.value.fixes, refreshFixes)
 
 const form = reactive({ status: 'not_reviewed' as Status, findingDetails: '', comments: '', severityOverride: '' as Severity | '', overrideJustification: '', interval: 'default' })
 function fill() {
@@ -241,11 +252,12 @@ const history = computed(() => [...(item.value?.events ?? [])].reverse())
       </section>
 
       <div class="main">
+        <RelatedFixes v-if="related.length" :fixes="related" :base="base" />
         <section class="panel" aria-labelledby="found-h">
           <div class="found-head">
             <h2 id="found-h">Scan result</h2>
             <div class="actions">
-              <GhostButton v-if="canFix && item.status === 'open' && repo.codeHostId" class="btn" data-variant="primary" data-size="sm" :loading="fixBusy" @click="draftFix">Draft a fix</GhostButton>
+              <GhostButton v-if="canFix && item.status === 'open' && repo.codeHostId && drafting !== 'none'" class="btn" :data-variant="drafting === 'first' ? 'primary' : undefined" data-size="sm" :loading="fixBusy" @click="draftFix">{{ drafting === 'first' ? 'Draft a fix' : 'Draft another fix' }}</GhostButton>
               <GhostButton v-if="canScan" class="btn" data-size="sm" :loading="scanBusy" @click="scanThis">Scan this rule</GhostButton>
             </div>
           </div>

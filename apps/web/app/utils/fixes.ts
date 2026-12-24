@@ -13,9 +13,13 @@ export interface FixView extends FixSummary {
   rules: { groupId: string; title: string; severity: 'high' | 'medium' | 'low' }[]
 }
 
+/** A request as its code host writes it: "pull request #2" on GitHub, "merge request !2" on GitLab. */
+export const requestLabel = (requestName: string, number: number | null) => (number ? `${requestName} ${requestName === 'merge request' ? '!' : '#'}${number}` : requestName)
+
 /** What a fix's state reads as. The opened states name the request the way the code host does. */
 export function fixStateLabel(f: Pick<FixSummary, 'state' | 'requestName' | 'prNumber'> & { files?: number }): string {
-  const request = `${f.requestName[0]!.toUpperCase()}${f.requestName.slice(1)}${f.prNumber ? ` ${f.prNumber}` : ''}`
+  const label = requestLabel(f.requestName, f.prNumber)
+  const request = `${label[0]!.toUpperCase()}${label.slice(1)}`
   switch (f.state) {
     case 'drafting': return 'Drafting'
     case 'verifying': return 'Re-assessing the change'
@@ -29,6 +33,24 @@ export function fixStateLabel(f: Pick<FixSummary, 'state' | 'requestName' | 'prN
   }
 }
 export const fixWorking = (s: FixState) => s === 'drafting' || s === 'verifying'
+
+/** A fix still on its way to the code: being drafted, drafted, or opened and not yet merged. */
+const fixPending = (f: Pick<FixSummary, 'state' | 'files'>) => ['drafting', 'verifying', 'verified', 'verify_failed', 'pr_open'].includes(f.state) || (f.state === 'failed' && f.files > 0)
+
+/**
+ * The fixes a rule's page shows, from that rule's fixes newest first: every pending one, plus the newest
+ * when it is a draft that failed, or merged with no decision on the rule since.
+ */
+export function relatedFixes(fixes: FixSummary[], item: { status: string; reviewedAt: string | null }): FixSummary[] {
+  const undecided = (f: FixSummary) => item.status === 'open' && (!item.reviewedAt || Date.parse(item.reviewedAt) < Date.parse(f.updatedAt))
+  return fixes.filter((f, i) => fixPending(f) || (i === 0 && (f.state === 'failed' || (f.state === 'merged' && undecided(f)))))
+}
+
+/** Whether a rule can get a first fix, another one beside an opened request, or none while a draft is waiting to be read. */
+export function draftChoice(fixes: FixSummary[]): 'first' | 'another' | 'none' {
+  const pending = fixes.filter(fixPending)
+  return pending.length === 0 ? 'first' : pending.every((f) => f.state === 'pr_open') ? 'another' : 'none'
+}
 
 /**
  * What has happened to a fix's code so far and what the reader can do with it, in plain sentences.

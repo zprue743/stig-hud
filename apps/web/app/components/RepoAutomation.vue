@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { requestLabel } from '~/utils/fixes'
+
 /** What starts a scan of this repository without a person, and the record kept in the repository. */
 const props = defineProps<{ repoId: string; canManage: boolean; canSync: boolean }>()
 const api = useApi()
@@ -72,7 +74,7 @@ const choices = computed(() => [
       </p>
       <p v-if="error" class="error-text" role="alert">{{ error }}</p>
       <p v-if="note" class="notice" role="status">{{ note }}</p>
-      <p v-if="synced" class="notice" role="status">Opened <a :href="synced.url" rel="noopener">{{ data.requestName }} {{ synced.number }}</a> with the record.</p>
+      <p v-if="synced" class="notice" role="status">Opened <a :href="synced.url" target="_blank" rel="noopener noreferrer">{{ requestLabel(data.requestName, synced.number) }}<span class="visually-hidden"> (opens in a new tab)</span></a> with the record.</p>
       <div class="actions">
         <GhostButton v-if="canManage" class="btn" data-variant="primary" :loading="busy === 'save'" :disabled="!dirty" @click="save">Save</GhostButton>
         <GhostButton v-if="canSync && data.recordInRepo" class="btn" :loading="busy === 'sync'" @click="sync">Update the record now</GhostButton>
