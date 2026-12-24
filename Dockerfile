@@ -33,6 +33,7 @@ WORKDIR /app
 COPY --from=build /src/apps/web/.output ./.output
 COPY --from=build /src/apps/web/server/db/migrations ./migrations
 COPY --from=build /src/packs ./packs
+COPY LICENSE.md ./
 # Numeric, so Kubernetes can verify the container does not run as root. Nothing is written outside /tmp,
 # so the root filesystem can be read-only.
 USER 1000:1000
