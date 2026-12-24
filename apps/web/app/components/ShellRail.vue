@@ -7,7 +7,7 @@ defineProps<{ nav: NavItem[]; footNav?: NavItem[] }>()
 
 <template>
   <div class="brand">
-    <NuxtLink to="/" class="name"><AppIcon name="star" :size="20" class="mark" />ASTRA</NuxtLink>
+    <NuxtLink to="/" class="name"><AstraMark :size="24" />ASTRA</NuxtLink>
     <slot name="context" />
   </div>
   <nav aria-label="Main">
@@ -31,7 +31,6 @@ defineProps<{ nav: NavItem[]; footNav?: NavItem[] }>()
 <style scoped>
 .brand { padding: 0 8px; display: grid; gap: 14px; }
 .name { display: inline-flex; align-items: center; gap: 10px; font-family: var(--astra-display); font-weight: 500; font-size: 15px; color: var(--astra-text); text-decoration: none; letter-spacing: 0.22em; }
-.mark { color: var(--astra-accent); }
 nav { display: grid; gap: 4px; }
 .nav-link { display: flex; align-items: center; gap: 10px; min-height: var(--astra-input-h); padding: 0 10px; border: 1px solid transparent; border-radius: var(--astra-radius-control); color: var(--astra-muted); font-weight: 500; text-decoration: none; }
 .nav-link .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

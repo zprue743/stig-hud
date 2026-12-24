@@ -17,6 +17,7 @@ The first build worked but looked like a plain web form. The interface should fe
 - **Backdrop.** One fixed layer behind the page (`body::before`), so scrolling does not repaint it. Stars show in the dark theme only. It is removed in print.
 - **Type.** Unbounded for the wordmark, headings and large numerals; Public Sans for text; IBM Plex Mono for identifiers and code.
 - **Shape.** Panels 16px, inputs 10px, buttons and tags are pills. Control heights are unchanged, including 44px on touch screens.
+- **Mark.** A letter A on a rounded teal tile with a four-pointed star cut out of it. The paths are in `apps/web/app/utils/mark.ts`; `AstraMark.vue` draws it beside the name in the theme's accent, and `pnpm icons` in `apps/web` makes the browser tab and home screen files from it.
 - **Shell.** A side rail that stays in place: wordmark, the repository switcher with its team named above it, navigation with icons, then the person, sign out and an icon theme switch.
 - **Rule map.** On the overview each rule is a star. Status is carried by size and form as well as color: open is largest with a halo, not a finding is a disc, not applicable a dash, not reviewed a small ring. The four counts sit in the same panel.
 - **Rule page.** The STIG text is behind Discussion, Check and Fix tabs. History is a timeline.
