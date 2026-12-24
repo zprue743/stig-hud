@@ -80,8 +80,10 @@ async function add() {
         <li v-for="r in t.repos" :key="r.id">
           <NuxtLink :to="`/repos/${r.id}`" class="repo">
             <AppIcon name="repositories" />
-            <span class="path mono">{{ r.fullPath }}</span>
-            <span class="muted prog">{{ progress(r.checklist) }}</span>
+            <span class="what">
+              <span class="path mono">{{ r.fullPath }}</span>
+              <span class="muted prog">{{ progress(r.checklist) }}</span>
+            </span>
             <span v-if="!r.codeHostId" class="tag">Manual</span>
           </NuxtLink>
         </li>
@@ -97,7 +99,8 @@ async function add() {
 .repo { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 10px 14px; border: 1px solid var(--astra-line); border-radius: var(--astra-radius-control); color: var(--astra-text); text-decoration: none; }
 .repo:hover { border-color: var(--astra-accent); background: var(--astra-hover); }
 .repo .app-icon { color: var(--astra-accent); }
-.path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.what { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
 .repo .tag { margin-left: 0; color: var(--astra-muted); }
-.prog { font-size: 13px; white-space: nowrap; }
+.prog { font-size: 13px; }
 </style>
