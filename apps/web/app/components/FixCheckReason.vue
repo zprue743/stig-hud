@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { STATUS_LABEL } from '~/utils/labels'
-import type { FixVerifyDetail } from '~/utils/fixes'
+import { codeCannotTell, type FixVerifyDetail } from '~/utils/fixes'
 
 /** Why the re-check answered as it did for one rule, with the code it pointed at. */
 defineProps<{ groupId: string; detail?: FixVerifyDetail }>()
@@ -11,7 +11,7 @@ const label = (s: string) => (s === 'undetermined' ? 'Undecided' : STATUS_LABEL[
   <details v-if="detail" class="reason">
     <summary><span class="mono">{{ groupId }}</span>: {{ label(detail.status) }}, was {{ label(detail.was) }}</summary>
     <p>{{ detail.rationale }}</p>
-    <p v-if="detail.findingDetails && detail.findingDetails !== detail.rationale">{{ detail.findingDetails }}</p>
+    <p v-if="detail.findingDetails && detail.findingDetails !== detail.rationale"><strong v-if="codeCannotTell(detail)">What a reviewer still needs: </strong>{{ detail.findingDetails }}</p>
     <ul v-if="detail.citations.length" class="cites">
       <li v-for="(c, i) in detail.citations" :key="i" class="mono">{{ c.path }}, {{ c.startLine === c.endLine ? `line ${c.startLine}` : `lines ${c.startLine} to ${c.endLine}` }}</li>
     </ul>

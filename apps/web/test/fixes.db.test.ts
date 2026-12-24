@@ -42,6 +42,7 @@ function deps(over: Partial<FixDeps> = {}): FixDeps {
       seenDraft = { groupIds: o.findings.map((f) => f.groupId), guidance: o.guidance, details: o.findings.map((f) => f.findingDetails) }
       return { title: 'Set the session cookie HttpOnly', summary: 'The cookie is no longer readable by scripts.', changes: CHANGES, tokens: 800 }
     },
+    review: async () => ({}),
     runScan: async (input) => { seenScan = input; return scanResult([assessment(COOKIE, 'not_a_finding')]) },
     host: async () => ({
       kind: 'github',
@@ -95,6 +96,41 @@ test('the job drafts the change from the accepted finding, re-assesses it, and m
   expect(await db().select().from(proposals)).toEqual([])
   // It is not a scan of the repository either: a later "what changed" scan must not start from it.
   expect(await db().select().from(scans)).toEqual([])
+})
+
+test('the re-check also asks whether the reported problem is gone, and keeps why a rule stayed undecided', async () => {
+  const s = await setup()
+  const id = await startFix(db(), { repositoryId: s.repositoryId, groupIds: [COOKIE] }, s.userId)
+  const gone = { addressed: 'yes' as const, reason: 'Line 1 sets httpOnly.', evidenceNeeded: 'A vulnerability scan report.', howToTest: ['Sign in.'] }
+  let patch = ''
+  setFixDeps(deps({
+    review: async (o) => { patch = o.patch; o.budget.used += 50; return { [COOKIE]: gone } },
+    runScan: async () => ({ ...scanResult([]), undetermined: [COOKIE], reasons: { [COOKIE]: 'budget' } }),
+  }))
+  await runFixJob(db(), id)
+  expect(patch).toContain('+httpOnly: true,')
+  expect(await fixRow(id)).toMatchObject({ state: 'verify_failed', tokensUsed: 1350, verify: { unconfirmed: [COOKIE], findings: { [COOKIE]: gone }, details: { [COOKIE]: { status: 'undetermined', reason: 'budget' } } } })
+})
+
+test('a fix that removed the reported problem is ready to open when the rule only needs evidence outside the code', async () => {
+  const s = await setup()
+  const id = await startFix(db(), { repositoryId: s.repositoryId, groupIds: [COOKIE] }, s.userId)
+  setFixDeps(deps({
+    review: async () => ({ [COOKIE]: { addressed: 'yes', reason: 'Line 1 sets httpOnly.', evidenceNeeded: 'A vulnerability scan report.', howToTest: [] } }),
+    runScan: async () => ({ ...scanResult([]), undetermined: [COOKIE], reasons: { [COOKIE]: 'model' } }),
+  }))
+  await runFixJob(db(), id)
+  expect(await fixRow(id)).toMatchObject({ state: 'verified', verify: { fixed: [], unconfirmed: [COOKIE] } })
+  await openFixRequest(db(), id, {})
+  expect(opened!.body).toMatch(/reported problem is fixed/)
+})
+
+test('a fix whose reported problem is still there is not verified', async () => {
+  const s = await setup()
+  const id = await startFix(db(), { repositoryId: s.repositoryId, groupIds: [COOKIE] }, s.userId)
+  setFixDeps(deps({ review: async () => ({ [COOKIE]: { addressed: 'no', reason: 'A second cookie is still readable.', evidenceNeeded: '', howToTest: [] } }) }))
+  await runFixJob(db(), id)
+  expect((await fixRow(id)).state).toBe('verify_failed')
 })
 
 test('the tokens a fix uses count toward the team\'s monthly limit', async () => {
