@@ -61,7 +61,7 @@ Node 22.22 or newer and pnpm 10.
 
 ```sh
 pnpm install
-docker compose up -d db          # Postgres on localhost:5432
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d db   # Postgres on localhost:5432
 cp .env.example .env             # set ASTRA_SECRET; ASTRA_AUTH_MODE=dev is easiest
 pnpm dev
 ```

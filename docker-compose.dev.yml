@@ -1,0 +1,8 @@
+# For development: publishes the database on localhost:5432, where the tests and tools expect it.
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d db
+# If that port is taken, stop whatever holds it, or change the left-hand number and set
+# DATABASE_URL, TEST_DATABASE_URL and E2E_DATABASE_URL to match.
+services:
+  db:
+    ports:
+      - '127.0.0.1:5432:5432'

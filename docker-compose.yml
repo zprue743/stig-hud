@@ -1,11 +1,11 @@
 # ASTRA with its database. Copy .env.example to .env, set the three required values, then:
 #   docker compose up --build -d
-# For development only the database is needed: docker compose up -d db
+# The database is reachable only by the app, over the Compose network; nothing is published on the host for it.
+# For development, where tests and tools need the database on localhost:
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d db
 services:
   db:
     image: postgres:17
-    ports:
-      - '127.0.0.1:5432:5432'
     environment:
       POSTGRES_USER: astra
       POSTGRES_PASSWORD: ${ASTRA_DB_PASSWORD:-astra}

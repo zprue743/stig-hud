@@ -13,3 +13,6 @@ packs/*/overlay.draft.yaml
 # Local configuration for the Compose deployment
 deploy/compose/config/*
 !deploy/compose/config/README.md
+
+# A person's own changes to the Compose deployment
+docker-compose.override.yml
