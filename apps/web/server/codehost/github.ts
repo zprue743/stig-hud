@@ -1,6 +1,6 @@
 import { createPrivateKey, createSign } from 'node:crypto'
 import { encodePath, hostFetch } from './http'
-import { CodeHostError, type CodeHost, type Comparison, type HostCapabilities, type RemoteRepository, type RepoRef } from './types'
+import { CodeHostError, type ChangeRequest, type CodeHost, type Comparison, type HostCapabilities, type RemoteRepository, type RepoRef } from './types'
 
 /** Either a GitHub App (with the installation to act as) or an access token. */
 export interface GitHubCredentials { token?: string; appId?: string; privateKey?: string; installationId?: number; webhookSecret?: string; clientId?: string; clientSecret?: string }
@@ -22,7 +22,7 @@ export function appJwt(appId: string, privateKey: string, now = Date.now()): str
   return `${head}.${body}.${b64url(signature)}`
 }
 
-interface ApiRepo { id: number; full_name: string; default_branch: string; private: boolean }
+interface ApiRepo { id: number; full_name: string; default_branch: string; private: boolean; permissions?: { push?: boolean } }
 const toRemote = (r: ApiRepo): RemoteRepository => ({ externalId: String(r.id), fullPath: r.full_name, defaultBranch: r.default_branch, private: r.private })
 const STATUS: Record<string, Comparison['files'][number]['status']> = { added: 'added', removed: 'removed', renamed: 'renamed' }
 const MAX_PAGES = 10
@@ -46,8 +46,22 @@ export function createGitHubHost(config: GitHubConfig, fetchImpl: typeof fetch =
     cached = { token: body.token, expires: Date.parse(body.expires_at) }
     return cached.token
   }
+  const post = async (path: string, body: unknown, repo?: RepoRef) =>
+    hostFetch(fetchImpl, `${api}${path}`, { method: 'POST', headers: { ...common, 'content-type': 'application/json', authorization: `Bearer ${await token(repo?.installationId)}` }, body: JSON.stringify(body) }, name)
+  /** A refused write almost always means the App or token was set up for reading only. */
+  const writing = async <T>(what: string, fn: () => Promise<T>): Promise<T> => {
+    try {
+      return await fn()
+    } catch (e) {
+      if (e instanceof CodeHostError && (e.code === 'forbidden' || e.code === 'not_found')) {
+        throw new CodeHostError('forbidden', `${name} refused ${what}. Opening pull requests needs the repository permissions "Contents: Read and write" and "Pull requests: Read and write".`)
+      }
+      throw e
+    }
+  }
+  interface ApiPull { number: number; html_url: string; state: string; draft?: boolean; merged?: boolean; merged_at?: string | null }
+  const toChange = (p: ApiPull): ChangeRequest => ({ number: p.number, url: p.html_url, state: p.merged || p.merged_at ? 'merged' : p.state === 'closed' ? 'closed' : 'open', draft: !!p.draft })
   const get = async (path: string, repo?: RepoRef) => hostFetch(fetchImpl, `${api}${path}`, { headers: { ...common, authorization: `Bearer ${await token(repo?.installationId)}` } }, name)
-  const later = (what: string) => new CodeHostError('unsupported', `${what} is not available in this version.`)
 
   const host: CodeHost = {
     kind: 'github',
@@ -84,8 +98,43 @@ export function createGitHubHost(config: GitHubConfig, fetchImpl: typeof fetch =
       }
     },
 
-    async openChangeRequest() { throw later('Opening pull requests') },
-    async getChangeRequest() { throw later('Reading pull requests') },
+    /** One commit on a new branch through the Git Data API, then the pull request. Nothing is pushed to an existing branch. */
+    async openChangeRequest(repo, input) {
+      const r = `/repos/${encodePath(repo.fullPath)}`
+      const base = await (await get(`${r}/git/commits/${encodeURIComponent(input.baseSha)}`, repo)).json<{ tree: { sha: string } }>()
+      // An existing file keeps its mode, so an executable script stays executable.
+      const modes = new Map<string, string>()
+      if (input.files.some((f) => f.existed && f.content !== null)) {
+        const tree = await (await get(`${r}/git/trees/${base.tree.sha}?recursive=1`, repo)).json<{ tree?: { path: string; mode: string; type: string }[] }>()
+        for (const e of tree.tree ?? []) if (e.type === 'blob') modes.set(e.path, e.mode)
+      }
+      const entries: { path: string; mode: string; type: 'blob'; sha: string | null }[] = []
+      for (const f of input.files) {
+        if (f.content === null) {
+          entries.push({ path: f.path, mode: '100644', type: 'blob', sha: null })
+          continue
+        }
+        const blob = await writing('saving a file', async () => (await post(`${r}/git/blobs`, { content: f.content, encoding: 'utf-8' }, repo)).json<{ sha: string }>())
+        entries.push({ path: f.path, mode: modes.get(f.path) ?? '100644', type: 'blob', sha: blob.sha })
+      }
+      const tree = await writing('saving the change', async () => (await post(`${r}/git/trees`, { base_tree: base.tree.sha, tree: entries }, repo)).json<{ sha: string }>())
+      const commit = await writing('saving the commit', async () => (await post(`${r}/git/commits`, { message: input.title, tree: tree.sha, parents: [input.baseSha] }, repo)).json<{ sha: string }>())
+      try {
+        await writing('creating the branch', () => post(`${r}/git/refs`, { ref: `refs/heads/${input.branch}`, sha: commit.sha }, repo))
+      } catch (e) {
+        if (e instanceof CodeHostError && /already exists/i.test(e.message)) throw new CodeHostError('unsupported', `The branch ${input.branch} already exists on ${name}. Delete it there, or discard this fix and draft it again.`)
+        throw e
+      }
+      const pull = await writing('opening the pull request', async () => (await post(`${r}/pulls`, { title: input.title, body: input.body, head: input.branch, base: input.base, draft: input.draft }, repo)).json<ApiPull>())
+      if (input.labels.length) {
+        // Labels are a convenience; a repository that does not allow them still gets its pull request.
+        await post(`${r}/issues/${pull.number}/labels`, { labels: input.labels }, repo).catch(() => undefined)
+      }
+      return toChange(pull)
+    },
+    async getChangeRequest(repo, number) {
+      return toChange(await (await get(`/repos/${encodePath(repo.fullPath)}/pulls/${number}`, repo)).json<ApiPull>())
+    },
     async ensureWebhook() { return 'manual' },
     parseWebhook() { return null },
     async userCanRead() { return false },
@@ -118,7 +167,7 @@ export function createGitHubHost(config: GitHubConfig, fetchImpl: typeof fetch =
         if (!p.contents) missing.push('Repository permission "Contents: Read-only" (or Read and write, for fixes)')
         if (!p.metadata) missing.push('Repository permission "Metadata: Read-only"')
         write = p.contents === 'write' && p.pull_requests === 'write'
-        if (!write) missing.push('For fix pull requests: "Contents: Read and write" and "Pull requests: Read and write"')
+        if (!write) missing.push('Fix pull requests need "Contents: Read and write" and "Pull requests: Read and write". Without them ASTRA only reads.')
         webhooks = ['push', 'pull_request'].every((e) => app.events?.includes(e))
         if (!webhooks) missing.push('Webhook events "Push" and "Pull request"; without them ASTRA checks branches on a schedule')
         if (!config.installationId) missing.push('The App is not installed on an account or organization yet')
@@ -128,12 +177,18 @@ export function createGitHubHost(config: GitHubConfig, fetchImpl: typeof fetch =
         try {
           await host.listRepositories()
           read = true
+          if (!usesApp) {
+            // A token says nothing about itself; what it may do shows on the repositories it can see.
+            const seen = await (await get('/user/repos?per_page=100&page=1&sort=full_name')).json<ApiRepo[]>()
+            write = seen.length > 0 && seen.every((r) => r.permissions?.push === true)
+          }
         } catch (e) {
           if (!(e instanceof CodeHostError) || e.code === 'unreachable') throw e
           missing.unshift(e.message)
         }
       }
-      if (!usesApp && read) missing.push('A token connection reads code only; fix pull requests and webhooks need the GitHub App')
+      if (!usesApp && read && !write) missing.push('This token cannot open fix pull requests: it needs "Contents: Read and write" and "Pull requests: Read and write" on the repositories. Without them ASTRA only reads.')
+      if (!usesApp && read) missing.push('Webhooks need the GitHub App; with a token ASTRA checks branches on a schedule')
       return { version, read, write, webhooks, missing }
     },
   }
@@ -141,7 +196,7 @@ export function createGitHubHost(config: GitHubConfig, fetchImpl: typeof fetch =
 }
 
 /** The GitHub App ASTRA asks an admin to create (manifest flow). The same manifest works on GitHub Enterprise Server. */
-export function githubManifest(input: { name: string; appUrl: string; state: string }) {
+export function githubManifest(input: { name: string; appUrl: string; state: string; allowFixes?: boolean }) {
   const app = input.appUrl.replace(/\/+$/, '')
   return {
     name: input.name,
@@ -150,15 +205,15 @@ export function githubManifest(input: { name: string; appUrl: string; state: str
     setup_url: `${app}/api/admin/code-hosts/github-installed`,
     setup_on_update: false,
     public: false,
-    // Read-only: ASTRA reads code and commits. Write access and webhooks are asked for when fix pull requests are built.
-    default_permissions: { contents: 'read', metadata: 'read' },
+    // Read-only unless the admin asked for fix pull requests, which need to create a branch and open the request.
+    default_permissions: input.allowFixes ? { contents: 'write', pull_requests: 'write', metadata: 'read' } : { contents: 'read', metadata: 'read' },
     default_events: [],
   }
 }
 
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 /** A page that posts the manifest to the host, which then walks the admin through creating the App. */
-export function githubManifestPage(input: { baseUrl: string; name: string; appUrl: string; state: string }): string {
+export function githubManifestPage(input: { baseUrl: string; name: string; appUrl: string; state: string; allowFixes?: boolean }): string {
   const action = `${input.baseUrl.replace(/\/+$/, '')}/settings/apps/new?state=${encodeURIComponent(input.state)}`
   const manifest = JSON.stringify(githubManifest(input))
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Create the GitHub App</title></head><body>

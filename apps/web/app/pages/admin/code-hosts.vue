@@ -51,12 +51,12 @@ const day = (d: string | null) => (!d ? '' : mounted.value ? new Date(d).toLocal
 const updates = (h: Host) => (h.capabilities.webhooks ? 'New commits arrive by webhook.' : 'New commits are found by a check every 15 minutes.')
 
 // Adding a connection.
-const form = reactive({ kind: 'github', name: '', baseUrl: '', token: '', method: 'app' })
+const form = reactive({ kind: 'github', name: '', baseUrl: '', token: '', method: 'app', fixes: false })
 const formKind = computed(() => kindOf(form.kind))
 watch(() => form.kind, () => { form.method = formKind.value?.app ? 'app' : 'token' })
 const address = computed(() => form.baseUrl.trim() || formKind.value?.defaultUrl || '')
 const usesApp = computed(() => !!formKind.value?.app && form.method === 'app')
-const setupLink = computed(() => `/api/admin/code-hosts/github-setup?baseUrl=${encodeURIComponent(address.value)}&name=${encodeURIComponent(form.name.trim() || 'ASTRA')}`)
+const setupLink = computed(() => `/api/admin/code-hosts/github-setup?baseUrl=${encodeURIComponent(address.value)}&name=${encodeURIComponent(form.name.trim() || 'ASTRA')}${form.fixes ? '&fixes=1' : ''}`)
 const add = () => run('add', async () => {
   await api('/api/admin/code-hosts', { method: 'POST', body: { kind: form.kind, name: form.name.trim() || `${formKind.value?.label ?? 'Code host'}`, baseUrl: address.value, token: form.token } })
   Object.assign(form, { name: '', baseUrl: '', token: '' })
@@ -179,7 +179,8 @@ const connect = (h: Host, r: Remote) => run(`connect:${r.externalId}`, async () 
           <GhostSegmentedControlItem value="token" class="btn">Use an access token</GhostSegmentedControlItem>
         </GhostSegmentedControl>
         <template v-if="usesApp">
-          <p class="muted">ASTRA sends you to {{ address }} to create an App with the permissions it needs (contents, pull requests and metadata) and then to install it on the account or organization that owns the repositories. This is the way to get webhooks and fix pull requests.</p>
+          <p class="muted">ASTRA sends you to {{ address }} to create an App with the permissions it needs, and then to install it on the account or organization that owns the repositories. By default the App can only read code.</p>
+          <label class="check"><GhostCheckbox v-model="form.fixes" aria-label="Also let ASTRA open fix pull requests" /> <span aria-hidden="true">Also let ASTRA open fix pull requests (adds write access to contents and pull requests)</span></label>
           <div class="actions"><a class="btn" data-variant="primary" :href="setupLink">Continue to create the App</a></div>
         </template>
         <template v-else>
@@ -201,6 +202,7 @@ const connect = (h: Host, r: Remote) => run(`connect:${r.externalId}`, async () 
 </template>
 
 <style scoped>
+.check { display: inline-flex; align-items: center; gap: 8px; margin: 0 0 12px; }
 .lede { margin: 0 0 16px; max-width: 80ch; }
 .head { display: flex; flex-wrap: wrap; gap: 8px 16px; justify-content: space-between; align-items: flex-start; }
 .head h2 { margin: 0 0 4px; }

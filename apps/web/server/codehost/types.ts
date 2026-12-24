@@ -10,7 +10,17 @@ export interface Comparison {
   commits: { sha: string; author: string; date: string; message: string; paths: string[] }[]
 }
 export interface HostCapabilities { version: string | null; read: boolean; write: boolean; webhooks: boolean; missing: string[]; /** When the credential stops working, where the host says. */ tokenExpiresAt?: string | null }
-export interface ChangeRequestInput { branch: string; base: string; title: string; body: string; draft: boolean; labels: string[]; files: { path: string; content: string | null }[] }
+export interface ChangeRequestInput {
+  /** The new branch to create. */
+  branch: string
+  /** The branch the change is proposed into. */
+  base: string
+  /** The commit the new branch starts from: the commit the change was drafted against. */
+  baseSha: string
+  title: string; body: string; draft: boolean; labels: string[]
+  /** Null content deletes the file. `existed` says whether the file is in the base commit. */
+  files: { path: string; content: string | null; existed: boolean }[]
+}
 export interface ChangeRequest { number: number; url: string; state: 'open' | 'merged' | 'closed'; draft: boolean }
 export type HostEvent =
   | { type: 'push'; externalId: string; ref: string; sha: string }
@@ -52,10 +62,10 @@ export const CHANGE_REQUEST_NAME: Record<CodeHostKind, string> = { github: 'pull
 export const HOST_KINDS: { kind: CodeHostKind; label: string; defaultUrl: string; selfHosted: string; tokenHelp: string; app: boolean }[] = [
   {
     kind: 'github', label: 'GitHub', defaultUrl: 'https://github.com', selfHosted: 'GitHub Enterprise Server', app: true,
-    tokenHelp: 'A fine-grained personal access token with "Contents: Read-only" and "Metadata: Read-only" on the repositories to review. A token connection reads code only.',
+    tokenHelp: 'A fine-grained personal access token with "Contents: Read-only" and "Metadata: Read-only" on the repositories to review. To let ASTRA open fix pull requests as well, give it "Contents: Read and write" and "Pull requests: Read and write".',
   },
   {
     kind: 'gitlab', label: 'GitLab', defaultUrl: 'https://gitlab.com', selfHosted: 'GitLab Self-Managed or Dedicated', app: false,
-    tokenHelp: 'A group or project access token with the read_api and read_repository scopes and at least the Reporter role. A group token covers every project in the group.',
+    tokenHelp: 'A group or project access token with the read_api and read_repository scopes and at least the Reporter role. A group token covers every project in the group. To let ASTRA open fix merge requests as well, use the api scope and the Developer role.',
   },
 ]

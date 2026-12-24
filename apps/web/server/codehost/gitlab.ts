@@ -1,6 +1,6 @@
 import { encodePath, hostFetch, type HostResponse } from './http'
 import { archiveQueueFor, type ArchiveQueue } from './queue'
-import { CodeHostError, type CodeHost, type Comparison, type HostCapabilities, type RemoteRepository, type RepoRef } from './types'
+import { CodeHostError, type ChangeRequest, type CodeHost, type Comparison, type HostCapabilities, type RemoteRepository, type RepoRef } from './types'
 
 export interface GitLabCredentials { token?: string }
 export interface GitLabConfig extends GitLabCredentials { baseUrl: string; fetch?: typeof fetch; queue?: ArchiveQueue; sleep?: (ms: number) => Promise<void> }
@@ -35,10 +35,22 @@ export function createGitLabHost(config: GitLabConfig): CodeHost {
       return hostFetch(fetchImpl, `${api}${path}`, { headers }, name)
     }
   }
+  const post = (path: string, body: unknown) => hostFetch(fetchImpl, `${api}${path}`, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body) }, name)
+  const writing = async <T>(what: string, fn: () => Promise<T>): Promise<T> => {
+    try {
+      return await fn()
+    } catch (e) {
+      if (e instanceof CodeHostError && (e.code === 'forbidden' || e.code === 'unauthorized')) {
+        throw new CodeHostError('forbidden', `${name} refused ${what}. Opening merge requests needs a token with the api scope and at least the Developer role on the project.`)
+      }
+      throw e
+    }
+  }
+  interface ApiMergeRequest { iid: number; web_url: string; state: string; draft?: boolean; work_in_progress?: boolean }
+  const toChange = (m: ApiMergeRequest): ChangeRequest => ({ number: m.iid, url: m.web_url, state: m.state === 'merged' ? 'merged' : m.state === 'closed' ? 'closed' : 'open', draft: !!(m.draft ?? m.work_in_progress) })
   /** The project by its numeric ID when known, otherwise by its encoded path. */
   const project = (repo: RepoRef) => `/projects/${repo.externalId ? encodeURIComponent(repo.externalId) : encodeURIComponent(repo.fullPath)}`
   const toRemote = (p: ApiProject): RemoteRepository => ({ externalId: String(p.id), fullPath: p.path_with_namespace, defaultBranch: p.default_branch || 'main', private: p.visibility !== 'public' })
-  const later = (what: string) => new CodeHostError('unsupported', `${what} is not available in this version.`)
 
   async function list(query?: string, pages = MAX_PAGES): Promise<RemoteRepository[]> {
     const out: RemoteRepository[] = []
@@ -74,8 +86,26 @@ export function createGitLabHost(config: GitLabConfig): CodeHost {
       }
     },
 
-    async openChangeRequest() { throw later('Opening merge requests') },
-    async getChangeRequest() { throw later('Reading merge requests') },
+    /** One commit on a new branch through the commits API, then the merge request. */
+    async openChangeRequest(repo, input) {
+      const actions = input.files.map((f) => (f.content === null
+        ? { action: 'delete', file_path: f.path }
+        : { action: f.existed ? 'update' : 'create', file_path: f.path, content: f.content }))
+      try {
+        await writing('saving the change', () => post(`${project(repo)}/repository/commits`, { branch: input.branch, start_sha: input.baseSha, commit_message: input.title, actions }))
+      } catch (e) {
+        if (e instanceof CodeHostError && /already exists/i.test(e.message)) throw new CodeHostError('unsupported', `The branch ${input.branch} already exists on ${name}. Delete it there, or discard this fix and draft it again.`)
+        throw e
+      }
+      const created = await writing('opening the merge request', async () => (await post(`${project(repo)}/merge_requests`, {
+        source_branch: input.branch, target_branch: input.base, title: input.draft ? `Draft: ${input.title}` : input.title, description: input.body,
+        labels: input.labels.join(','), remove_source_branch: true,
+      })).json<ApiMergeRequest>())
+      return toChange(created)
+    },
+    async getChangeRequest(repo, number) {
+      return toChange(await (await get(`${project(repo)}/merge_requests/${number}`)).json<ApiMergeRequest>())
+    },
     async ensureWebhook() { return 'manual' },
     parseWebhook() { return null },
     async userCanRead() { return false },
@@ -101,8 +131,11 @@ export function createGitLabHost(config: GitLabConfig): CodeHost {
         refused(e, 'Reading the instance version')
       }
       let tokenExpiresAt: string | null = null
+      let scopes: string[] | null = null
       try {
-        tokenExpiresAt = (await (await get('/personal_access_tokens/self')).json<{ expires_at?: string | null }>()).expires_at ?? null
+        const self = await (await get('/personal_access_tokens/self')).json<{ expires_at?: string | null; scopes?: string[] }>()
+        tokenExpiresAt = self.expires_at ?? null
+        scopes = self.scopes ?? null
       } catch (e) {
         // Older instances and some token kinds do not offer this; the expiry is then simply unknown.
         if (!(e instanceof CodeHostError) || e.code === 'unreachable') throw e
@@ -132,8 +165,10 @@ export function createGitLabHost(config: GitLabConfig): CodeHost {
       } catch (e) {
         refused(e, 'Listing projects')
       }
-      if (read) missing.push('Merge requests and webhooks for GitLab arrive in a later version; until then ASTRA checks branches on a schedule.')
-      return { version, read, write: false, webhooks: false, missing, tokenExpiresAt }
+      const write = read && !!scopes?.includes('api')
+      if (read && !write) missing.push(scopes ? 'Fix merge requests need a token with the api scope and at least the Developer role. Without them ASTRA only reads.' : 'ASTRA could not see this token\'s scopes, so it does not know whether it may open merge requests. They need the api scope and at least the Developer role.')
+      if (read) missing.push('Webhooks for GitLab arrive in a later version; until then ASTRA checks branches on a schedule.')
+      return { version, read, write, webhooks: false, missing, tokenExpiresAt }
     },
   }
 }
