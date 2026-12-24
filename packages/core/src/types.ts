@@ -53,3 +53,8 @@ export interface ItemState {
   overrideJustification: string
   needsRereview: boolean
 }
+
+/** The yes, no or unknown answers in a system profile that a rule's applicability can depend on. */
+export const FACTS = ['web_ui', 'rest_api', 'soap_or_ws_security', 'saml', 'pki_client_auth', 'password_auth', 'delegated_identity_provider', 'mobile_code', 'file_upload', 'sql_database', 'xml_parsing', 'classified_data', 'pii', 'multi_tier_dmz', 'native_code'] as const
+export type Fact = (typeof FACTS)[number]
+export type FactValue = 'yes' | 'no' | 'unknown'

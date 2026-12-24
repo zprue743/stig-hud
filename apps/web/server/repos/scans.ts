@@ -2,11 +2,12 @@ import {
   loadPack, overlayFor, planRules, runScan as realRunScan, scannable,
   type Model, type ModelRoleName, type Pack, type ScanEvent, type ScanInput, type ScanResult, type ScanScope, type Workspace,
 } from '@astra/ai'
-import { isCatI, MANUAL_REVIEW_TEXT, needsCloserLook, offerFor } from '@astra/core'
+import { explainRegression, isCatI, MANUAL_REVIEW_TEXT, needsCloserLook, offerFor, type Assessment, type CommitInfo, type Fact, type FactValue, type Regression } from '@astra/core'
 import { and, asc, desc, eq, gt, inArray, isNotNull, ne, sql } from 'drizzle-orm'
 import type { Db } from '../db/client'
-import { checklistItems, checklists, evidence, itemEvents, proposals, repositories, scanEvents, scans, users } from '../db/schema'
+import { checklistItems, checklists, evidence, itemEvents, proposals, repositories, rules as rulesTable, scanEvents, scans, users } from '../db/schema'
 import { codeHostFor } from '../codehost'
+import { compareCommits } from '../codehost/compare'
 import { fetchSnapshot } from '../codehost/snapshot'
 import { getBoss } from '../jobs/boss'
 import { publish } from '../utils/bus'
@@ -36,6 +37,7 @@ export interface ScanDeps {
   models?: (db: Db, depth: 'standard' | 'deep') => Promise<Record<ModelRoleName, RoleModel>>
   snapshot?: (db: Db, scan: ScanRow, since: string | null) => Promise<Snapshot>
   runScan?: (input: ScanInput, onEvent: (e: ScanEvent) => void) => Promise<ScanResult>
+  compare?: (db: Db, scan: ScanRow, from: string, to: string) => Promise<{ changedFiles: string[]; commits: CommitInfo[] }>
 }
 let deps: ScanDeps = {}
 export function setScanDeps(next: ScanDeps): void { deps = next }
@@ -76,7 +78,15 @@ async function defaultSnapshot(db: Db, scan: ScanRow, since: string | null): Pro
   return { commit, workspace, changedPaths }
 }
 
+async function defaultCompare(db: Db, scan: ScanRow, from: string, to: string) {
+  const [repo] = await db.select().from(repositories).where(eq(repositories.id, scan.repositoryId))
+  if (!repo?.codeHostId) throw new NotFoundError()
+  const host = await codeHostFor(db, repo.codeHostId)
+  return compareCommits(host, { codeHostId: repo.codeHostId, externalId: repo.externalId, fullPath: repo.fullPath, installationId: repo.installationId ?? undefined }, from, to)
+}
+
 export const scanDeps = () => ({
+  compare: deps.compare ?? defaultCompare,
   enqueue: deps.enqueue ?? (async (scanId: string) => { await getBoss().send(SCAN_QUEUE, { scanId }, { expireInSeconds: 6 * 3600, retryLimit: 0 }) }),
   pack: deps.pack ?? defaultPack,
   models: deps.models ?? defaultModels,
@@ -158,6 +168,65 @@ export async function lastCompletedCommit(db: Db, scan: ScanRow): Promise<string
   return last?.commitSha ?? null
 }
 
+/** A regression as it is stored on a proposal. `compared` is false when the two commits could not be compared, so code changes are unknown. */
+export type StoredRegression = Regression & { compared: boolean; modelFrom: string; modelTo: string }
+export interface RecordOptions {
+  /** What changed between two commits of the scanned repository. Left out, or failing, the explanation says the commits were not compared. */
+  compare?: (from: string, to: string) => Promise<{ changedFiles: string[]; commits: CommitInfo[] }>
+  /** The rule pack the scan ran with, for the profile facts each rule depends on. */
+  pack?: Pack
+}
+
+/**
+ * Explains each result that turns a Not a finding answer into Open (spec 8.1), from facts only:
+ * git between the commit of the earlier answer and the scanned commit, the rule's text, the system
+ * profile and the model, each compared with the scan before this one.
+ */
+async function explainRegressions(db: Db, scan: ScanRow, result: ScanResult, commit: string, versionId: string, opts: RecordOptions): Promise<Map<string, StoredRegression>> {
+  const out = new Map<string, StoredRegression>()
+  const opened = new Map(result.assessments.filter((a) => a.status === 'open').map((a) => [a.groupId, a] as [string, Assessment]))
+  if (opened.size === 0) return out
+  const items = await db.select().from(checklistItems).where(and(eq(checklistItems.checklistId, scan.checklistId), eq(checklistItems.status, 'not_a_finding'), inArray(checklistItems.groupId, [...opened.keys()])))
+  if (items.length === 0) return out
+
+  const cited = await db.select({ itemId: evidence.checklistItemId, path: evidence.path }).from(evidence).where(and(inArray(evidence.checklistItemId, items.map((i) => i.id)), eq(evidence.kind, 'code'), isNotNull(evidence.path)))
+  const current = await db.select({ groupId: rulesTable.groupId, stigId: rulesTable.stigId, contentHash: rulesTable.contentHash }).from(rulesTable).where(and(eq(rulesTable.benchmarkVersionId, versionId), inArray(rulesTable.groupId, items.map((i) => i.groupId))))
+  // The rule text an answer was given against differs only when the checklist moved to a new release and the rule was flagged as changed.
+  const [list] = await db.select({ upgradedFromId: checklists.upgradedFromId }).from(checklists).where(eq(checklists.id, scan.checklistId))
+  const [before] = list?.upgradedFromId ? await db.select({ versionId: checklists.benchmarkVersionId }).from(checklists).where(eq(checklists.id, list.upgradedFromId)) : []
+  const flagged = items.filter((i) => i.needsRereview && i.rereviewReason === 'rule_changed').map((i) => i.groupId)
+  const earlier = before && flagged.length ? await db.select({ groupId: rulesTable.groupId, contentHash: rulesTable.contentHash }).from(rulesTable).where(and(eq(rulesTable.benchmarkVersionId, before.versionId), inArray(rulesTable.groupId, flagged))) : []
+  const [previous] = await db.select({ models: scans.models, packHash: scans.packHash, profileSnapshot: scans.profileSnapshot }).from(scans)
+    .where(and(eq(scans.checklistId, scan.checklistId), eq(scans.state, 'completed'), ne(scans.id, scan.id))).orderBy(desc(scans.finishedAt)).limit(1)
+  const profileTo = result.profileFacts
+  const profileFrom = ((previous?.profileSnapshot as { facts?: Record<Fact, FactValue> } | null)?.facts ?? profileTo)
+  const modelTo = (scan.models as Record<string, string>).assess ?? ''
+  const modelFrom = (previous?.models as Record<string, string> | undefined)?.assess ?? modelTo
+
+  const compared = new Map<string, Awaited<ReturnType<NonNullable<RecordOptions['compare']>>> | null>()
+  for (const item of items) {
+    const from = item.reviewedCommit ?? ''
+    if (from && from !== commit && opts.compare && !compared.has(from)) {
+      // A host that is down must not stop the scan's results from being recorded.
+      compared.set(from, await opts.compare(from, commit).catch(() => null))
+    }
+    // The same commit scanned again: the code is known not to have changed.
+    const diff = from && from === commit ? { changedFiles: [], commits: [] } : (compared.get(from) ?? null)
+    const rule = current.find((r) => r.groupId === item.groupId)
+    const overlay = rule && opts.pack ? opts.pack.overlay.get(rule.stigId) : undefined
+    const hashNow = rule?.contentHash ?? ''
+    const regression = explainRegression({
+      fromCommit: from, toCommit: commit, changedFiles: diff?.changedFiles ?? [], commits: diff?.commits ?? [],
+      priorEvidencePaths: cited.filter((c) => c.itemId === item.id).map((c) => c.path!), newCitationPaths: opened.get(item.groupId)!.citations.map((c) => c.path),
+      ruleHashFrom: flagged.includes(item.groupId) ? (earlier.find((r) => r.groupId === item.groupId)?.contentHash ?? '') : hashNow, ruleHashTo: hashNow,
+      dependsOnFacts: Object.keys(overlay?.notApplicableWhen ?? {}) as Fact[], profileFrom, profileTo,
+      modelFrom, modelTo, packHashFrom: previous?.packHash ?? scan.packHash ?? '', packHashTo: scan.packHash ?? '',
+    })
+    out.set(item.groupId, { ...regression, compared: diff !== null, modelFrom, modelTo })
+  }
+  return out
+}
+
 /**
  * Turns a scan's assessments into proposals for a person to review. A scan never changes an item's
  * status. A result that agrees with the current answer only notes that it still holds at this commit.
@@ -165,7 +234,7 @@ export async function lastCompletedCommit(db: Db, scan: ScanRow): Promise<string
  * Not a finding on a CAT I rule is proposed only when the safeguard's conditions hold (spec 5.4);
  * otherwise the item is flagged for a person to decide, with the reasons and the scan's notes kept.
  */
-export async function recordResults(db: Db, scanId: string, result: ScanResult, commit: string): Promise<{ proposals: number; reconfirmed: number; manualReview: number }> {
+export async function recordResults(db: Db, scanId: string, result: ScanResult, commit: string, opts: RecordOptions = {}): Promise<{ proposals: number; reconfirmed: number; manualReview: number }> {
   const [scan] = await db.select().from(scans).where(eq(scans.id, scanId))
   if (!scan) throw new NotFoundError()
   const teamId = await teamOf(db, scan.repositoryId)
@@ -175,6 +244,7 @@ export async function recordResults(db: Db, scanId: string, result: ScanResult, 
   if (decided.length === 0) return { proposals: 0, reconfirmed: 0, manualReview: 0 }
   const [checklist] = await db.select({ versionId: checklists.benchmarkVersionId }).from(checklists).where(eq(checklists.id, scan.checklistId))
   const severity = new Map((checklist ? await getRules(db, checklist.versionId) : []).map((r) => [r.groupId, r.severity]))
+  const regressions = checklist ? await explainRegressions(db, scan, result, commit, checklist.versionId, opts) : new Map<string, StoredRegression>()
   return db.transaction(async (tx) => {
     const items = new Map((await tx.select().from(checklistItems).where(and(eq(checklistItems.checklistId, scan.checklistId), inArray(checklistItems.groupId, decided.map((a) => a.groupId))))).map((i) => [i.groupId, i]))
     const out = { proposals: 0, reconfirmed: 0, manualReview: 0 }
@@ -205,7 +275,12 @@ export async function recordResults(db: Db, scanId: string, result: ScanResult, 
           const flags: Record<string, boolean> = {}
           if (a.status === 'not_a_finding' && isCatI(rule, override)) flags.catI = true
           if (needsCloserLook(a)) flags.needsCloserLook = true
-          const [p] = await tx.insert(proposals).values({ scanId, checklistItemId: item.id, status: a.status, confidence: a.confidence, rationale: a.rationale, draftFindingDetails: a.findingDetails, flags }).returning({ id: proposals.id })
+          // The explanation was worked out before this transaction; the answer may have changed since, so both are checked again.
+          const regression = a.status === 'open' && item.status === 'not_a_finding' ? (regressions.get(a.groupId) ?? null) : null
+          // With no code, rule or profile change behind it, a flip is as likely the model as the system (spec 8.1).
+          const unexplained = regression?.compared && regression.causes.length === 1 && regression.causes[0] === 'nothing_relevant_changed'
+          const confidence = unexplained && a.confidence === 'high' ? 'medium' : a.confidence
+          const [p] = await tx.insert(proposals).values({ scanId, checklistItemId: item.id, status: a.status, confidence, rationale: a.rationale, draftFindingDetails: a.findingDetails, regression, flags }).returning({ id: proposals.id })
           if (a.citations.length) {
             await tx.insert(evidence).values(a.citations.map((c) => ({ proposalId: p!.id, kind: 'code', path: c.path, startLine: c.startLine, endLine: c.endLine, commitSha: commit, quote: c.quote, verified: true })))
           }

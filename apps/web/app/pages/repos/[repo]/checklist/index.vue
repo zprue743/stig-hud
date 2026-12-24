@@ -16,7 +16,7 @@ interface Item {
   evidenceCount: number; reviewState: 'none' | 'ok' | 'due_soon' | 'overdue'; needsDecision: boolean; proposal: ProposalBrief | null
 }
 const one = (v: unknown) => (typeof v === 'string' ? v : '')
-const filters = reactive({ status: one(route.query.status), severity: one(route.query.severity), review: one(route.query.review), q: one(route.query.q), proposed: one(route.query.proposed) })
+const filters = reactive({ status: one(route.query.status), severity: one(route.query.severity), review: one(route.query.review), q: one(route.query.q), proposed: one(route.query.proposed), regression: one(route.query.regression) })
 const query = computed(() => Object.fromEntries(Object.entries(filters).filter(([, v]) => v)))
 const typed = ref(filters.q)
 let timer: ReturnType<typeof setTimeout> | undefined
@@ -35,7 +35,7 @@ const statusOptions = [{ value: '', label: 'Any status' }, ...STATUSES.map((s) =
 const severityOptions = [{ value: '', label: 'Any category' }, ...SEVERITIES.map((s) => ({ value: s, label: CAT_LABEL[s] }))]
 const reviewOptions = [{ ...any, label: 'Any review state' }, { value: 'overdue', label: 'Review overdue' }, { value: 'due_soon', label: 'Review due soon' }, { value: 'flagged', label: 'Needs another look' }]
 const filtered = computed(() => Object.keys(query.value).length > 0)
-function clear() { filters.status = ''; filters.severity = ''; filters.review = ''; filters.q = ''; filters.proposed = ''; typed.value = '' }
+function clear() { filters.status = ''; filters.severity = ''; filters.review = ''; filters.q = ''; filters.proposed = ''; filters.regression = ''; typed.value = '' }
 const day = (d: string) => new Date(d).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
 
 // Rows ticked for a scan of just those rules.
@@ -147,6 +147,7 @@ async function apply() {
         <AppSelect v-model="filters.severity" :options="severityOptions" label="Category" placeholder="Any category" />
         <AppSelect v-model="filters.review" :options="reviewOptions" label="Review state" placeholder="Any review state" />
         <GhostButton class="btn" :aria-pressed="filters.proposed === '1'" @click="filters.proposed = filters.proposed ? '' : '1'">Has a scan proposal</GhostButton>
+        <GhostButton class="btn" :aria-pressed="filters.regression === 'true'" @click="filters.regression = filters.regression ? '' : 'true'">Regressions</GhostButton>
         <GhostButton v-if="filtered" class="btn" @click="clear">Clear</GhostButton>
       </div>
       <div v-if="chosen.size" class="row chosen" role="status">
@@ -171,7 +172,7 @@ async function apply() {
               <td role="cell" class="c-title">{{ i.title }}<span class="muted stig mono">{{ i.stigId }}</span></td>
               <td role="cell" class="c-status"><StatusChip :status="i.status" /></td>
               <td role="cell" class="c-proposal">
-                <template v-if="i.proposal"><StatusChip :status="i.proposal.status" /><span class="muted due">{{ CONFIDENCE_LABEL[i.proposal.confidence] }}{{ i.proposal.flags.needsCloserLook ? ', needs a closer look' : '' }}</span></template>
+                <template v-if="i.proposal"><StatusChip :status="i.proposal.status" /><span class="muted due">{{ CONFIDENCE_LABEL[i.proposal.confidence] }}{{ i.proposal.flags.needsCloserLook ? ', needs a closer look' : '' }}</span><span v-if="i.proposal.regression" class="tag" data-tone="warn">Was Not a finding</span></template>
                 <span v-else-if="i.needsDecision" class="tag" data-tone="warn">Needs your decision</span>
               </td>
               <td role="cell" class="review c-review">

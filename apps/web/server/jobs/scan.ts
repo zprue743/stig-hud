@@ -67,7 +67,7 @@ export async function runScanJob(db: Db, scanId: string): Promise<void> {
     }, onEvent)
     await writes
 
-    const recorded = await recordResults(db, scanId, result, snap.commit)
+    const recorded = await recordResults(db, scanId, result, snap.commit, { pack, compare: (from, to) => d.compare(db, scan, from, to) })
     await applyScanProfile(db, scan.repositoryId, result.profileFacts, result.profileNotes)
     for (const f of result.modelFailures) {
       const m: RoleModel = models[f.role]

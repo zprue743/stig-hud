@@ -16,6 +16,8 @@ const Query = z.object({
   review: z.enum(['overdue', 'due_soon', 'flagged']).optional(),
   /** `1` keeps only what a scan left for a person: a pending proposal, or a rule flagged for a decision. */
   proposed: z.enum(['1']).optional(),
+  /** `true` keeps only rules a scan proposes to turn from Not a finding to Open. */
+  regression: z.enum(['true']).optional(),
 })
 
 export default definePolicy('team.read', async (event, ctx) => {
@@ -27,6 +29,6 @@ export default definePolicy('team.read', async (event, ctx) => {
     status: q.status, severity: q.severity, q: q.q, now,
     ...(q.review === 'flagged' ? { needsRereview: true } : q.review ? { review: q.review } : {}),
   })
-  const proposed = new Map((await pendingProposals(ctx.db, id)).map((p) => [p.groupId, { id: p.id, status: p.status, confidence: p.confidence, flags: p.flags }]))
-  return rows.filter((r) => !q.proposed || proposed.has(r.groupId) || r.needsDecision).map((r) => ({ ...r, reviewState: r.status === 'not_a_finding' ? reviewState(r.reviewDueAt, now) : 'none', proposal: proposed.get(r.groupId) ?? null }))
+  const proposed = new Map((await pendingProposals(ctx.db, id)).map((p) => [p.groupId, { id: p.id, status: p.status, confidence: p.confidence, flags: p.flags, regression: p.regression !== null }]))
+  return rows.filter((r) => !q.proposed || proposed.has(r.groupId) || r.needsDecision).filter((r) => !q.regression || proposed.get(r.groupId)?.regression).map((r) => ({ ...r, reviewState: r.status === 'not_a_finding' ? reviewState(r.reviewDueAt, now) : 'none', proposal: proposed.get(r.groupId) ?? null }))
 })

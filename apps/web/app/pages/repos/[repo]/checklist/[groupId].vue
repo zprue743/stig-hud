@@ -211,6 +211,7 @@ const history = computed(() => [...(item.value?.events ?? [])].reverse())
           <p v-if="item.needsDecision" class="notice" role="status">
             <strong>This CAT I rule needs your decision.</strong> {{ item.decisionReason }}
           </p>
+          <WhatChanged v-if="item.proposal?.regression" :regression="item.proposal.regression" class="changed" />
           <ProposalCard v-if="item.proposal" :proposal="item.proposal" :can-decide="canDecide" @changed="takeTheirs" />
           <p v-else-if="!item.needsDecision" class="muted">No proposal is waiting for this rule.</p>
         </section>
@@ -294,6 +295,7 @@ const history = computed(() => [...(item.value?.events ?? [])].reverse())
 </template>
 
 <style scoped>
+.changed { margin-bottom: 16px; }
 .found-head { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; margin-bottom: 8px; }
 .found-head h2 { margin: 0; }
 .elsewhere { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: space-between; }

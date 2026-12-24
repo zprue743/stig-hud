@@ -123,6 +123,19 @@ test('the checklist can be narrowed to the rules a scan left for a person: a pro
   expect(rows.find((r) => r.groupId === CAT1)).toMatchObject({ proposal: null, needsDecision: true })
 })
 
+test('the checklist can be narrowed to regressions, and the rule shows what changed', async () => {
+  const s = await setup()
+  await s.record([a(COOKIE), a(STANDARDS, { status: 'open' })])
+  const first = (await s.pending()).find((p) => p.groupId === COOKIE)!
+  expect((await s.reviewer.send('POST', `/api/proposals/${first.id}/accept`, {})).status).toBe(200)
+  await s.record([a(COOKIE, { status: 'open' })])
+  const rows = (await s.viewer.get(`/api/checklists/${s.checklistId}/items?regression=true`)).body as { groupId: string; proposal: { regression: boolean } }[]
+  expect(rows.map((r) => r.groupId)).toEqual([COOKIE])
+  expect(rows[0]!.proposal.regression).toBe(true)
+  const detail = (await s.viewer.get(`/api/items/${(await s.itemOf(COOKIE)).id}`)).body
+  expect(detail.proposal.regression).toMatchObject({ causes: ['nothing_relevant_changed'], compared: false })
+})
+
 test('accepting a proposal sets the status and writes it to the history; a viewer and another team cannot', async () => {
   const s = await setup()
   await s.record([a(COOKIE, { status: 'open' })])

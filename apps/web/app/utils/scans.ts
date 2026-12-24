@@ -4,15 +4,28 @@ export type Confidence = 'high' | 'medium' | 'low'
 export const CONFIDENCE_LABEL: Record<Confidence, string> = { high: 'High confidence', medium: 'Medium confidence', low: 'Low confidence' }
 
 export interface ProposalEvidence { path: string; startLine: number; endLine: number; commitSha: string | null; quote: string }
+export type RegressionCause = 'code_changed' | 'dependency_or_config_changed' | 'stig_changed' | 'profile_changed' | 'nothing_relevant_changed'
+export interface RegressionCommit { sha: string; author: string; date: string; message: string; prNumber: number | null; files: string[]; url?: string | null; prUrl?: string | null }
+export interface RegressionView {
+  causes: RegressionCause[]; commits: RegressionCommit[]; relevantFiles: string[]; changedFacts: string[]
+  modelChanged: boolean; packChanged: boolean; fromCommit: string; toCommit: string; compared: boolean; modelFrom: string; modelTo: string
+  ruleText?: { before: string; after: string } | null
+}
+/** The spec's wording for each cause (section 8.1). */
+export const CAUSE_LABEL: Record<RegressionCause, string> = {
+  code_changed: 'Your code changed', dependency_or_config_changed: 'A dependency or configuration changed', stig_changed: 'The STIG changed',
+  profile_changed: 'The system profile changed', nothing_relevant_changed: 'Nothing relevant changed',
+}
 export interface ProposalFlags { catI?: boolean; needsCloserLook?: boolean }
 export interface Proposal {
   id: string; scanId: string; itemId: string; groupId: string; status: Status; confidence: Confidence
   rationale: string; draftFindingDetails: string; flags: ProposalFlags
   severity: Severity; severityOverride: Severity | null; currentStatus: Status; createdAt: string
   evidence: ProposalEvidence[]
+  regression?: RegressionView | null
 }
 /** The short form the checklist rows carry. */
-export interface ProposalBrief { id: string; status: Status; confidence: Confidence; flags: ProposalFlags }
+export interface ProposalBrief { id: string; status: Status; confidence: Confidence; flags: ProposalFlags; regression?: boolean }
 
 export type ScanState = 'queued' | 'running' | 'completed' | 'stopped' | 'failed' | 'budget_exhausted'
 export const SCAN_STATE_LABEL: Record<string, string> = {

@@ -2,7 +2,7 @@
 import type { Severity, Status } from '@astra/core'
 import { CAT_LABEL, SEVERITIES } from '~/utils/labels'
 import { stateLine } from '~/utils/events'
-import { CONFIDENCE_LABEL, type Proposal } from '~/utils/scans'
+import { CAUSE_LABEL, CONFIDENCE_LABEL, type Proposal } from '~/utils/scans'
 
 const { repo, repoId, active, refresh, base, canRead, canImport, canExport, canDecide, canScan } = await useRepoChecklist()
 useHead({ title: () => `${repo.value.fullPath} overview` })
@@ -43,6 +43,7 @@ const stripItems = computed(() => (summary.value?.strip ?? []).map((i) => ({ ...
 // Proposals a scan made that wait for a person. Bulk accept only takes the ones the server judges safe.
 const WAITING_SHOWN = 8
 const guardedCatI = (p: Proposal) => p.status === 'not_a_finding' && (p.severity === 'high' || p.severityOverride === 'high')
+const regressions = computed(() => waiting.value.filter((p) => p.regression))
 const bulkCount = computed(() => waiting.value.filter((p) => p.confidence === 'high' && !guardedCatI(p)).length)
 const titles = computed(() => new Map((summary.value?.strip ?? []).map((i) => [i.groupId, i.title])))
 const bulkBusy = ref(false)
@@ -128,6 +129,18 @@ async function upgrade() {
         <NuxtLink class="stat" :to="`${base}/checklist?review=flagged`"><span>Need another look</span><b>{{ summary.reviews.flagged }}</b><span>Flagged after a change or a due date</span></NuxtLink>
       </section>
 
+      <section v-if="regressions.length" class="panel red" aria-labelledby="red-h">
+        <h2 id="red-h">Turned red since the last scan</h2>
+        <p class="muted">These rules were Not a finding and the scan now proposes Open. Each one says what changed.</p>
+        <ul class="waiting">
+          <li v-for="p in regressions" :key="p.id">
+            <NuxtLink :to="`${base}/checklist/${p.groupId}`" class="mono">{{ p.groupId }}</NuxtLink>
+            <span v-for="c in p.regression!.causes" :key="c" class="tag" :data-tone="c === 'nothing_relevant_changed' ? 'warn' : undefined">{{ CAUSE_LABEL[c] }}</span>
+            <span class="w-title">{{ titles.get(p.groupId) }}</span>
+          </li>
+        </ul>
+      </section>
+
       <div class="two">
         <section class="panel" aria-labelledby="waiting-h">
           <div class="waiting-head">
@@ -181,6 +194,7 @@ async function upgrade() {
 .tiles .stat:hover { border-color: var(--astra-line-strong); background: var(--astra-hover); }
 .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; }
 .two .panel + .panel { margin-top: 0; }
+.red { margin-bottom: 20px; border-left: 3px solid var(--astra-open); }
 .waiting-head { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; margin-bottom: 8px; }
 .waiting-head h2 { margin: 0; }
 .waiting { list-style: none; margin: 0; padding: 0; }

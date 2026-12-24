@@ -1,7 +1,10 @@
 import { isCatI, type Confidence, type Severity, type Status } from '@astra/core'
 import { and, asc, eq, inArray } from 'drizzle-orm'
+import { webLinks } from '../codehost/links'
+import type { CodeHostKind } from '../codehost/types'
 import type { Db } from '../db/client'
-import { checklistItems, checklists, evidence, itemEvents, proposals, repositories, rules, scans } from '../db/schema'
+import type { StoredRegression } from './scans'
+import { checklistItems, checklists, codeHosts, evidence, itemEvents, proposals, repositories, rules, scans } from '../db/schema'
 import { publish } from '../utils/bus'
 import { ConfirmationRequiredError, ConflictError, DecisionInvalidError, ForbiddenError, NotFoundError } from '../utils/errors'
 import { canDecide, decideItem, type Actor } from './checklists'
@@ -18,6 +21,8 @@ export interface PendingProposal {
   rationale: string
   draftFindingDetails: string
   flags: { catI?: boolean; needsCloserLook?: boolean }
+  /** Set when the proposal turns a Not a finding answer into Open: what changed since that answer (spec 8.1). */
+  regression: StoredRegression | null
   /** The rule's severity in the benchmark, and the team's override if there is one. */
   severity: Severity
   severityOverride: Severity | null
@@ -28,7 +33,7 @@ export type SkipReason = 'cat_i_not_a_finding' | 'not_high_confidence' | 'invali
 
 const selection = {
   id: proposals.id, scanId: proposals.scanId, itemId: proposals.checklistItemId, groupId: checklistItems.groupId, status: proposals.status,
-  confidence: proposals.confidence, rationale: proposals.rationale, draftFindingDetails: proposals.draftFindingDetails, flags: proposals.flags,
+  confidence: proposals.confidence, rationale: proposals.rationale, draftFindingDetails: proposals.draftFindingDetails, flags: proposals.flags, regression: proposals.regression,
   severity: rules.severity, severityOverride: checklistItems.severityOverride, currentStatus: checklistItems.status, createdAt: proposals.createdAt,
 }
 const joined = (db: Pick<Db, 'select'>) => db.select(selection).from(proposals)
@@ -105,7 +110,7 @@ export async function acceptProposal(db: Db, proposalId: string, actor: Actor, e
       severityOverride: item!.severityOverride as Severity | null, overrideJustification: item!.overrideJustification,
     }, {
       commit: scan?.commitSha ?? undefined, manual: false,
-      eventPayload: { via: 'proposal_accepted', proposalId, scanId: p.scanId, confidence: p.confidence, ...(guarded(p) ? { confirmCatI: true } : {}), ...(edits.findingDetails !== undefined && edits.findingDetails !== p.draftFindingDetails ? { edited: true } : {}) },
+      eventPayload: { via: 'proposal_accepted', proposalId, scanId: p.scanId, confidence: p.confidence, ...(guarded(p) ? { confirmCatI: true } : {}), ...(p.regression ? { regression: p.regression } : {}), ...(edits.findingDetails !== undefined && edits.findingDetails !== p.draftFindingDetails ? { edited: true } : {}) },
     })
     await tx.update(proposals).set({ state: 'accepted', updatedAt: new Date() }).where(eq(proposals.id, proposalId))
     await announce(tx, p.itemId)
@@ -156,4 +161,28 @@ export async function bulkAccept(db: Db, checklistId: string, actor: Actor, opts
     }
   }
   return { accepted, skipped }
+}
+
+/**
+ * A stored regression made ready to show: each commit gets a link to the code host, and when the
+ * rule's text changed, the text before and after.
+ */
+export async function regressionView(db: Db, itemId: string, regression: StoredRegression) {
+  const [row] = await db.select({
+    groupId: checklistItems.groupId, versionId: checklists.benchmarkVersionId, upgradedFromId: checklists.upgradedFromId,
+    fullPath: repositories.fullPath, hostKind: codeHosts.kind, hostUrl: codeHosts.baseUrl,
+  }).from(checklistItems).innerJoin(checklists, eq(checklistItems.checklistId, checklists.id)).innerJoin(repositories, eq(checklists.repositoryId, repositories.id))
+    .leftJoin(codeHosts, eq(codeHosts.id, repositories.codeHostId)).where(eq(checklistItems.id, itemId))
+  const links = row?.hostKind && row.hostUrl ? webLinks(row.hostKind as CodeHostKind, row.hostUrl, row.fullPath) : null
+  let ruleText: { before: string; after: string } | null = null
+  if (row?.upgradedFromId && regression.causes.includes('stig_changed')) {
+    const [before] = await db.select({ versionId: checklists.benchmarkVersionId }).from(checklists).where(eq(checklists.id, row.upgradedFromId))
+    const text = async (versionId: string) => (await db.select({ checkText: rules.checkText }).from(rules).where(and(eq(rules.benchmarkVersionId, versionId), eq(rules.groupId, row.groupId))))[0]?.checkText ?? ''
+    if (before) ruleText = { before: await text(before.versionId), after: await text(row.versionId) }
+  }
+  return {
+    ...regression,
+    commits: regression.commits.map((c) => ({ ...c, url: links?.commit(c.sha) ?? null, prUrl: links && c.prNumber ? links.changeRequest(c.prNumber) : null })),
+    ruleText,
+  }
 }
