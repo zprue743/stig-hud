@@ -278,3 +278,10 @@ test('with a Bedrock region in the environment, the first start adds the provide
   expect(rows).toHaveLength(1)
   expect(rows[0]).toMatchObject({ kind: 'bedrock', name: 'Amazon Bedrock', keyCiphertext: null, aws: { region: 'us-east-1', auth: 'default_chain', fips: true, endpoint: 'vpce-1.example' } })
 })
+
+test('a list saved earlier offers only the models that can review code', async () => {
+  const admin = await signInAs(db(), { admin: true })
+  const id = await addOpenAi(admin)
+  await db().update(providerConfigs).set({ capabilities: { reachable: true, models: ['gemini-4-helium', 'lyria-3.5', 'gemini-nano-banana-2.1'] } }).where(eq(providerConfigs.id, id))
+  expect((await admin.get('/api/providers')).body.providers[0].models).toEqual(['gemini-4-helium'])
+})
