@@ -13,7 +13,7 @@ defineProps<{ nav: NavItem[]; footNav?: NavItem[] }>()
   <nav aria-label="Main">
     <NuxtLink v-for="n in nav" :key="n.to" :to="n.to" class="nav-link" :class="{ exact: n.exact }">
       <AppIcon v-if="n.icon" :name="n.icon" />
-      <span class="label">{{ n.label }}</span><span v-if="n.count !== undefined" class="count">{{ n.count }}</span>
+      <span class="label">{{ n.label }}</span><span v-if="n.running" class="busy" :title="`${n.running} running`"><GhostSpinner class="spin" label="Running:" />{{ n.running }}</span><span v-if="n.count !== undefined" class="count">{{ n.count }}</span>
     </NuxtLink>
   </nav>
   <div class="rail-foot">
@@ -39,6 +39,8 @@ nav { display: grid; gap: 4px; }
 .nav-link.router-link-active:not(.exact), .nav-link.router-link-exact-active { color: var(--astra-text); background: var(--astra-panel); border-color: var(--astra-line); }
 .nav-link.router-link-active:not(.exact) .app-icon, .nav-link.router-link-exact-active .app-icon { color: var(--astra-accent); }
 .count { color: var(--astra-muted); font-variant-numeric: tabular-nums; }
+.busy { display: inline-flex; align-items: center; gap: 6px; color: var(--astra-text); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.busy .spin { width: 12px; height: 12px; color: var(--astra-accent); }
 .rail-foot { margin-top: auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .theme { justify-self: start; margin-left: 8px; }
 @media (pointer: coarse) { .nav-link { min-height: 44px; } }

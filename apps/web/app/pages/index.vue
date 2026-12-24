@@ -4,6 +4,9 @@ const { boot, allowed } = useSession()
 const api = useApi()
 const { data: repos, refresh } = await useFetch('/api/repositories', { key: 'repositories', default: () => [] })
 
+const { running } = useRunning()
+const workIn = (repoId: string) => running.value.filter((w) => w.repositoryId === repoId)
+
 const byTeam = computed(() => (boot.value?.teams ?? []).map((t) => ({ ...t, repos: (repos.value ?? []).filter((r) => r.teamId === t.id) })))
 const canAdd = computed(() => (boot.value?.teams ?? []).filter((t) => allowed('repository.connect', t.id)))
 
@@ -83,6 +86,7 @@ async function add() {
             <span class="what">
               <span class="path mono">{{ r.fullPath }}</span>
               <span class="muted prog">{{ progress(r.checklist) }}</span>
+              <span v-for="w in workIn(r.id)" :key="w.key" class="work"><GhostSpinner class="spin" label="In progress" />{{ w.kind === 'scan' ? 'Scan' : 'Fix' }}: {{ w.label.toLowerCase() }}<template v-if="w.total">, {{ w.done }} of {{ w.total }}</template></span>
             </span>
             <span v-if="!r.codeHostId" class="tag">Manual</span>
           </NuxtLink>
@@ -103,4 +107,6 @@ async function add() {
 .path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
 .repo .tag { margin-left: 0; color: var(--astra-muted); }
 .prog { font-size: 13px; }
+.work { display: flex; align-items: center; gap: 7px; font-size: 13px; }
+.work .spin { flex: none; width: 12px; height: 12px; color: var(--astra-accent); }
 </style>

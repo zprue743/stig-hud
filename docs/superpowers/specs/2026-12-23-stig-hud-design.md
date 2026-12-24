@@ -766,9 +766,11 @@ Nobody should have to refresh a page to see something that changed. The browser 
 | `item.changed` | A status, comment, plan or review date changes, by anyone or by an import or upgrade | The checklist row, the rule page, the overview strip and counts, reporting figures |
 | `proposal.changed` | A scan records, supersedes or resolves a proposal | Review queues and counts |
 | `scan.progress`, `scan.finished` | A scan moves phase, records a result, ends or fails | The scans list, the live scan view, overview |
-| `fix.changed` | A fix draft or its pull request changes state (stage 2) | Fixes list and the rule page |
+| `fix.changed` | A fix draft or its pull request changes state, or its work moves on (at most once a second) | Fixes list, the fix page and the rule page |
 | `catalog.changed` | A new STIG release is found or imported | The update notice and the library |
 | `settings.changed` | The marking banner, providers or roles change | The banner and affected screens |
+
+**Work under way.** Everything ASTRA is running (a scan, drafting a fix, its re-check, opening its pull request) has one look, `LiveProgress`: a turning ring, what is happening, how many rules of how many once that is known, a moving bar and a running clock. It shows on the list, on the detail page and on the rule the work is about; the overview lists all of it under Running now, and the side menu counts it. `GET /api/running` returns it for the caller's teams. A bar shows a percentage only when the amount of work is known. With reduced motion the bars fade slowly instead of sweeping.
 
 Events carry only identifiers and a version number, never content; the browser then fetches what it is allowed to see. Each event is tagged with its team and delivered only to sessions that can see that team (section 5A.4). Publishing goes through Postgres `LISTEN/NOTIFY`, so it works unchanged with more than one app replica. The stream sends a heartbeat every 25 seconds, reconnects on its own, and after a reconnect the page refetches whatever it shows, so a dropped connection never leaves stale data. When two people edit the same item, the second save is refused with the newer value shown, not silently overwritten. There is no polling anywhere in the app.
 

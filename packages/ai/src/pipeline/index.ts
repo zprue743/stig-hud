@@ -36,7 +36,9 @@ export async function runScan(input: ScanInput, onEvent: (e: ScanEvent) => void)
   const catI = new Set(input.treatAsCatI ?? [])
   // Answers that wait for their check count as answered, not yet as assessed.
   const raw = new Map<string, Assessment>()
-  const counters = () => onEvent({ kind: 'counters', counters: { ...countersOf(planned.length, decided.values(), spent(), [...raw.keys()].filter((g) => !decided.has(g)).length), ...(budget.detail ? { tokenDetail: { ...budget.detail } } : {}) } })
+  // Rules a worker still at work has answered, so the count moves with every answer and not only when a worker ends.
+  const heard = new Set<string>()
+  const counters = () => onEvent({ kind: 'counters', counters: { ...countersOf(planned.length, decided.values(), spent(), [...new Set([...raw.keys(), ...heard])].filter((g) => !decided.has(g)).length), ...(budget.detail ? { tokenDetail: { ...budget.detail } } : {}) } })
 
   // 1. Profile
   onEvent({ kind: 'phase', phase: 'profile' })
@@ -63,7 +65,12 @@ export async function runScan(input: ScanInput, onEvent: (e: ScanEvent) => void)
   for (const a of input.answered ?? []) if (ruleOf.has(a.groupId) && !decided.has(a.groupId)) raw.set(a.groupId, a)
   const toAssess = plan.map((p) => ({ family: p.family, rules: p.rules.filter((r) => !decided.has(r.groupId) && !raw.has(r.groupId)) })).filter((p) => p.rules.length)
   await runPool(planWorkers(toAssess), input.workerCount, async (worker) => {
-    const out = await runWorker(input, worker, profile, (event) => onEvent({ kind: 'worker', worker: worker.name, event }), (assessment) => onEvent({ kind: 'answer', assessment }))
+    const out = await runWorker(input, worker, profile, (event) => onEvent({ kind: 'worker', worker: worker.name, event }), (assessment) => {
+      onEvent({ kind: 'answer', assessment })
+      if (heard.has(assessment.groupId)) return
+      heard.add(assessment.groupId)
+      counters()
+    })
     for (const [g, a] of out.assessments) raw.set(g, a)
     for (const [g, why] of out.reasons) reasons.set(g, why)
     if (out.failure) modelFailures.push(out.failure)

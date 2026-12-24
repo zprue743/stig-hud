@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { fixNextSteps, fixStateLabel, fixWorking, type FixView } from '~/utils/fixes'
+import { fixNextSteps, fixOpening, fixStateLabel, fixSteps, fixWorking, type FixView } from '~/utils/fixes'
+import { fixLive } from '~/utils/running'
 
 const { repo, base, canRead, canFix } = await useRepoChecklist()
 if (!canRead) await navigateTo(base, { replace: true })
@@ -17,17 +18,18 @@ useLive(['fix.changed'], (e) => {
 })
 // An opened request may have merged since this page was last looked at.
 onMounted(async () => {
-  if (f.value.state !== 'pr_open') return
+  if (f.value.state !== 'pr_open' || fixOpening(f.value)) return
   try {
     fix.value = await api<FixView>(`/api/fixes/${id}/refresh`, { method: 'POST' })
   } catch { /* The code host could not be reached. The page shows what is known. */ }
 })
 
 const working = computed(() => fixWorking(f.value.state))
+const live = computed(() => fixLive(f.value))
 const drafted = computed(() => f.value.state === 'verified' || f.value.state === 'verify_failed')
 // A draft that exists but has no finished re-check: the check can be run again without drafting again.
 const keptUnchecked = computed(() => f.value.changes.length > 0 && (f.value.state === 'failed' || (f.value.state === 'verify_failed' && !!f.value.error)))
-const opened = computed(() => ['pr_open', 'merged', 'closed'].includes(f.value.state))
+const opened = computed(() => ['pr_open', 'merged', 'closed'].includes(f.value.state) && !fixOpening(f.value))
 const Request = computed(() => `${f.value.requestName[0]!.toUpperCase()}${f.value.requestName.slice(1)}`)
 const counts = computed(() => ({ added: f.value.changes.reduce((n, c) => n + c.added, 0), removed: f.value.changes.reduce((n, c) => n + c.removed, 0) }))
 // How many rules besides the fixed ones the re-check read; fixes checked before the list was kept show none.
@@ -84,7 +86,7 @@ const openIt = () => (f.value.state === 'verify_failed' ? (confirmOpen.value = t
         <h1>{{ f.title }}</h1>
         <p class="meta">
           <template v-for="r in f.rules" :key="r.groupId"><CatBadge :severity="r.severity" /><NuxtLink class="mono" :to="`${base}/checklist/${r.groupId}`">{{ r.groupId }}</NuxtLink></template>
-          <span class="fix-state" :data-state="f.state"><span class="mark" aria-hidden="true" />{{ fixStateLabel(f) }}</span>
+          <span v-if="!live" class="fix-state" :data-state="f.state"><span class="mark" aria-hidden="true" />{{ fixStateLabel(f) }}</span>
           <span v-if="f.baseSha" class="muted">
             <template v-if="f.branch">Branch <span class="mono">{{ f.branch }}</span> from </template><template v-else>Drafted on {{ f.defaultBranch }} at </template><span class="mono">{{ f.baseSha.slice(0, 7) }}</span>
           </span>
@@ -100,10 +102,14 @@ const openIt = () => (f.value.state === 'verify_failed' ? (confirmOpen.value = t
     </div>
     <p v-if="error || saveError" class="error-text" role="alert">{{ error || saveError }}</p>
 
-    <p v-if="working" class="notice" role="status">
-      {{ f.state === 'drafting' ? 'The model is reading the repository and drafting a change. This page updates when it is done.' : `The change is drafted. ASTRA is re-assessing ${f.verify?.checked?.length ? (f.verify.checked.length === 1 ? 'the rule' : `${f.verify.checked.length} rules`) : 'the rule'} against the changed code, which can take a few minutes. This page updates when it is done.` }}
-      <template v-if="f.state === 'verifying' && f.error"> {{ f.error }}</template>
-    </p>
+    <section v-if="live" class="panel live-panel" aria-label="Progress">
+      <LiveProgress :live="live" size="panel" />
+      <LiveSteps v-if="working" :steps="fixSteps(f)" label="Steps" />
+      <p class="muted">
+        {{ f.state === 'drafting' ? 'The model reads the repository and writes a change.' : f.state === 'verifying' ? 'The change is drafted. The rule, and passing rules that rest on the changed files, are read again on the new code. This can take a few minutes.' : 'Creating the branch and the request on the code host.' }}
+        <template v-if="f.state === 'verifying' && f.error"> {{ f.error }}</template>
+      </p>
+    </section>
     <div v-else-if="keptUnchecked" class="notice recheck" role="status">
       <span><strong>The draft is kept, but its re-check did not finish.</strong> {{ f.state === 'failed' ? 'The work was interrupted by a restart.' : f.error }}</span>
       <GhostButton v-if="canFix" class="btn" :loading="busy === 'recheck'" :disabled="!!busy" @click="act('recheck')">Run the re-check again</GhostButton>
@@ -198,6 +204,7 @@ const openIt = () => (f.value.state === 'verify_failed' ? (confirmOpen.value = t
 
 <style scoped>
 .head-text { min-width: 0; }
+.live-panel { display: grid; gap: 18px; margin-bottom: 16px; }
 .meta { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin: 6px 0 0; }
 .layout { display: grid; grid-template-columns: minmax(280px, 0.6fr) minmax(0, 1fr); gap: 20px; align-items: start; margin-top: 16px; }
 .layout > .panel, .side > .panel + .panel { margin-top: 0; }

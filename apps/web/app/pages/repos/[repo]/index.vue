@@ -119,6 +119,7 @@ async function upgrade() {
     </div>
 
     <p v-if="note" class="notice" role="status">{{ note }}</p>
+    <RunningNow v-if="canRead" :repo-id="repoId" />
     <p v-if="!canRead" class="panel muted">Your role here is report reader. <NuxtLink :to="`${base}/reporting`">Open the report for this repository.</NuxtLink></p>
     <StartChecklist v-else-if="!active" :repository-id="repoId" :can-import="canImport" @created="onCreated" />
 

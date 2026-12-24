@@ -8,6 +8,13 @@ Last cleared: 2026-12-23.
 
 ## Open
 
+### Unstyled GhostButton and GhostProgress show no movement
+
+- **Version:** 0.7.0. **Doing:** showing that work is under way: a button while its request runs, and a bar for work whose length is not known yet.
+- **In the way:** `GhostButton` with `loading` sets `data-state="loading"` and `aria-busy` but draws nothing, so a pressed button looks merely disabled. `GhostProgress` with no value sets `data-state="indeterminate"`, and its indicator has no size, color or movement. The recipes hold both animations, but only for the themed wrappers. There is also no way to show that a bar with a value is still moving, and no component for named steps. Checked the props and types of `GhostButton`, `GhostProgress` and `GhostSpinner`, `recipes/progress.css` and `recipes/button.css`.
+- **Did instead:** the ring in `.btn[data-state='loading']` and the bar in `.live-bar`, both in `apps/web/app/theme/astra.css`; `apps/web/app/components/LiveProgress.vue` (spinner, label, count, bar and running clock together) and `LiveSteps.vue` (named steps with the current one moving).
+- **Would help:** a small structural stylesheet for the unstyled layer with the loading and indeterminate animations and their reduced-motion forms, an `active` state on `GhostProgress` for a bar that has a value and is still working, and a steps component.
+
 ### No icon component or icon set
 
 - **Version:** 0.7.0. **Doing:** a navigation rail with an icon beside each label, an icon-only theme switch and an icon-only sign-out button.

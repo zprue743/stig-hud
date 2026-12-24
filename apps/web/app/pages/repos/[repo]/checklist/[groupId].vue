@@ -215,6 +215,8 @@ const history = computed(() => [...(item.value?.events ?? [])].reverse())
       </div>
     </div>
 
+    <RunningNow :repo-id="repoId" :group-id="groupId" />
+
     <p v-if="item.needsRereview" class="notice" role="status">
       {{ item.rereviewReason === 'rule_changed' ? 'The STIG text changed since this was answered.' : item.rereviewReason === 'review_due' ? 'This manual answer is due for review.' : 'Flagged for another look.' }}
       Saving clears the flag.

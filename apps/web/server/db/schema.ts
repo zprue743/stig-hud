@@ -335,6 +335,8 @@ export const fixes = pgTable('fixes', {
   verify: jsonb('verify'),
   error: text('error'),
   tokensUsed: integer('tokens_used').notNull().default(0),
+  /** What is being done on this fix right now, for the live indicators. Null when nothing is running. */
+  progress: jsonb('progress'),
   /** Written every few seconds while the fix is being drafted or re-assessed, so a fix cut off by a restart can be told from a live one. */
   heartbeatAt: timestamp('heartbeat_at', { withTimezone: true }),
   createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),

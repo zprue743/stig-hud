@@ -6,9 +6,10 @@ import { eq } from 'drizzle-orm'
 import { afterEach, beforeAll, expect, test } from 'vitest'
 import type { ChangeRequestInput } from '../server/codehost/types'
 import { checklistItems, codeHosts, evidence, fixes, proposals, repositories, scans, teams } from '../server/db/schema'
-import { runFixJob } from '../server/jobs/fix'
+import { describeStep, runFixJob } from '../server/jobs/fix'
 import { createChecklist, decideItem, listItems } from '../server/repos/checklists'
 import { discardFix, failInterruptedFixes, getFix, recheckFix, listFixes, openFixRequest, redraftFix, refreshFixRequest, setFixDeps, startFix, type FixDeps } from '../server/repos/fixes'
+import { checkFixRequests } from '../server/repos/triggers'
 import { ConflictError } from '../server/utils/errors'
 import { signInAs } from './helpers/app'
 import { useTestDb } from './helpers/db'
@@ -358,4 +359,84 @@ test('fixes belong to a team: reviewers of the team work with them, viewers and 
   expect(openedReply.status).toBe(200)
   expect(openedReply.body.prNumber).toBe(42)
   expect((await db().select().from(checklistItems).where(eq(checklistItems.status, 'open'))).length).toBe(1)
+})
+
+test('a fix says what is being done on it while it is drafted and re-checked, and nothing once it is done', async () => {
+  const s = await setup()
+  const id = await startFix(db(), { repositoryId: s.repositoryId, groupIds: [COOKIE] }, s.userId)
+  expect((await fixRow(id)).progress).toMatchObject({ step: 'queued' })
+  const startedAt = ((await fixRow(id)).progress as { startedAt: string }).startedAt
+  const seen: Record<string, unknown> = {}
+  const settle = () => new Promise((r) => setTimeout(r, 1200))
+  setFixDeps(deps({
+    draft: async (o) => {
+      o.onEvent!({ kind: 'tool_call', name: 'read_file', summary: 'read_file {"path":"src/server.ts","start_line":1}' })
+      await settle()
+      seen.draft = (await fixRow(id)).progress
+      return { title: 'T', summary: 'S', changes: CHANGES, tokens: 1 }
+    },
+    runScan: async (_input, onEvent) => {
+      seen.check = (await fixRow(id)).progress
+      onEvent({ kind: 'counters', counters: { planned: 1, answered: 1, assessed: 0, open: 0, notAFinding: 0, notApplicable: 0, undetermined: 0, tokens: 1 } })
+      await settle()
+      seen.answered = (await fixRow(id)).progress
+      return scanResult([assessment(COOKIE, 'not_a_finding')])
+    },
+  }))
+  await runFixJob(db(), id)
+  expect(seen.draft).toEqual({ step: 'draft', startedAt, doing: 'Reading src/server.ts' })
+  expect(seen.check).toEqual({ step: 'check', startedAt, planned: 1, answered: 0 })
+  expect(seen.answered).toMatchObject({ step: 'check', planned: 1, answered: 1 })
+  expect(await fixRow(id)).toMatchObject({ state: 'verified', progress: null })
+})
+
+test('a step shown to people carries the file path and none of the file', () => {
+  expect(describeStep({ kind: 'tool_call', name: 'write_file', summary: 'write_file {"path":"src/a.ts","content":"const password = 1"}' })).toBe('Changing src/a.ts')
+  expect(describeStep({ kind: 'tool_call', name: 'write_file', summary: 'write_file {"content":"const password' })).toBe('Changing a file')
+  expect(describeStep({ kind: 'tool_result', name: 'read_file', summary: 'const password = 1' })).toBeNull()
+})
+
+test('opening a request shows as under way until the code host answers, and running work is listed for the team only', async () => {
+  const s = await setup()
+  const id = await startFix(db(), { repositoryId: s.repositoryId, groupIds: [COOKIE] }, s.userId)
+  const reviewer = await signInAs(db(), { teams: { [s.teamId]: 'reviewer' } })
+  const reader = await signInAs(db(), { teams: { [s.teamId]: 'report_reader' } })
+  const outsider = await signInAs(db(), { teams: { [await seedTeam(db(), 'Away')]: 'lead' } })
+  const fixesOf = async (c: typeof reviewer) => (await c.get('/api/running')).body.fixes as { id: string; state: string }[]
+  expect(await fixesOf(reviewer)).toMatchObject([{ id, state: 'drafting' }])
+  expect(await fixesOf(reader)).toEqual([])
+  expect(await fixesOf(outsider)).toEqual([])
+  await runFixJob(db(), id)
+  expect(await fixesOf(reviewer)).toEqual([])
+
+  let during: unknown
+  setFixDeps(deps({ host: async () => ({ openChangeRequest: async () => {
+    during = (await fixesOf(reviewer))[0]
+    throw new Error('The host said no.')
+  } }) as never }))
+  await expect(openFixRequest(db(), id, {})).rejects.toThrow('The host said no.')
+  expect(during).toMatchObject({ id, state: 'pr_open', prNumber: null, progress: { step: 'open' } })
+  expect(await fixRow(id)).toMatchObject({ state: 'verified', progress: null })
+})
+
+test('a request whose opening was cut off goes back to being a draft', async () => {
+  const s = await setup()
+  const id = await startFix(db(), { repositoryId: s.repositoryId, groupIds: [COOKIE] }, s.userId)
+  await runFixJob(db(), id)
+  await db().update(fixes).set({ state: 'pr_open', heartbeatAt: new Date(Date.now() - 10 * 60_000) }).where(eq(fixes.id, id))
+  expect(await failInterruptedFixes(db())).toBe(1)
+  expect(await fixRow(id)).toMatchObject({ state: 'verified', progress: null })
+})
+
+test('where webhooks do not arrive, the scheduled check notices that an opened request has merged', async () => {
+  const s = await setup()
+  const id = await startFix(db(), { repositoryId: s.repositoryId, groupIds: [COOKIE] }, s.userId)
+  await runFixJob(db(), id)
+  await openFixRequest(db(), id, {})
+  await db().update(codeHosts).set({ webhookMode: 'webhook' })
+  expect(await checkFixRequests(db())).toBe(0)
+  await db().update(codeHosts).set({ webhookMode: 'scheduled_check' })
+  expect(await checkFixRequests(db())).toBe(1)
+  expect((await fixRow(id)).state).toBe('merged')
+  expect(await checkFixRequests(db())).toBe(0)
 })

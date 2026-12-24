@@ -57,6 +57,13 @@
       "when": 1798078761957,
       "tag": "0007_loose_abomination",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798123948032,
+      "tag": "0008_normal_bishop",
+      "breakpoints": true
     }
   ]
 }

@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
-import { ensureTeam, signIn } from './helpers/session'
+import pg from 'pg'
+import { ensureTeam, seedChecklist, seedFix, signIn } from './helpers/session'
 
 test('a change made in one browser shows in another without reloading, and after being offline', async ({ browser }) => {
   const first = await (await browser.newContext()).newPage()
@@ -60,4 +61,36 @@ test('two people editing the same rule: the second is told and nothing is overwr
   await expect(b.getByLabel('Comments')).toHaveValue('My half-written note.')
   await b.getByRole('button', { name: 'Show their change' }).click()
   await expect(b.getByLabel('Finding details')).toHaveValue('First writer.')
+})
+
+test('work on a fix shows as moving on its list, its page, the overview and the menu, and stops by itself when it ends', async ({ page }) => {
+  const session = await signIn(page)
+  const { repositoryId } = await seedChecklist(session, 'Running team', 'acme/running')
+  const fixId = await seedFix(repositoryId)
+  const db = new pg.Client({ connectionString: process.env.E2E_DATABASE_URL ?? 'postgres://astra:astra@127.0.0.1:5432/astra_e2e' })
+  await db.connect()
+  try {
+    const { rows } = await db.query<{ team_id: string }>('select team_id from repositories where id = $1', [repositoryId])
+    const set = async (state: string, progress: unknown) => {
+      await db.query('update fixes set state = $2, progress = $3, heartbeat_at = now() where id = $1', [fixId, state, progress === null ? null : JSON.stringify(progress)])
+      await db.query(`select pg_notify('astra_live', $1)`, [JSON.stringify({ type: 'fix.changed', fixId, repositoryId, teamId: rows[0]!.team_id })])
+    }
+    const check = (answered: number) => ({ step: 'check', startedAt: new Date().toISOString(), planned: 9, answered })
+    await set('verifying', check(4))
+    await page.goto(`/repos/${repositoryId}`)
+    await expect(page.getByRole('region', { name: 'Running now' })).toContainText('4 of 9 rules')
+    await page.goto(`/repos/${repositoryId}/fixes/${fixId}`)
+    await expect(page.getByRole('list', { name: 'Steps' }).locator('[aria-current="step"]')).toContainText('Re-checking the change')
+    await page.goto(`/repos/${repositoryId}/fixes`)
+    await expect(page.getByRole('row').filter({ hasText: '4 of 9 rules' })).toBeVisible()
+    await set('verifying', check(7))
+    await expect(page.getByRole('row').filter({ hasText: '7 of 9 rules' })).toBeVisible({ timeout: 3000 })
+    const menu = page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: /Fixes/ })
+    await expect(menu).toContainText('1')
+    await set('verified', null)
+    await expect(page.getByRole('row').filter({ hasText: 'Ready to open' })).toBeVisible({ timeout: 3000 })
+    await expect(menu).not.toContainText('1')
+  } finally {
+    await db.end()
+  }
 })

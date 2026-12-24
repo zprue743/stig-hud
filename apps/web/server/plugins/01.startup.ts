@@ -3,7 +3,7 @@ import { runCatalogCheck } from '../jobs/catalog-check'
 import { scheduleJob, startBoss, stopBoss } from '../jobs/boss'
 import { runFixJob } from '../jobs/fix'
 import { failInterruptedFixes, FIX_QUEUE } from '../repos/fixes'
-import { checkBranches, weeklyScans } from '../repos/triggers'
+import { checkBranches, checkFixRequests, weeklyScans } from '../repos/triggers'
 import { listVersions } from '../repos/catalog'
 import { runMigrations } from '../utils/migrate'
 import { sourcesForPack } from '../utils/stig-sources'
@@ -81,6 +81,8 @@ export default defineNitroPlugin(async (nitro) => {
   await scheduleJob(boss, 'branch-check', '*/15 * * * *', async () => {
     const queued = await checkBranches(db)
     if (queued) console.info(`[scan] the branch check queued ${queued} scan(s)`)
+    const settled = await checkFixRequests(db)
+    if (settled) console.info(`[fix] ${settled} request(s) had merged or closed`)
   })
   await scheduleJob(boss, 'weekly-scan', '0 6 * * 1', async () => {
     const queued = await weeklyScans(db)
