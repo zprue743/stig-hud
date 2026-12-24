@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1
 # ASTRA as one image: the web app, its API and its background jobs run in a single Node process.
 
 # The runtime base can be swapped for a hardened Node 22 image: --build-arg BASE_IMAGE=...
@@ -14,7 +13,12 @@ COPY apps/web/package.json apps/web/
 COPY packages/core/package.json packages/core/
 COPY packages/ai/package.json packages/ai/
 COPY packages/mcp/package.json packages/mcp/
-RUN pnpm install --frozen-lockfile
+# The package store is a build cache, so a build that loses its connection resumes from what it already
+# downloaded. Few connections at a time and patient retries, for networks that drop many parallel downloads.
+RUN --mount=type=cache,id=astra-pnpm-store,target=/pnpm/store \
+    pnpm install --frozen-lockfile --store-dir=/pnpm/store \
+      --network-concurrency=4 --fetch-retries=6 --fetch-timeout=120000 \
+      --fetch-retry-mintimeout=5000 --fetch-retry-maxtimeout=60000
 COPY . .
 RUN pnpm build
 
