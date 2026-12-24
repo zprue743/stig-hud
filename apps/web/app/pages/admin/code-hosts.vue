@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useRepositoryPicker, type Remote, type RemoteList } from '~/composables/useRepositoryPicker'
+
 useHead({ title: 'Code hosts' })
 const api = useApi()
 const route = useRoute()
@@ -11,7 +13,6 @@ interface Host {
   repositories: { id: string; fullPath: string; team: string }[]
 }
 interface Kind { kind: string; label: string; defaultUrl: string; selfHosted: string; tokenHelp: string; app: boolean }
-interface Remote { externalId: string; fullPath: string; defaultBranch: string; private: boolean; connected: boolean }
 
 const fetcher = useRequestFetch()
 const { data, refresh } = await useAsyncData('code-hosts', async () => {
@@ -91,21 +92,13 @@ function toggleAll(id: string) {
 }
 
 // Connecting a repository: one picker open at a time.
-const pickerFor = ref('')
-const search = ref('')
-const remotes = ref<Remote[]>([])
+const picker = reactive(useRepositoryPicker((id, q) => api<RemoteList>(`/api/admin/code-hosts/${id}/repositories`, { query: q ? { q } : {} }), errorText))
 const team = ref('')
-async function load(h: Host) {
-  await run(`list:${h.id}`, async () => {
-    remotes.value = (await api<{ repositories: Remote[] }>(`/api/admin/code-hosts/${h.id}/repositories`, { query: search.value.trim() ? { q: search.value.trim() } : {} })).repositories
-  })
-}
-async function openPicker(h: Host) {
-  pickerFor.value = pickerFor.value === h.id ? '' : h.id
-  search.value = ''
-  remotes.value = []
+function togglePicker(h: Host) {
+  if (picker.hostId === h.id) return picker.close()
   team.value ||= teamOptions.value[0]?.value ?? ''
-  if (pickerFor.value) await load(h)
+  // GitHub has no search limited to what a connection can reach.
+  return picker.open(h.id, h.kind !== 'github')
 }
 const connect = (h: Host, r: Remote) => run(`connect:${r.externalId}`, async () => {
   await api('/api/repositories', { method: 'POST', body: { teamId: team.value, fullPath: r.fullPath, codeHostId: h.id } })
@@ -155,7 +148,7 @@ const connect = (h: Host, r: Remote) => run(`connect:${r.externalId}`, async () 
         <GhostButton type="button" class="btn" @click="tokenFor = ''">Cancel</GhostButton>
       </form>
       <div v-else class="actions">
-        <GhostButton class="btn" data-variant="primary" :disabled="!h.capabilities.read" :aria-pressed="pickerFor === h.id" @click="openPicker(h)">Connect a repository</GhostButton>
+        <GhostButton class="btn" data-variant="primary" :disabled="!h.capabilities.read" :aria-pressed="picker.hostId === h.id" @click="togglePicker(h)">Connect a repository</GhostButton>
         <GhostButton class="btn" :loading="busy === `test:${h.id}`" @click="test(h)">Test connection</GhostButton>
         <GhostButton v-if="h.authKind === 'token'" class="btn" @click="tokenFor = h.id; tokenText = ''">Replace token</GhostButton>
         <GhostButton class="btn" :aria-pressed="hookFor === h.id" @click="hookFor = hookFor === h.id ? '' : h.id">Webhook</GhostButton>
@@ -163,20 +156,25 @@ const connect = (h: Host, r: Remote) => run(`connect:${r.externalId}`, async () 
       </div>
       <LazyHostWebhook v-if="hookFor === h.id" :host-id="h.id" :kind="h.kind" />
 
-      <div v-if="pickerFor === h.id" class="picker stack">
-        <form class="row" @submit.prevent="load(h)">
-          <input v-model="search" class="input grow" type="search" placeholder="Search repositories this connection can reach" aria-label="Search repositories">
+      <div v-if="picker.hostId === h.id" class="picker stack">
+        <div class="row">
+          <input v-model="picker.search" class="input grow" type="search" placeholder="Search repositories this connection can reach" aria-label="Search repositories">
           <AppSelect v-model="team" :options="teamOptions" label="Team that will own the repository" placeholder="Choose a team" />
-          <GhostButton type="submit" class="btn" :loading="busy === `list:${h.id}`">Search</GhostButton>
-        </form>
+        </div>
         <p v-if="teamOptions.length === 0" class="notice">Create a team first; a repository belongs to one team.</p>
-        <ul class="remotes">
-          <li v-for="r in remotes" :key="r.externalId">
+        <p v-if="picker.error" class="notice error-text" role="alert">{{ picker.error }}</p>
+        <p class="muted small count" role="status">
+          <template v-if="picker.loading"><GhostSpinner class="spin" label="Loading" />{{ picker.total ? 'Searching the code host' : 'Loading repositories' }}</template>
+          <template v-else-if="picker.query">{{ picker.matches.length }} {{ picker.matches.length === 1 ? 'match' : 'matches' }}</template>
+          <template v-else-if="!picker.error">{{ picker.total }} {{ picker.total === 1 ? 'repository' : 'repositories' }}</template>
+          <template v-if="picker.truncated && h.kind === 'github'"> Only the first {{ picker.total }} repositories can be listed and searched.</template>
+        </p>
+        <ul v-if="picker.matches.length" class="remotes">
+          <li v-for="r in picker.matches" :key="r.externalId">
             <span><span class="mono">{{ r.fullPath }}</span> <span class="muted">{{ r.defaultBranch }}{{ r.private ? ', private' : '' }}</span></span>
             <span v-if="r.connected" class="muted">Connected</span>
             <GhostButton v-else class="btn" data-size="sm" :disabled="!team" :loading="busy === `connect:${r.externalId}`" @click="connect(h, r)">Connect</GhostButton>
           </li>
-          <li v-if="remotes.length === 0 && busy !== `list:${h.id}`" class="muted">No repositories match.</li>
         </ul>
       </div>
     </section>
@@ -244,6 +242,7 @@ const connect = (h: Host, r: Remote) => run(`connect:${r.externalId}`, async () 
 .state[data-state='bad']::before { background: var(--astra-open); border-color: var(--astra-open); }
 .missing { margin: 0; padding-left: 18px; color: var(--astra-muted); font-size: 14px; display: grid; gap: 4px; }
 .picker { border-top: 1px solid var(--astra-line); padding-top: 12px; }
+.count { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .remotes { list-style: none; margin: 0; padding: 0; max-height: 320px; overflow: auto; }
 .remotes li { display: flex; flex-wrap: wrap; gap: 6px 12px; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--astra-line); overflow-wrap: anywhere; }
 .grow { flex: 1 1 260px; min-width: 0; }

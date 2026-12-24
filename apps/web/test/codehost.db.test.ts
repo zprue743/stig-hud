@@ -115,6 +115,7 @@ test('a connection lists what it can reach, and a repository is connected throug
   const host = (await admin.send('POST', '/api/admin/code-hosts', gitlab)).body
   const reach = await admin.get(`/api/admin/code-hosts/${host.id}/repositories?q=payments`)
   expect(reach.body.repositories).toEqual([{ externalId: '314', fullPath: 'platform/payments/api', defaultBranch: 'trunk', private: true, connected: false }])
+  expect(reach.body.truncated).toBe(false)
 
   const added = await admin.send('POST', '/api/repositories', { teamId, fullPath: 'platform/payments/api', codeHostId: host.id })
   expect(added.status).toBe(200)

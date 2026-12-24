@@ -147,7 +147,8 @@ table.plain tbody tr[data-clickable]:hover { background: var(--astra-hover); cur
 .btn[data-variant='primary'] { background: var(--astra-accent); color: var(--astra-on-accent); border-color: var(--astra-accent); font-weight: 650; }
 .btn[data-variant='primary']:hover:not([disabled]):not([aria-disabled='true']) { background: color-mix(in srgb, var(--astra-accent) 86%, var(--astra-text)); }
 .btn[data-size='sm'] { height: var(--astra-control-h-sm); padding: 0 12px; }
-.btn[aria-pressed='true'] { background: color-mix(in srgb, var(--astra-accent) 14%, transparent); border-color: var(--astra-accent); font-weight: 600; }
+.btn[aria-pressed='true'] { background: color-mix(in srgb, var(--astra-accent) 14%, transparent); color: var(--astra-text); border-color: var(--astra-accent); font-weight: 600; }
+.btn[aria-pressed='true']:hover:not([disabled]):not([aria-disabled='true']) { background: color-mix(in srgb, var(--astra-accent) 22%, transparent); }
 .btn[disabled], .btn[aria-disabled='true'] { opacity: 0.55; cursor: not-allowed; }
 .input, .select, .textarea { height: var(--astra-input-h); padding: 0 10px; border: 1px solid var(--astra-line-strong); border-radius: var(--astra-radius-control); background: var(--astra-well); color: var(--astra-text); font: inherit; min-width: 0; }
 .textarea { height: auto; padding: 8px 10px; width: 100%; resize: vertical; }
