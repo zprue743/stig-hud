@@ -3,7 +3,7 @@ import { pointLabels, type ReportResponse } from '~/utils/reports'
 import type { Severity, Status } from '@astra/core'
 import { CAT_LABEL, SEVERITIES } from '~/utils/labels'
 import { stateLine } from '~/utils/events'
-import { CAUSE_LABEL, CONFIDENCE_LABEL, type Proposal } from '~/utils/scans'
+import { CAUSE_LABEL, CONFIDENCE_LABEL, SCAN_STATE_LABEL, type Proposal, type ScanRow } from '~/utils/scans'
 
 const { repo, repoId, active, refresh, base, canRead, canImport, canExport, canDecide, canScan } = await useRepoChecklist()
 useHead({ title: () => `${repo.value.fullPath} overview` })
@@ -33,10 +33,15 @@ async function onCreated(r: { note?: string }) {
 
 const reload = useBatched(async () => { await refresh(); await Promise.all([refreshSummary(), refreshWaiting()]) })
 // The small trend on this page is the report's own series, so the two can never disagree.
+// The newest scan that has finished, to say which commit the answers on this page were read from.
+const { data: scanList, refresh: refreshScans } = await useFetch<ScanRow[]>('/api/scans', { query: { repositoryId: repoId }, key: `scans-${repoId}`, default: () => [], lazy: true })
+const lastScan = computed(() => scanList.value.find((s) => s.finishedAt))
+const { when } = useWhen()
 const { data: yearReport } = await useFetch<ReportResponse>('/api/reports', { query: { repositoryId: repoId }, key: `report-overview-${repoId}`, lazy: true })
 const trend = computed(() => (yearReport.value?.report.series ?? []).map((d) => ({ key: d.day, ...pointLabels(d.day, false), value: d.needsWork })))
 
 useLive(['item.changed', 'checklist.changed', 'proposal.changed', 'scan.finished'], (e) => {
+  if (e.type === 'scan.finished' || e.type === 'resync') void refreshScans()
   if (e.type === 'resync' || (e.type === 'checklist.changed' && e.repositoryId === repoId) || ('checklistId' in e && e.checklistId === active.value?.id)) reload()
 })
 
@@ -101,6 +106,11 @@ async function upgrade() {
         <h1>Overview</h1>
         <p v-if="summary" class="lede">
           <span :title="summary.checklist.benchmarkTitle">{{ summary.checklist.benchmarkSlug.toUpperCase() }} STIG</span> V{{ summary.checklist.version }}R{{ summary.checklist.release }}, {{ reviewed }} of {{ summary.total }} reviewed
+        </p>
+        <p v-if="lastScan" class="muted last-scan">
+          Last scan: <NuxtLink :to="`${base}/scans/${lastScan.id}`">{{ when(lastScan.finishedAt) }}</NuxtLink>,
+          <span class="mono">{{ lastScan.ref }}</span><template v-if="lastScan.commitSha"> at commit <span class="mono" :title="lastScan.commitSha">{{ lastScan.commitSha.slice(0, 7) }}</span></template>,
+          {{ (SCAN_STATE_LABEL[lastScan.state] ?? lastScan.state).toLowerCase() }}.
         </p>
       </div>
       <div v-if="summary && canExport" class="actions">
@@ -192,6 +202,7 @@ async function upgrade() {
 </template>
 
 <style scoped>
+.last-scan { margin: 4px 0 0; }
 .upgrade { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: space-between; }
 .hero { padding-bottom: 0; margin-bottom: 20px; overflow: hidden; }
 .hero h2 { margin-bottom: -22px; }

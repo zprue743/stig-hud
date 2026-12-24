@@ -186,11 +186,12 @@ describe('runAgent', () => {
 })
 
 describe('spend', () => {
-  it('adds a call to the budget and keeps the part that was cached, written and reasoned apart', () => {
+  it('counts cached input at a quarter toward the budget and keeps the raw counts apart', () => {
     const budget: Budget = { limit: 1000, used: 10 }
     const spent = spend(budget, { inputTokens: 100, outputTokens: 20, inputTokenDetails: { cacheReadTokens: 80 }, outputTokenDetails: { reasoningTokens: 5 } }, 'assess')
-    expect(spent).toBe(120)
-    expect(budget.used).toBe(130)
+    // 20 fresh input, 80 cached at a quarter, 20 written: the limit follows cost, the breakdown keeps the raw counts.
+    expect(spent).toBe(60)
+    expect(budget.used).toBe(70)
     expect(budget.detail).toEqual({ profile: 0, assess: 120, verify: 0, input: 100, cachedInput: 80, output: 20, reasoning: 5 })
     spend(budget, { inputTokens: undefined, outputTokens: 7 }, 'verify')
     expect(budget.detail).toMatchObject({ verify: 7, output: 27, input: 100 })

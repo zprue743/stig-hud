@@ -1,6 +1,7 @@
 import { generateText, isStepCount, type LanguageModel, type ModelMessage, type ToolSet } from 'ai'
 
 /** Tokens a whole scan may spend. Shared by every worker of the scan and added to as they run. */
+/** `used` counts cached input at CACHED_INPUT_WEIGHT; `detail` holds the raw counts. */
 export interface Budget { limit: number; used: number; detail?: TokenDetail }
 
 /** Where a scan's tokens went. The three phases add up to the total, and so do input and output; cached input is part of input, reasoning part of output. */
@@ -9,7 +10,13 @@ export type TokenPhase = 'profile' | 'assess' | 'verify'
 
 interface Usage { inputTokens?: number; outputTokens?: number; inputTokenDetails?: { cacheReadTokens?: number }; outputTokenDetails?: { reasoningTokens?: number } }
 
-/** Adds one model call to the budget and to its breakdown. Returns the tokens the call spent. */
+/**
+ * What a token of cached input counts toward the budget. Most of a scan is the same conversation sent again
+ * on every step; providers bill that repeat at a fraction of the price, so the limit counts it at a fraction too.
+ */
+export const CACHED_INPUT_WEIGHT = 0.25
+
+/** Adds one model call to the budget, weighted by cost, and its raw counts to the breakdown. Returns what it added to the budget. */
 export function spend(budget: Budget, usage: Usage, phase: TokenPhase): number {
   const input = usage.inputTokens ?? 0
   const output = usage.outputTokens ?? 0
@@ -19,8 +26,10 @@ export function spend(budget: Budget, usage: Usage, phase: TokenPhase): number {
   d.cachedInput += usage.inputTokenDetails?.cacheReadTokens ?? 0
   d.output += output
   d.reasoning += usage.outputTokenDetails?.reasoningTokens ?? 0
-  budget.used += input + output
-  return input + output
+  const cached = Math.min(input, usage.inputTokenDetails?.cacheReadTokens ?? 0)
+  const weighted = Math.round(input - cached + cached * CACHED_INPUT_WEIGHT + output)
+  budget.used += weighted
+  return weighted
 }
 
 export interface AgentEvent { kind: 'tool_call' | 'tool_result' | 'text' | 'retry' | 'error'; name?: string; summary: string }

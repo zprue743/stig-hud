@@ -144,6 +144,7 @@ const factCount = computed(() => Object.keys(profile.value?.facts ?? {}).length)
           </GhostSegmentedControl>
           <p v-if="form.scope === 'unevaluated'" class="muted hint">Rules with no status, proposal or scan result yet.</p>
           <p v-if="!options.lastCompleted" class="muted hint">Needs one completed scan first.</p>
+          <p v-else class="muted hint">Last scan read<template v-if="options.lastCompleted.commitSha"> commit <span class="mono" :title="options.lastCompleted.commitSha">{{ options.lastCompleted.commitSha.slice(0, 7) }}</span></template> on {{ when(options.lastCompleted.finishedAt) }}.</p>
         </div>
 
         <fieldset v-if="form.scope === 'rules'" class="picker">
@@ -184,6 +185,7 @@ const factCount = computed(() => Object.keys(profile.value?.facts ?? {}).length)
         <GhostField class="field">
           <GhostFieldLabel>Token limit</GhostFieldLabel>
           <GhostFieldControl v-slot="f"><input v-bind="f" v-model.number="form.budget" class="input" type="number" min="10000" step="10000" inputmode="numeric"></GhostFieldControl>
+          <p class="muted hint">Cached input counts a quarter toward the limit.</p>
           <p v-if="estimate" class="muted hint" :data-over="estimate.tokens > form.budget">
             Earlier scans here used about {{ compact(perRule ?? 0) }} tokens a rule, so {{ estimate.count }} {{ estimate.count === 1 ? 'rule needs' : 'rules need' }} about {{ compact(estimate.tokens) }}.
             <template v-if="estimate.tokens > form.budget">That is more than this limit. The scan will stop when it reaches it, and the rest can be finished later with "Rules not evaluated yet".</template>

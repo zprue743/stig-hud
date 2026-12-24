@@ -146,3 +146,10 @@ Would help: the headless component exposing the percentage as a CSS custom prope
 - **Checked:** the `ghostvue` component list in `@ghostvue/vue` and `@ghostvue/themes` for a diff or compare component (none), and `GhostCodeBlock`, which renders one text and has no per-line state (see the entry on line marks above).
 - **Workaround:** `apps/web/app/components/DiffView.vue` (file diffs with context, using the `diff` package) beside the earlier `apps/web/app/components/TextDiff.vue` (two short texts), both drawn with theme tokens.
 - **Would help:** a `GhostDiff` that takes a before and an after text, or a per-line slot on `GhostCodeBlock` that would let one be built on it.
+
+## A select cannot be cleared from outside
+
+- **Needed:** the repository switcher shows "Choose a repository" again when the page being shown is not a repository's.
+- **Checked:** `GhostSelect` with `model-value` set back to `undefined`: it keeps showing the option it had, so the switcher named a repository while the rest of the page showed none. The typed props take no `null`.
+- **Workaround:** a `key` on `GhostSelect` in `apps/web/app/components/AppSelect.vue` that changes when the value becomes empty, so the select is created again.
+- **Would help:** `model-value` of `undefined` or `null` meaning "nothing selected" and showing the placeholder.

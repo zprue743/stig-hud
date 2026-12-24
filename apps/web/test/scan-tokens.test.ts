@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { quietMinutes, tokenBreakdown, tokensPerRule, type ScanRow } from '../app/utils/scans'
+import { quietMinutes, rawTokens, tokenBreakdown, tokensPerRule, type ScanRow } from '../app/utils/scans'
 
 const scan = (tokensUsed: number, counters: ScanRow['counters'], state = 'completed') => ({ tokensUsed, counters, state }) as ScanRow
 
@@ -33,4 +33,11 @@ test('a running scan counts as quiet after two minutes with no activity', () => 
   expect(quietMinutes('2026-12-24T03:28:30Z', now)).toBeNull()
   expect(quietMinutes('2026-12-24T03:28:00Z', now)).toBe(2)
   expect(quietMinutes('2026-12-24T03:24:26Z', now)).toBe(5)
+})
+
+test('the raw total is shown beside the counted one only when caching made them differ', () => {
+  const d = { profile: 0, assess: 1000, verify: 0, input: 900, cachedInput: 800, output: 100, reasoning: 0 }
+  expect(rawTokens(d, 400)).toBe(1000)
+  expect(rawTokens({ ...d, cachedInput: 0 }, 1000)).toBeNull()
+  expect(rawTokens(undefined, 400)).toBeNull()
 })

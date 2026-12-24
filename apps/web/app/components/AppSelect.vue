@@ -14,7 +14,8 @@ const groups = computed(() => {
 </script>
 
 <template>
-  <GhostSelect :model-value="model === '' ? undefined : model" :placeholder="placeholder ?? 'Choose'" :disabled="disabled" @update:model-value="(v) => (model = typeof v === 'string' ? v : '')">
+  <!-- The key makes the select start over when the value is cleared: without a value it keeps showing the last one it had. -->
+  <GhostSelect :key="model === '' ? 'empty' : 'set'" :model-value="model === '' ? undefined : model" :placeholder="placeholder ?? 'Choose'" :disabled="disabled" @update:model-value="(v) => (model = typeof v === 'string' ? v : '')">
     <GhostSelectTrigger :aria-label="label" :size="size ?? 'md'" class="app-select">
       <GhostSelectValue />
       <span class="chev" aria-hidden="true" />

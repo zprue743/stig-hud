@@ -125,7 +125,7 @@ export function buildRepoTools(ctx: RepoToolsContext): ToolSet {
     }),
 
     record_assessment: tool({
-      description: 'Record the assessment of one rule. Use undetermined when the code cannot answer the rule. Cite the exact lines that support the answer.',
+      description: 'Record the assessment of one rule, after looking for its evidence. Use undetermined only when a repository cannot answer the rule. Cite the exact lines that support the answer.',
       inputSchema: assessmentShape,
       execute: async (input) => {
         const parsed = assessmentSchema.safeParse(input)

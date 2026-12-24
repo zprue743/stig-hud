@@ -283,6 +283,18 @@ test('answers kept from another commit are not reused', async () => {
   expect(seenInput?.answered).toEqual([])
 })
 
+test('a scan of a commit an earlier scan already described is told the profile is current', async () => {
+  const s = await setup()
+  await runScanJob(db(), await start(s))
+  expect(seenInput?.profileCurrent).toBe(false)
+  await runScanJob(db(), await start(s))
+  expect(seenInput?.profileCurrent).toBe(true)
+  // Another commit: the code may have changed, so the system is read again.
+  setScanDeps(deps({ snapshot: async () => ({ commit: 'c'.repeat(40), workspace: { dispose: async () => {} } as never, changedPaths: null }) }))
+  await runScanJob(db(), await start(s))
+  expect(seenInput?.profileCurrent).toBe(false)
+})
+
 test('a scan cut off a second time is marked failed instead of being run again', async () => {
   const s = await setup()
   const id = await start(s)

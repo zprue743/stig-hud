@@ -7,6 +7,13 @@ const { data: repos, refresh } = await useFetch('/api/repositories', { key: 'rep
 const byTeam = computed(() => (boot.value?.teams ?? []).map((t) => ({ ...t, repos: (repos.value ?? []).filter((r) => r.teamId === t.id) })))
 const canAdd = computed(() => (boot.value?.teams ?? []).filter((t) => allowed('repository.connect', t.id)))
 
+/** One line on where a repository stands, for its row in the list. */
+function progress(c: { total: number; open: number; notReviewed: number } | null): string {
+  if (!c) return 'No checklist yet'
+  if (c.notReviewed === c.total) return `${c.total} rules, none reviewed yet`
+  return `${c.open} open, ${c.notReviewed} of ${c.total} not reviewed`
+}
+
 const adding = ref(false)
 const form = reactive({ teamId: '', fullPath: '' })
 const busy = ref(false)
@@ -74,7 +81,8 @@ async function add() {
           <NuxtLink :to="`/repos/${r.id}`" class="repo">
             <AppIcon name="repositories" />
             <span class="path mono">{{ r.fullPath }}</span>
-            <span class="tag">{{ r.codeHostId ? 'Connected' : 'Manual' }}</span>
+            <span class="muted prog">{{ progress(r.checklist) }}</span>
+            <span v-if="!r.codeHostId" class="tag">Manual</span>
           </NuxtLink>
         </li>
       </ul>
@@ -85,10 +93,11 @@ async function add() {
 <style scoped>
 .top { align-items: flex-start; }
 .grow { flex: 1; min-width: 220px; }
-.repo-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: 12px; }
+.repo-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(360px, 100%), 1fr)); gap: 12px; }
 .repo { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 10px 14px; border: 1px solid var(--astra-line); border-radius: var(--astra-radius-control); color: var(--astra-text); text-decoration: none; }
 .repo:hover { border-color: var(--astra-accent); background: var(--astra-hover); }
 .repo .app-icon { color: var(--astra-accent); }
 .path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
 .repo .tag { margin-left: 0; color: var(--astra-muted); }
+.prog { font-size: 13px; white-space: nowrap; }
 </style>
