@@ -58,3 +58,21 @@ export interface ItemState {
 export const FACTS = ['web_ui', 'rest_api', 'soap_or_ws_security', 'saml', 'pki_client_auth', 'password_auth', 'delegated_identity_provider', 'mobile_code', 'file_upload', 'sql_database', 'xml_parsing', 'classified_data', 'pii', 'multi_tier_dmz', 'native_code'] as const
 export type Fact = (typeof FACTS)[number]
 export type FactValue = 'yes' | 'no' | 'unknown'
+/** The questions a system profile answers, in the order the editor asks them. */
+export const FACT_QUESTION: Record<Fact, string> = {
+  web_ui: 'Does it have a web interface that people use in a browser?',
+  rest_api: 'Does it offer a REST or other HTTP API?',
+  soap_or_ws_security: 'Does it use SOAP or WS-Security messages?',
+  saml: 'Does it use SAML assertions?',
+  pki_client_auth: 'Do users or services sign in with certificates (PKI)?',
+  password_auth: 'Does it check passwords itself?',
+  delegated_identity_provider: 'Does it hand sign-in to an identity provider?',
+  mobile_code: 'Does it deliver mobile code, such as scripts, applets or macros, to clients?',
+  file_upload: 'Does it accept file uploads?',
+  sql_database: 'Does it use a SQL database?',
+  xml_parsing: 'Does it parse XML?',
+  classified_data: 'Does it handle classified data?',
+  pii: 'Does it handle personal information?',
+  multi_tier_dmz: 'Is it deployed in tiers, with a DMZ between users and data?',
+  native_code: 'Does it include native code, such as C or C++?',
+}

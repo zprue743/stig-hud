@@ -88,7 +88,14 @@ helm upgrade astra deploy/chart/astra -n astra -f values.yaml --set-file extraCa
 
 Nothing about GitLab goes in the values file. After the first sign-in, an admin opens **Admin, Code hosts**, chooses GitLab, and enters the server's address (for example `https://gitlab.example.com`) and an access token. A group or project access token is the usual choice (a group token covers every project in the group); it needs the `read_api` and `read_repository` scopes and at least the Reporter role on the projects to be scanned. **Test connection** confirms ASTRA can reach the server and read with that token. Then give repositories to teams under **Admin, Repositories**.
 
-Two things outside ASTRA must be true: pods in the cluster can open HTTPS connections to the GitLab server (check egress network policies and any proxy; a proxy goes in `additionalEnv` as `HTTPS_PROXY`), and the server's certificate is trusted (see above). ASTRA only reads from GitLab in this release: it downloads an archive of the commit being scanned and compares commits. GitLab support has been tested against simulated responses written from GitLab's API reference, not yet against a real server, so treat the first connection as a trial and report anything that does not match.
+Two things outside ASTRA must be true: pods in the cluster can open HTTPS connections to the GitLab server (check egress network policies and any proxy; a proxy goes in `additionalEnv` as `HTTPS_PROXY`), and the server's certificate is trusted (see above). To read and scan, that is all. GitLab support has been tested against simulated responses written from GitLab's API reference, not yet against a real server, so treat the first connection as a trial and report anything that does not match.
+
+Two optional features need more from the token:
+
+- **Fix merge requests and the `.stig/` record** write a branch and open a merge request. The token needs the `api` scope and at least the Developer role. ASTRA never pushes to an existing branch and never merges.
+- **Scans on push or on a merge request** need GitLab to tell ASTRA about them. When a team lead turns one on for a repository, ASTRA tries to add a project webhook, which needs the Maintainer role. If the token may not, an admin adds it by hand: **Admin, Code hosts, Webhook** shows the address and the secret token to paste into the project's webhook settings, with push events and merge request events selected. Current GitLab versions also show a signing token for the webhook; paste it into the same place in ASTRA and deliveries are then checked by signature, with a five minute limit on their age, instead of by the plain secret.
+
+GitLab must be able to open HTTPS connections to ASTRA for webhooks to arrive. Where it cannot, nothing needs to change: until a first delivery arrives, ASTRA asks GitLab for the head of the default branch every 15 minutes and treats a new commit like a push. Merge request scans do need the webhook.
 
 ### Amazon Bedrock without a stored key
 

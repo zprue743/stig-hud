@@ -7,6 +7,7 @@ import { applyScanProfile, getProfile } from '../repos/profiles'
 import { reportModelFailure } from '../repos/providers'
 import { announceScan, HEARTBEAT_EVERY_MS, lastCompletedCommit, recordResults, resolveScope, scanDeps, trackRunning, untrackRunning, type RoleModel } from '../repos/scans'
 import { getSettings } from '../repos/settings'
+import { commentOnChangeRequest } from '../repos/triggers'
 import { NotFoundError } from '../utils/errors'
 
 /** How often, at most, the pages watching a scan are told that something happened. */
@@ -79,8 +80,11 @@ export async function runScanJob(db: Db, scanId: string): Promise<void> {
     }, onEvent)
     await writes
 
-    const recorded = await recordResults(db, scanId, result, snap.commit, { pack, compare: (from, to) => d.compare(db, scan, from, to) })
-    await applyScanProfile(db, scan.repositoryId, result.profileFacts, result.profileNotes)
+    // A scan of a pull or merge request reads code that is not merged: it proposes nothing and leaves a comment instead.
+    const preview = scan.trigger === 'pull_request'
+    const recorded = preview ? { proposals: 0, reconfirmed: 0, manualReview: 0 } : await recordResults(db, scanId, result, snap.commit, { pack, compare: (from, to) => d.compare(db, scan, from, to) })
+    if (preview) await commentOnChangeRequest(db, scan, snap.commit, result.assessments, rules)
+    else await applyScanProfile(db, scan.repositoryId, result.profileFacts, result.profileNotes)
     for (const f of result.modelFailures) {
       const m: RoleModel = models[f.role]
       if (m.providerConfigId && m.modelId) await reportModelFailure(db, m.providerConfigId, m.modelId, Object.assign(new Error(f.error), { statusCode: f.status }))

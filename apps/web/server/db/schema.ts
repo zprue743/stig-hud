@@ -184,6 +184,8 @@ export const repositories = pgTable('repositories', {
   scanOnPr: boolean('scan_on_pr').notNull().default(false),
   weeklyScan: boolean('weekly_scan').notNull().default(false),
   recordInRepo: boolean('record_in_repo').notNull().default(false),
+  /** The newest commit of the default branch ASTRA has heard of, from a webhook or the scheduled check. */
+  lastSeenHead: text('last_seen_head'),
 }, (t) => [index('repositories_team_idx').on(t.teamId)])
 
 export const systemProfiles = pgTable('system_profiles', {
@@ -250,6 +252,8 @@ export const scans = pgTable('scans', {
   ref: text('ref').notNull(),
   commitSha: text('commit_sha'),
   trigger: text('trigger').notNull().default('manual'),
+  /** The pull or merge request a `pull_request` scan reads and comments on. */
+  changeRequestNumber: integer('change_request_number'),
   scope: jsonb('scope').notNull().default({ kind: 'full' }),
   depth: text('depth').notNull().default('standard'),
   state: text('state').notNull().default('queued'),

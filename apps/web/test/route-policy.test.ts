@@ -10,6 +10,8 @@ const PUBLIC = new Set([
   'GET /auth/github',
   'GET /auth/oidc',
   'POST /auth/dev',
+  // Verified by the code host's signature or secret token instead of a session.
+  'POST /webhooks/host/:codeHostId',
 ])
 
 test('every route declares the action it needs, or is on the public list', () => {

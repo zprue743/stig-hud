@@ -1,5 +1,6 @@
 import { encodePath, hostFetch, type HostResponse } from './http'
 import { archiveQueueFor, type ArchiveQueue } from './queue'
+import { commentMark, markedComment, parseGitLabWebhook } from './webhooks'
 import { CodeHostError, type ChangeRequest, type CodeHost, type Comparison, type HostCapabilities, type RemoteRepository, type RepoRef } from './types'
 
 export interface GitLabCredentials { token?: string }
@@ -35,7 +36,8 @@ export function createGitLabHost(config: GitLabConfig): CodeHost {
       return hostFetch(fetchImpl, `${api}${path}`, { headers }, name)
     }
   }
-  const post = (path: string, body: unknown) => hostFetch(fetchImpl, `${api}${path}`, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body) }, name)
+  const send = (method: 'POST' | 'PUT', path: string, body: unknown) => hostFetch(fetchImpl, `${api}${path}`, { method, headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body) }, name)
+  const post = (path: string, body: unknown) => send('POST', path, body)
   const writing = async <T>(what: string, fn: () => Promise<T>): Promise<T> => {
     try {
       return await fn()
@@ -106,8 +108,35 @@ export function createGitLabHost(config: GitLabConfig): CodeHost {
     async getChangeRequest(repo, number) {
       return toChange(await (await get(`${project(repo)}/merge_requests/${number}`)).json<ApiMergeRequest>())
     },
-    async ensureWebhook() { return 'manual' },
-    parseWebhook() { return null },
+    async readFile(repo, sha, filePath) {
+      try {
+        const f = await (await get(`${project(repo)}/repository/files/${encodeURIComponent(filePath)}?ref=${encodeURIComponent(sha)}`)).json<{ encoding?: string; content?: string }>()
+        return typeof f.content === 'string' ? Buffer.from(f.content, f.encoding === 'base64' ? 'base64' : 'utf8').toString('utf8') : null
+      } catch (e) {
+        if (e instanceof CodeHostError && e.code === 'not_found') return null
+        throw e
+      }
+    },
+    async ensureWebhook(repo, url, secret) {
+      try {
+        const hooks = await (await get(`${project(repo)}/hooks?per_page=100`)).json<{ url?: string }[]>()
+        if (hooks.some((h) => h.url === url)) return 'exists'
+        await post(`${project(repo)}/hooks`, { url, token: secret, push_events: true, merge_requests_events: true, enable_ssl_verification: true })
+        return 'created'
+      } catch (e) {
+        // Project webhooks need the Maintainer role; a token for reading code usually has less.
+        if (e instanceof CodeHostError && (e.code === 'forbidden' || e.code === 'not_found' || e.code === 'unauthorized')) return 'manual'
+        throw e
+      }
+    },
+    parseWebhook: (headers, body, secrets, now) => parseGitLabWebhook(headers, body, secrets, now),
+    async upsertComment(repo, number, marker, body) {
+      const notes = `${project(repo)}/merge_requests/${number}/notes`
+      const all = await (await get(`${notes}?per_page=100&sort=desc`)).json<{ id: number; body?: string }[]>()
+      const mine = all.find((n) => n.body?.includes(commentMark(marker)))
+      if (mine) await send('PUT', `${notes}/${mine.id}`, { body: markedComment(marker, body) })
+      else await post(notes, { body: markedComment(marker, body) })
+    },
     async userCanRead() { return false },
 
     links(repo) {
@@ -167,7 +196,6 @@ export function createGitLabHost(config: GitLabConfig): CodeHost {
       }
       const write = read && !!scopes?.includes('api')
       if (read && !write) missing.push(scopes ? 'Fix merge requests need a token with the api scope and at least the Developer role. Without them ASTRA only reads.' : 'ASTRA could not see this token\'s scopes, so it does not know whether it may open merge requests. They need the api scope and at least the Developer role.')
-      if (read) missing.push('Webhooks for GitLab arrive in a later version; until then ASTRA checks branches on a schedule.')
       return { version, read, write, webhooks: false, missing, tokenExpiresAt }
     },
   }

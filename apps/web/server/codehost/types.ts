@@ -2,6 +2,8 @@
  * The one interface the rest of ASTRA uses to reach a code host (spec 11A.2).
  * Nothing outside this directory names a vendor or one of its API paths.
  */
+import type { Delivery, WebhookSecrets } from './webhooks'
+
 export type CodeHostKind = 'github' | 'gitlab'
 export interface RepoRef { codeHostId: string; externalId: string; fullPath: string; installationId?: number }
 export interface RemoteRepository { externalId: string; fullPath: string; defaultBranch: string; private: boolean }
@@ -45,11 +47,16 @@ export interface CodeHost {
   /** A tar.gz of that commit. */
   fetchArchive(repo: RepoRef, sha: string): Promise<Uint8Array>
   compare(repo: RepoRef, from: string, to: string): Promise<Comparison>
+  /** One text file at a commit. Null when the file is not there. */
+  readFile(repo: RepoRef, sha: string, path: string): Promise<string | null>
   openChangeRequest(repo: RepoRef, input: ChangeRequestInput): Promise<ChangeRequest>
   getChangeRequest(repo: RepoRef, number: number): Promise<ChangeRequest>
-  ensureWebhook(repo: RepoRef, url: string): Promise<'created' | 'exists' | 'manual'>
-  /** Null when verification fails. */
-  parseWebhook(headers: Headers, body: Uint8Array): HostEvent | null
+  /** Registers the repository's webhook. `manual` when the credentials may not manage webhooks, so an admin has to add it by hand. */
+  ensureWebhook(repo: RepoRef, url: string, secret: string): Promise<'created' | 'exists' | 'manual'>
+  /** Null when verification fails. `ignored` for a genuine delivery ASTRA has no use for. */
+  parseWebhook(headers: Headers, body: Uint8Array, secrets: WebhookSecrets, now?: Date): Delivery
+  /** Writes ASTRA's one comment on a change request, or edits the one it wrote before. `marker` tells its comments apart. */
+  upsertComment(repo: RepoRef, number: number, marker: string, body: string): Promise<void>
   userCanRead(identity: LinkedIdentity, repo: RepoRef): Promise<boolean>
   links(repo: RepoRef): { file(path: string, sha: string, line?: number): string; commit(sha: string): string }
   probe(): Promise<HostCapabilities>

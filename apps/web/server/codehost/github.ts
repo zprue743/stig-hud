@@ -1,5 +1,6 @@
 import { createPrivateKey, createSign } from 'node:crypto'
 import { encodePath, hostFetch } from './http'
+import { commentMark, markedComment, parseGitHubWebhook } from './webhooks'
 import { CodeHostError, type ChangeRequest, type CodeHost, type Comparison, type HostCapabilities, type RemoteRepository, type RepoRef } from './types'
 
 /** Either a GitHub App (with the installation to act as) or an access token. */
@@ -46,8 +47,9 @@ export function createGitHubHost(config: GitHubConfig, fetchImpl: typeof fetch =
     cached = { token: body.token, expires: Date.parse(body.expires_at) }
     return cached.token
   }
-  const post = async (path: string, body: unknown, repo?: RepoRef) =>
-    hostFetch(fetchImpl, `${api}${path}`, { method: 'POST', headers: { ...common, 'content-type': 'application/json', authorization: `Bearer ${await token(repo?.installationId)}` }, body: JSON.stringify(body) }, name)
+  const send = async (method: 'POST' | 'PATCH', path: string, body: unknown, repo?: RepoRef) =>
+    hostFetch(fetchImpl, `${api}${path}`, { method, headers: { ...common, 'content-type': 'application/json', authorization: `Bearer ${await token(repo?.installationId)}` }, body: JSON.stringify(body) }, name)
+  const post = (path: string, body: unknown, repo?: RepoRef) => send('POST', path, body, repo)
   /** A refused write almost always means the App or token was set up for reading only. */
   const writing = async <T>(what: string, fn: () => Promise<T>): Promise<T> => {
     try {
@@ -135,8 +137,38 @@ export function createGitHubHost(config: GitHubConfig, fetchImpl: typeof fetch =
     async getChangeRequest(repo, number) {
       return toChange(await (await get(`/repos/${encodePath(repo.fullPath)}/pulls/${number}`, repo)).json<ApiPull>())
     },
-    async ensureWebhook() { return 'manual' },
-    parseWebhook() { return null },
+    async readFile(repo, sha, filePath) {
+      try {
+        const f = await (await get(`/repos/${encodePath(repo.fullPath)}/contents/${encodePath(filePath)}?ref=${encodeURIComponent(sha)}`, repo)).json<{ type?: string; encoding?: string; content?: string }>()
+        return f.type === 'file' && f.encoding === 'base64' && typeof f.content === 'string' ? Buffer.from(f.content, 'base64').toString('utf8') : null
+      } catch (e) {
+        if (e instanceof CodeHostError && e.code === 'not_found') return null
+        throw e
+      }
+    },
+    async ensureWebhook(repo, url, secret) {
+      // A GitHub App receives every installed repository's events at the address in its own settings.
+      if (usesApp) return 'exists'
+      const r = `/repos/${encodePath(repo.fullPath)}`
+      try {
+        const hooks = await (await get(`${r}/hooks?per_page=100`, repo)).json<{ config?: { url?: string } }[]>()
+        if (hooks.some((h) => h.config?.url === url)) return 'exists'
+        await post(`${r}/hooks`, { name: 'web', active: true, events: ['push', 'pull_request'], config: { url, content_type: 'json', secret } }, repo)
+        return 'created'
+      } catch (e) {
+        // Listing or adding hooks needs admin rights on the repository, which a read token does not have.
+        if (e instanceof CodeHostError && (e.code === 'forbidden' || e.code === 'not_found' || e.code === 'unauthorized')) return 'manual'
+        throw e
+      }
+    },
+    parseWebhook: (headers, body, secrets) => parseGitHubWebhook(headers, body, secrets),
+    async upsertComment(repo, number, marker, body) {
+      const r = `/repos/${encodePath(repo.fullPath)}`
+      const comments = await (await get(`${r}/issues/${number}/comments?per_page=100`, repo)).json<{ id: number; body?: string }[]>()
+      const mine = comments.find((c) => c.body?.includes(commentMark(marker)))
+      if (mine) await send('PATCH', `${r}/issues/comments/${mine.id}`, { body: markedComment(marker, body) }, repo)
+      else await post(`${r}/issues/${number}/comments`, { body: markedComment(marker, body) }, repo)
+    },
     async userCanRead() { return false },
 
     links(repo) {
@@ -206,8 +238,11 @@ export function githubManifest(input: { name: string; appUrl: string; state: str
     setup_on_update: false,
     public: false,
     // Read-only unless the admin asked for fix pull requests, which need to create a branch and open the request.
-    default_permissions: input.allowFixes ? { contents: 'write', pull_requests: 'write', metadata: 'read' } : { contents: 'read', metadata: 'read' },
-    default_events: [],
+    // Reading pull requests is what lets the App be told about them; commenting on one needs the write form.
+    default_permissions: input.allowFixes ? { contents: 'write', pull_requests: 'write', metadata: 'read' } : { contents: 'read', pull_requests: 'read', metadata: 'read' },
+    // Deliveries from every App go to one address; the signature says which connection they belong to.
+    hook_attributes: { url: `${app}/webhooks/host/github-app`, active: true },
+    default_events: ['push', 'pull_request'],
   }
 }
 

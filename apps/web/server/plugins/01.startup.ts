@@ -3,6 +3,7 @@ import { runCatalogCheck } from '../jobs/catalog-check'
 import { scheduleJob, startBoss, stopBoss } from '../jobs/boss'
 import { runFixJob } from '../jobs/fix'
 import { failInterruptedFixes, FIX_QUEUE } from '../repos/fixes'
+import { checkBranches, weeklyScans } from '../repos/triggers'
 import { listVersions } from '../repos/catalog'
 import { runMigrations } from '../utils/migrate'
 import { sourcesForPack } from '../utils/stig-sources'
@@ -76,6 +77,15 @@ export default defineNitroPlugin(async (nitro) => {
   await recover()
   // A scan cut off moments ago still looks alive; the check comes back for it. Safe on every replica.
   await scheduleJob(boss, 'scan-recover', '* * * * *', recover)
+  // Where webhooks do not reach ASTRA, new commits are found by asking. Safe on every replica: a head is acted on once.
+  await scheduleJob(boss, 'branch-check', '*/15 * * * *', async () => {
+    const queued = await checkBranches(db)
+    if (queued) console.info(`[scan] the branch check queued ${queued} scan(s)`)
+  })
+  await scheduleJob(boss, 'weekly-scan', '0 6 * * 1', async () => {
+    const queued = await weeklyScans(db)
+    if (queued) console.info(`[scan] the weekly schedule queued ${queued} scan(s)`)
+  })
   // Fix drafts run on their own queue, so a long scan does not hold one up.
   await boss.createQueue(FIX_QUEUE)
   await boss.work<{ fixId: string }>(FIX_QUEUE, async (jobs) => {

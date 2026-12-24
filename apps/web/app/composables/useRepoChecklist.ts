@@ -21,6 +21,6 @@ export async function useRepoChecklist() {
   const active = computed(() => lists.value.find((c) => c.state === 'active') ?? null)
   return {
     repoId, repo: repo as Ref<RepoInfo>, lists, active, refresh, base: `/repos/${repoId}`, canRead,
-    canDecide: allowed('item.decide', teamId), canScan: allowed('scan.run', teamId), canFix: allowed('fix.draft', teamId), canImport: allowed('checklist.import', teamId), canExport: allowed('checklist.export', teamId),
+    canDecide: allowed('item.decide', teamId), canScan: allowed('scan.run', teamId), canFix: allowed('fix.draft', teamId), canManage: allowed('team.manage', teamId), canImport: allowed('checklist.import', teamId), canExport: allowed('checklist.export', teamId),
   }
 }

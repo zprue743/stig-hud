@@ -3,7 +3,7 @@ import { CAT_LABEL } from '~/utils/labels'
 import type { Severity } from '@astra/core'
 import { SCAN_STATE_LABEL, compact, scopeLabel, type ScanRow, type SystemProfile } from '~/utils/scans'
 
-const { repo, repoId, active, base, canRead, canScan, canDecide } = await useRepoChecklist()
+const { repo, repoId, active, base, canRead, canScan, canDecide, canFix, canManage } = await useRepoChecklist()
 useHead({ title: () => `${repo.value.fullPath} scans` })
 if (!canRead) await navigateTo(base, { replace: true })
 const api = useApi()
@@ -174,6 +174,7 @@ const factCount = computed(() => Object.keys(profile.value?.facts ?? {}).length)
       </form>
       <p v-else-if="!canScan" class="panel muted">Your role can read scans. A reviewer or team lead starts them.</p>
     </div>
+    <RepoAutomation class="automation" :repo-id="repoId" :can-manage="canManage" :can-sync="canFix" />
   </div>
 </template>
 
@@ -181,6 +182,7 @@ const factCount = computed(() => Object.keys(profile.value?.facts ?? {}).length)
 .layout { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(300px, 1fr); gap: 20px; align-items: start; }
 .layout > .panel + .panel { margin-top: 0; }
 @media (max-width: 1100px) { .layout { grid-template-columns: minmax(0, 1fr); } }
+.automation { margin-top: 20px; }
 .model { overflow-wrap: anywhere; }
 .tokens { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .state { display: inline-flex; gap: 6px; align-items: baseline; }

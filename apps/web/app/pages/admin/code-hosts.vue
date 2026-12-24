@@ -48,7 +48,8 @@ function stateOf(h: Host): { key: 'ok' | 'bad' | 'untested'; label: string } {
 const mounted = ref(false)
 onMounted(() => { mounted.value = true })
 const day = (d: string | null) => (!d ? '' : mounted.value ? new Date(d).toLocaleDateString(undefined, { dateStyle: 'medium' }) : d.slice(0, 10))
-const updates = (h: Host) => (h.capabilities.webhooks ? 'New commits arrive by webhook.' : 'New commits are found by a check every 15 minutes.')
+const updates = (h: Host) => (h.webhookMode === 'webhook' ? 'New commits arrive by webhook.' : 'No webhook delivery has arrived, so new commits are found by a check every 15 minutes.')
+const hookFor = ref('')
 
 // Adding a connection.
 const form = reactive({ kind: 'github', name: '', baseUrl: '', token: '', method: 'app', fixes: false })
@@ -138,8 +139,10 @@ const connect = (h: Host, r: Remote) => run(`connect:${r.externalId}`, async () 
         <GhostButton class="btn" data-variant="primary" :disabled="!h.capabilities.read" :aria-pressed="pickerFor === h.id" @click="openPicker(h)">Connect a repository</GhostButton>
         <GhostButton class="btn" :loading="busy === `test:${h.id}`" @click="test(h)">Test connection</GhostButton>
         <GhostButton v-if="h.authKind === 'token'" class="btn" @click="tokenFor = h.id; tokenText = ''">Replace token</GhostButton>
+        <GhostButton class="btn" :aria-pressed="hookFor === h.id" @click="hookFor = hookFor === h.id ? '' : h.id">Webhook</GhostButton>
         <GhostButton class="btn" @click="removing = h; removeOpen = true">Remove</GhostButton>
       </div>
+      <LazyHostWebhook v-if="hookFor === h.id" :host-id="h.id" :kind="h.kind" />
 
       <div v-if="pickerFor === h.id" class="picker stack">
         <form class="row" @submit.prevent="load(h)">

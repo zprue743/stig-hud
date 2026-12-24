@@ -146,7 +146,25 @@ describe('whether a connection can open change requests', () => {
 
   it('the GitHub App manifest asks for write access only when fixes are wanted', async () => {
     const { githubManifest } = await import('../server/codehost/github')
-    expect(githubManifest({ name: 'ASTRA', appUrl: 'https://astra.example', state: 's' }).default_permissions).toEqual({ contents: 'read', metadata: 'read' })
+    expect(githubManifest({ name: 'ASTRA', appUrl: 'https://astra.example', state: 's' }).default_permissions).toEqual({ contents: 'read', pull_requests: 'read', metadata: 'read' })
     expect(githubManifest({ name: 'ASTRA', appUrl: 'https://astra.example', state: 's', allowFixes: true }).default_permissions).toEqual({ contents: 'write', pull_requests: 'write', metadata: 'read' })
+  })
+})
+
+describe('reading one file at a commit', () => {
+  const b64 = (t: string) => Buffer.from(t).toString('base64')
+  it('GitHub: returns the text, and null when the file is not there', async () => {
+    const f = fake('https://api.github.com', (c) => (c.path === '/repos/acme/payments/contents/.stig/asd.cklb?ref=base111' ? { json: { type: 'file', encoding: 'base64', content: `${b64('{"a":1}').slice(0, 4)}\n${b64('{"a":1}').slice(4)}` } } : undefined))
+    const host = createGitHubHost({ baseUrl: 'https://github.com', token: 't' }, f.impl)
+    const repo: RepoRef = { codeHostId: 'h', externalId: '1', fullPath: 'acme/payments' }
+    expect(await host.readFile(repo, 'base111', '.stig/asd.cklb')).toBe('{"a":1}')
+    expect(await host.readFile(repo, 'base111', '.stig/missing.md')).toBeNull()
+  })
+  it('GitLab: returns the text, and null when the file is not there', async () => {
+    const f = fake('https://gitlab.example.mil/api/v4', (c) => (c.path === '/projects/31/repository/files/.stig%2Fasd.cklb?ref=base111' ? { json: { encoding: 'base64', content: b64('{"a":1}') } } : undefined))
+    const host = createGitLabHost({ baseUrl: 'https://gitlab.example.mil', token: 't', fetch: f.impl })
+    const repo: RepoRef = { codeHostId: 'h', externalId: '31', fullPath: 'platform/payments/api' }
+    expect(await host.readFile(repo, 'base111', '.stig/asd.cklb')).toBe('{"a":1}')
+    expect(await host.readFile(repo, 'base111', '.stig/missing.md')).toBeNull()
   })
 })

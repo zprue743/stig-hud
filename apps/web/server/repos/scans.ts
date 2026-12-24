@@ -116,6 +116,8 @@ export interface StartScanRequest {
   depth: 'standard' | 'deep'
   trigger: ScanTrigger
   tokenBudget?: number
+  /** For a `pull_request` scan: the request it reads and comments on. */
+  changeRequestNumber?: number
 }
 
 /**
@@ -156,7 +158,7 @@ export async function startScan(db: Db, req: StartScanRequest, actorId: string |
   const labels: Record<string, string> = { profile: models.profile.label, assess: models.assess.label, verify: models.verify.label }
   const [row] = await db.insert(scans).values({
     repositoryId: req.repositoryId, checklistId: checklist.id, ref: req.ref.trim() || 'HEAD', trigger: req.trigger, scope, depth: req.depth,
-    tokenBudget: req.tokenBudget ?? settings.defaultTokenBudget, models: labels, startedBy: actorId,
+    tokenBudget: req.tokenBudget ?? settings.defaultTokenBudget, models: labels, startedBy: actorId, changeRequestNumber: req.changeRequestNumber ?? null,
   }).returning()
   await d.enqueue(row!.id)
   await announceScan(db, row!, 'scan.progress')
@@ -180,7 +182,7 @@ export async function resolveScope(db: Db, scan: ScanRow, changedPaths: string[]
 /** The commit of the newest completed scan of the same checklist, to compare a changed-files scan with. */
 export async function lastCompletedCommit(db: Db, scan: ScanRow): Promise<string | null> {
   const [last] = await db.select({ commitSha: scans.commitSha }).from(scans)
-    .where(and(eq(scans.checklistId, scan.checklistId), eq(scans.state, 'completed'), ne(scans.id, scan.id), isNotNull(scans.commitSha))).orderBy(desc(scans.finishedAt)).limit(1)
+    .where(and(eq(scans.checklistId, scan.checklistId), eq(scans.state, 'completed'), ne(scans.trigger, 'pull_request'), ne(scans.id, scan.id), isNotNull(scans.commitSha))).orderBy(desc(scans.finishedAt)).limit(1)
   return last?.commitSha ?? null
 }
 
@@ -213,7 +215,7 @@ async function explainRegressions(db: Db, scan: ScanRow, result: ScanResult, com
   const flagged = items.filter((i) => i.needsRereview && i.rereviewReason === 'rule_changed').map((i) => i.groupId)
   const earlier = before && flagged.length ? await db.select({ groupId: rulesTable.groupId, contentHash: rulesTable.contentHash }).from(rulesTable).where(and(eq(rulesTable.benchmarkVersionId, before.versionId), inArray(rulesTable.groupId, flagged))) : []
   const [previous] = await db.select({ models: scans.models, packHash: scans.packHash, profileSnapshot: scans.profileSnapshot }).from(scans)
-    .where(and(eq(scans.checklistId, scan.checklistId), eq(scans.state, 'completed'), ne(scans.id, scan.id))).orderBy(desc(scans.finishedAt)).limit(1)
+    .where(and(eq(scans.checklistId, scan.checklistId), eq(scans.state, 'completed'), ne(scans.trigger, 'pull_request'), ne(scans.id, scan.id))).orderBy(desc(scans.finishedAt)).limit(1)
   const profileTo = result.profileFacts
   const profileFrom = ((previous?.profileSnapshot as { facts?: Record<Fact, FactValue> } | null)?.facts ?? profileTo)
   const modelTo = (scan.models as Record<string, string>).assess ?? ''
@@ -425,7 +427,7 @@ export async function scanOptions(db: Db, repositoryId: string) {
       })
     }
   }
-  const [last] = checklist ? await db.select({ id: scans.id, finishedAt: scans.finishedAt, commitSha: scans.commitSha }).from(scans).where(and(eq(scans.checklistId, checklist.id), eq(scans.state, 'completed'))).orderBy(desc(scans.finishedAt)).limit(1) : []
+  const [last] = checklist ? await db.select({ id: scans.id, finishedAt: scans.finishedAt, commitSha: scans.commitSha }).from(scans).where(and(eq(scans.checklistId, checklist.id), eq(scans.state, 'completed'), ne(scans.trigger, 'pull_request'))).orderBy(desc(scans.finishedAt)).limit(1) : []
   return {
     checklistId: checklist?.id ?? null, defaultBranch: repo.defaultBranch, defaultTokenBudget: settings.defaultTokenBudget, workerCount: settings.workerCount,
     models, ready: notReadyReason === null, notReadyReason, total: rules.length, scannable: rules.filter((r) => r.scannable).length, rules, lastCompleted: last ?? null,

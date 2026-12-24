@@ -146,9 +146,11 @@ export async function openFixRequest(db: Db, fixId: string, opts: { evenIfUnconf
     const verify = (row.verify as FixVerify | null) ?? { fixed: [], worse: [], unconfirmed: row.groupIds }
     const branch = branchName(row.groupIds, row.title)
     const host = await fixDeps().host(db, repo.codeHostId!)
+    // The record travels with the fix when the repository keeps one, so code and checklist history stay together.
+    const record = repo.recordInRepo ? await (await import('./record')).recordChanges(db, host, repoRef(repo), repo.id, row.baseSha) : []
     const opened = await host.openChangeRequest(repoRef(repo), {
-      branch, base: repo.defaultBranch, baseSha: row.baseSha, title: row.title, body: pullRequestBody({ summary: row.summary, changes }, rules, verify), draft: true, labels: ['stig'],
-      files: changes.map((c) => ({ path: c.path, content: c.after, existed: c.before !== null })),
+      branch, base: repo.defaultBranch, baseSha: row.baseSha, title: row.title, body: pullRequestBody({ summary: row.summary, changes }, rules, verify, { recordIncluded: record.length > 0 }), draft: true, labels: ['stig'],
+      files: [...changes.map((c) => ({ path: c.path, content: c.after, existed: c.before !== null })), ...record],
     })
     await db.update(fixes).set({ branch, prNumber: opened.number, prUrl: opened.url }).where(eq(fixes.id, fixId))
   } catch (e) {
