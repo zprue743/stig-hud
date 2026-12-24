@@ -87,7 +87,7 @@ Each has a default that the plan assumes. Changing one changes the plan as noted
 | D6 | Classification banner | A marking strip on every page with presets for each classification level, their standard colors, and custom text and color (section 4). On by default as Unclassified. | None. |
 | D9 | Code hosts | GitHub and GitLab, hosted and self-hosted, behind one interface, with several connections per installation (section 11A). Reading code from both is in stage 1; merge requests and webhooks on GitLab arrive in stage 2 with their GitHub counterparts. | GitHub only, as first drafted. Drops one task and the interface. |
 | D8 | Teams and access | One installation serves many teams. Five roles (report reader, viewer, reviewer, team lead, admin), an admin area, access driven by identity-provider groups (section 5A). Built into stage 1, because adding team scoping to a finished data model is far more expensive than starting with it. OIDC sign-in moves into stage 1 for the same reason. | A single team with three roles, as first drafted. Simpler, and not usable as a shared internal site. |
-| D7 | Kubernetes and UDS | An optional UDS Package and Helm chart in the same repository (section 13A), built as the last milestone. Docker Compose remains the main product. The app gains OIDC sign-in, which UDS requires. | Leave it out. Drop milestone 7; Bedrock support stays. |
+| D7 | Kubernetes and UDS | A Helm chart for any Kubernetes cluster is a main way to deploy, alongside Docker Compose, and is built first in stage 2. An optional UDS Package in the same repository wraps that chart for UDS Core clusters (section 13A); the chart does not depend on it. The app has OIDC sign-in, which both use. | Leave the UDS package out and keep the chart; Bedrock support stays. |
 
 ## 4. Screens
 
@@ -619,30 +619,30 @@ packs/asd           overlay.yaml, catalog/ (bundled XCCDF), skills/
 - **Code hosts**: GitHub and GitLab, hosted or self-hosted, behind one `CodeHost` interface (section 11A). GitHub goes through a GitHub App and Octokit; GitLab through its REST API with an access token.
 - **Sessions**: `nuxt-auth-utils` sealed cookies, `HttpOnly`, `Secure`, `SameSite=Lax`, idle timeout 15 minutes by default.
 - **Validation**: Zod 4 at every API boundary and for every model output.
-- **Deployment**: a `Dockerfile` and a `docker-compose.yml` with the app and Postgres. Required environment: `DATABASE_URL`, `ASTRA_SECRET`, `NUXT_PUBLIC_BASE_URL`. See "Two ways to deploy" below.
+- **Deployment**: a `Dockerfile` and a `docker-compose.yml` with the app and Postgres. Required environment: `DATABASE_URL`, `ASTRA_SECRET`, `NUXT_PUBLIC_BASE_URL`. See "Three ways to deploy" below.
 
-### Two ways to deploy, the same effort
+### Three ways to deploy, the same effort
 
-Both ways give the full product: every feature works in both, and neither is a cut-down edition.
+Docker Compose suits one host. The Helm chart is the way onto a Kubernetes cluster and is a main way to deploy, not an extra. The UDS bundle is optional and wraps that same chart for clusters running UDS Core. All three give the full product: every feature works in each, and none is a cut-down edition.
 
-| | Docker Compose | UDS bundle |
-| --- | --- | --- |
-| What you get | The app and Postgres on one host | The app and Postgres on a UDS Core cluster, behind its gateway, SSO and network policy |
-| Steps | Copy `.env.example` to `.env` and set three values, then `docker compose up -d` | Write a short config file (domain, groups, optionally Bedrock), then `uds deploy` the bundle |
-| Database | Included, with a named volume | Included through the Postgres operator package, or point at an external database |
-| Sign-in | GitHub by default, or any OIDC provider | The cluster's Keycloak, wired by the package |
-| STIG content | Bundled in the image; updates from DISA when reachable, by upload otherwise | The same |
-| Teams and access | Admin area, or a mounted access file | Admin area, or the `access` value |
-| AI | Paste a key in the admin area | The same, or Amazon Bedrock with no key (13A.4) |
-| Upgrade | `docker compose pull && docker compose up -d` | `uds deploy` the new bundle |
+| | Docker Compose | Helm chart (Kubernetes) | UDS bundle (optional) |
+| --- | --- | --- | --- |
+| What you get | The app and Postgres on one host | The app on any Kubernetes cluster, with an optional Ingress | The same chart on a UDS Core cluster, behind its gateway, SSO and network policy |
+| Steps | Copy `.env.example` to `.env` and set three values, then `docker compose up -d` | Create one Secret, write a short values file (address, database, sign-in), then `helm install` | Write a short config file (domain, groups, optionally Bedrock), then `uds deploy` the bundle |
+| Database | Included, with a named volume | Point at a Postgres the cluster already has (a managed database or an operator); the chart does not run one | Included through the Postgres operator package, or point at an external database |
+| Sign-in | GitHub by default, or any OIDC provider | Any OIDC provider, or GitHub | The cluster's Keycloak, wired by the package |
+| STIG content | Bundled in the image; updates from DISA when reachable, by upload otherwise | The same | The same |
+| Teams and access | Admin area, or a mounted access file | Admin area, or the `access` value | Admin area, or the `access` value |
+| AI | Paste a key in the admin area | The same, or Amazon Bedrock with no key (13A.4) | The same, or Amazon Bedrock with no key (13A.4) |
+| Upgrade | `docker compose pull && docker compose up -d` | `helm upgrade` | `uds deploy` the new bundle |
 
-Things that make both equally easy:
+Things that make all three equally easy:
 
-- **Nothing to fetch at start.** The image carries the STIG catalog, the skills, fonts and all assets, so both ways work with no outbound network.
+- **Nothing to fetch at start.** The image carries the STIG catalog, the skills, fonts and all assets, so every way works with no outbound network.
 - **Migrations run on start**, guarded by a database lock so replicas do not race. There is no separate install or upgrade command.
 - **First-run setup in the browser.** The first admin is walked through what is still missing: connect a code host (GitHub's App manifest flow creates the App in two clicks; GitLab takes a URL and a token), choose an AI provider, create the first team. Each step can be skipped and found later in the admin area. Anything already supplied by environment or the access file is shown as done.
 - **One list of settings.** Every setting is an `ASTRA_*` environment variable documented in one table in `docs/configuration.md`. The Compose `.env`, the Helm values and the UDS package values are three spellings of that same list, and a test fails when one of them lacks a setting the others have.
-- **Health and backup are the same.** `/api/health` reports the database, migrations and job queue. A backup is the Postgres database and nothing else; `docs/deploy.md` gives the dump and restore commands for both ways.
+- **Health and backup are the same.** `/api/health` reports the database, migrations and job queue. A backup is the Postgres database and nothing else; `docs/deploy.md` gives the dump and restore commands for each way.
 - **More than one replica is allowed, not required.** The app keeps no state outside Postgres except scratch copies of repositories, so the chart can run several replicas for a busy installation while Compose runs one.
 
 
@@ -650,9 +650,9 @@ Things that make both equally easy:
 
 ASTRA holds source code citations and provider keys, and its users are people who audit this exact list. It should pass its own scan. Concretely: all access requires sign-in; team-scoped roles enforced in one place on the server (section 5A.4); no local passwords; CSRF protection on state-changing routes; parameterized queries only; encrypted secrets; an audit log of sign-ins, setting changes, key changes and exports; no secret in logs or error responses; webhook signatures verified; idle and absolute session timeouts; and the marking banner. Milestone 6 ends by scanning ASTRA with itself.
 
-## 13A. Kubernetes and UDS deployment (optional)
+## 13A. Kubernetes deployment, and the optional UDS package
 
-Docker Compose is the default way to run ASTRA. This section adds a second way that is meant to be just as easy and just as complete (see "Two ways to deploy" in section 13): a UDS Package for clusters running UDS Core (Defense Unicorns' Unified Defense Stack), built on a Helm chart that also works on plain Kubernetes. Nothing in the main product depends on it.
+Docker Compose runs ASTRA on one host. This section adds the two cluster deployments (see "Three ways to deploy" in section 13). The **Helm chart** is a main way to deploy: it stands on its own on any Kubernetes cluster and neither needs nor waits for anything from UDS. The **UDS Package** is optional: it wraps that same chart, unchanged, for clusters running UDS Core (Defense Unicorns' Unified Defense Stack). Whatever the package needs from the chart is an ordinary chart value, so the chart never carries UDS-only behavior.
 
 All UDS work follows the UDS agent skills (`uds-package-authoring`, `uds-package-cr`, `uds-bundles`, `uds-package-release`, `uds-troubleshooting`). UDS versions, flavors and bundle formats change every few weeks, so the plan tells the implementer to load those skills and read the live template instead of pinning details here. The skills were checked against UDS Core 1.19.0 and UDS CLI 0.43.0.
 
@@ -661,8 +661,9 @@ All UDS work follows the UDS agent skills (`uds-package-authoring`, `uds-package
 Two charts, the shape UDS uses for its own reference app:
 
 ```
-deploy/chart/astra/        The app chart. Plain Helm: Deployment, Service, ServiceAccount, ConfigMap. No Ingress,
-                           NetworkPolicy or ServiceMonitor templates. Usable on any Kubernetes cluster.
+deploy/chart/astra/        The app chart. Plain Helm: Deployment, Service, ServiceAccount, ConfigMap, and an Ingress that is
+                           off by default (`ingress.enabled`). No NetworkPolicy or ServiceMonitor templates. Complete on its
+                           own for any Kubernetes cluster; the UDS package leaves the Ingress off and uses its gateway.
 uds/zarf.yaml              Root package: metadata, dev.uds.* annotations, package values, the `upstream` flavor and its image
 uds/common/zarf.yaml       The two charts and their value mappings
 uds/chart/                 Config chart: the UDS `Package` resource and the secret that adapts the database credentials
@@ -811,7 +812,7 @@ Each ends with something usable. They ship in two stages. **Stage 1**, the first
 | 4 | Scanning | The full scan, live view and proposal review. |
 | 5 | Fixes and upgrades | Fix pull requests, the repository record, webhook-triggered scans, checklist upgrades. |
 | 6 | Agents and release | The MCP server, the installable skills, catalog sync action, deployment docs, self-scan. |
-| 7 | Kubernetes and UDS (optional) | A Helm chart, and a UDS Package and ready-to-deploy bundle for UDS Core with Amazon Bedrock wired in. |
+| 7 | Kubernetes, and UDS (optional) | A Helm chart for any Kubernetes cluster, then an optional UDS Package and ready-to-deploy bundle for UDS Core with Amazon Bedrock wired in. |
 
 Teams, roles, the admin area and OIDC sign-in (section 5A) are part of milestone 2 and stage 1.
 
