@@ -4,7 +4,7 @@ import { getRequestHeader, type H3Event } from 'h3'
 import type { Db } from '../db/client'
 import { accessGrants, groupMappings, invitations, teams, users } from '../db/schema'
 import { getSettings } from '../repos/settings'
-import { tokenOwner } from '../repos/tokens'
+import { tokenOwner, type TokenGrant } from '../repos/tokens'
 import { audit } from './audit'
 import { publish } from './bus'
 import { oidcSignIn, type AuthMode } from './config'
@@ -12,7 +12,7 @@ import { SignInRefusedError } from './errors'
 import { appSession } from './session'
 
 export interface SessionUser { id: string; login: string; name: string; email: string; isAdmin: boolean }
-export interface Auth { user: SessionUser; access: Access; csrf: string; /** The request carried an API token, not a session. */ viaToken?: boolean }
+export interface Auth { user: SessionUser; access: Access; csrf: string; /** Set when the request carried an API token, not a session. */ token?: TokenGrant }
 export interface Identity { subject: string; login: string; name?: string; email?: string; groups?: string[] }
 
 export class UnauthorizedError extends Error {
@@ -38,9 +38,9 @@ export async function loadAuth(event: H3Event, db: Db, now = Date.now()): Promis
   if (bearer) {
     // A token acts as its owner with their access as it is now (spec 5A.4), but never as an admin:
     // running the installation is done signed in. A token that does not work is not helped by a cookie.
-    const userId = await tokenOwner(db, bearer, new Date(now))
-    const loaded = userId ? await loadAccess(db, userId) : null
-    const tokenAuth: Auth | null = loaded ? { user: { ...loaded.user, isAdmin: false }, access: { ...loaded.access, isAdmin: false }, csrf: '', viaToken: true } : null
+    const owner = await tokenOwner(db, bearer, new Date(now))
+    const loaded = owner ? await loadAccess(db, owner.userId) : null
+    const tokenAuth: Auth | null = owner && loaded ? { user: { ...loaded.user, isAdmin: false }, access: { ...loaded.access, isAdmin: false }, csrf: '', token: owner.grant } : null
     event.context.auth = tokenAuth
     return tokenAuth
   }

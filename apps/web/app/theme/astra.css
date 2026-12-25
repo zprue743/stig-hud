@@ -124,7 +124,8 @@ code, pre, .mono { font-family: var(--astra-mono); font-size: 0.93em; }
 .muted { color: var(--astra-muted); }
 .stack { display: grid; gap: 12px; }
 .row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
-.table-scroll { overflow-x: auto; }
+/* Positioned, so hidden labels inside it scroll with the table and do not widen the page. */
+.table-scroll { position: relative; overflow-x: auto; }
 table.plain { width: 100%; border-collapse: collapse; }
 table.plain th { text-align: left; font-weight: 500; color: var(--astra-muted); padding: 8px 10px; border-bottom: 1px solid var(--astra-line); white-space: nowrap; }
 table.plain td { padding: 10px; border-bottom: 1px solid var(--astra-line); vertical-align: top; }

@@ -6,6 +6,7 @@ import { CodeHostError } from '../codehost/types'
 import { getDb, type Db } from '../db/client'
 import { repositories } from '../db/schema'
 import { loadAuth, UnauthorizedError, type Auth, type SessionUser } from './auth'
+import type { TokenGrant } from '../repos/tokens'
 import { ProviderConfigError } from '@astra/ai'
 import { NotScannableError } from '@astra/ai'
 import { BadRequestError, CitationsInvalidError, ConfirmationRequiredError, ConflictError, DecisionInvalidError, ForbiddenError, ModelUnavailableError, NotFoundError, ProviderRuleError, RoleNotConfiguredError } from './errors'
@@ -23,6 +24,8 @@ export interface PolicyContext {
   requireTeam(teamId: string, action?: Action): void
   /** The caller used an API token, not a signed-in session. */
   viaToken: boolean
+  /** The token the request carried, if any. */
+  token: TokenGrant | null
 }
 
 export function visibleTeamIds(access: Access): string[] {
@@ -61,7 +64,7 @@ export async function authenticate(event: H3Event, db: Db = getDb()): Promise<Au
   const auth = await loadAuth(event, db)
   if (!auth) throw new UnauthorizedError()
   // A token is sent on purpose by its holder, never by a browser on its own, so it needs no CSRF check.
-  if (!auth.viaToken && MUTATING.has(getMethod(event)) && getRequestHeader(event, 'x-csrf-token') !== auth.csrf) {
+  if (!auth.token && MUTATING.has(getMethod(event)) && getRequestHeader(event, 'x-csrf-token') !== auth.csrf) {
     throw new ForbiddenError('This request did not come from the ASTRA page. Reload and try again.')
   }
   return auth
@@ -83,8 +86,11 @@ export async function teamOfRepository(db: Db, repositoryId: string, access: Acc
 }
 
 export interface PolicyOptions {
-  /** Lets a request that carries an API token use this route although it changes something. Off unless said. */
-  tokenMayWrite?: boolean
+  /**
+   * Lets a request that carries an API token use this route although it changes something. Off unless
+   * said. `start_scans` lets in only a token whose owner allowed it to start scans.
+   */
+  tokenMayWrite?: boolean | 'start_scans'
 }
 
 /**
@@ -95,16 +101,19 @@ export function definePolicy<T>(action: PolicyAction, handler: (event: H3Event<E
   return defineEventHandler(async (event) => {
     try {
       const db = getDb()
-      const { user, access, viaToken } = await authenticate(event, db)
+      const { user, access, token } = await authenticate(event, db)
       // A token reads what its owner can read. It changes nothing unless the route says a token may,
       // so an agent can never accept its own proposal or set a status: a person in the browser decides.
-      if (viaToken && MUTATING.has(getMethod(event)) && !options.tokenMayWrite) {
+      if (token && MUTATING.has(getMethod(event)) && !options.tokenMayWrite) {
         throw new ForbiddenError('An API token can read and propose, nothing more. Sign in to ASTRA to do this.')
+      }
+      if (token && options.tokenMayWrite === 'start_scans' && !token.canStartScans) {
+        throw new ForbiddenError('This API token may not start scans. Its owner can make one that may in ASTRA, under "API tokens".')
       }
       if (action !== 'signed_in' && !can(access, action)) throw new ForbiddenError()
       const routeAction = action === 'signed_in' ? undefined : action
       return await handler(event, {
-        db, user, access, viaToken: viaToken === true,
+        db, user, access, viaToken: token !== undefined, token: token ?? null,
         teamIds: (a = routeAction) => (a ? visibleTeamIds(access).filter((t) => can(access, a, t)) : visibleTeamIds(access)),
         requireTeam: (teamId, a = routeAction) => checkTeam(access, a ?? 'report.read', teamId),
       })

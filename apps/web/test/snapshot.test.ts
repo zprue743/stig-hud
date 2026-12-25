@@ -76,6 +76,12 @@ describe('GitHub host', () => {
     expect(f.calls[0]!.url).toMatch(/^https:\/\/api\.github\.com\/user\/repos\?/)
   })
 
+  it('says a branch does not exist when GitHub answers 422 for its name', async () => {
+    const f = fake(() => ({ status: 422, json: { message: 'No commit found for SHA: nope' } }))
+    const host = createGitHubHost({ baseUrl: 'https://github.com', token: 't' }, f.impl)
+    await expect(host.resolveRef({ codeHostId: 'h', externalId: '1', fullPath: 'acme/site' }, 'nope')).rejects.toMatchObject({ code: 'not_found', message: expect.stringContaining('no branch, tag or commit "nope"') })
+  })
+
   it('maps a comparison to files and commits', async () => {
     const f = fake(() => ({ json: {
       files: [{ filename: 'a.ts', status: 'modified' }, { filename: 'b.ts', status: 'added' }, { filename: 'c.ts', status: 'removed' }, { filename: 'd.ts', status: 'renamed', previous_filename: 'old-d.ts' }, { filename: 'e.ts', status: 'changed' }],

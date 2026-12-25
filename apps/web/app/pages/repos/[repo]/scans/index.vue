@@ -212,9 +212,9 @@ const factCount = computed(() => Object.keys(profile.value?.facts ?? {}).length)
                 <td>{{ startedBy(s) }}</td>
                 <td class="mono ref" :title="s.ref">{{ branchOf(s) }}</td>
                 <td class="mono"><span v-if="s.commitSha" :title="s.commitSha">{{ s.commitSha.slice(0, 7) }}</span><span v-else class="muted" title="The scan ended before it read a commit">none</span></td>
-                <td class="nowrap">{{ scopeLabel(s.scope) }}<span v-if="s.depth === 'deep'" class="tag">Deep</span></td>
+                <td class="nowrap">{{ scopeLabel(s.scope) }}<span v-if="s.depth === 'deep'" class="tag">Deep</span><span v-if="isAgentReview(s)" class="tag">Agent review</span></td>
                 <td class="mono model">{{ s.models.assess ?? '' }}</td>
-                <td class="right tokens">{{ compact(s.tokensUsed) }}</td>
+                <td class="right tokens"><span v-if="isAgentReview(s)" class="muted" title="The agent used its own model, so ASTRA spent nothing">none</span><template v-else>{{ compact(s.tokensUsed) }}</template></td>
                 <td>
                   <LiveProgress v-if="s.live" :live="s.live" />
                   <span v-else class="state" :data-state="s.state"><span class="mark" aria-hidden="true" />{{ result(s) }}</span>

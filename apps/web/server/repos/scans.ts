@@ -18,7 +18,7 @@ import { resolveRole } from './providers'
 import { getSettings } from './settings'
 
 export type ScanTrigger = 'manual' | 'push' | 'pull_request' | 'weekly' | 'fix_verification' | 'agent'
-/** Runs that are not a scan of the repository's own branch: a change request preview, and one proposal sent in by an outside agent. Later scans do not compare with them. */
+/** Runs that are not a scan of the repository's own branch: a change request preview, and a review done by an outside agent. Later scans do not compare with them. */
 const SIDE_TRIGGERS: ScanTrigger[] = ['pull_request', 'agent']
 export type ScanRow = typeof scans.$inferSelect
 export type ScanState = 'queued' | 'running' | 'completed' | 'budget_exhausted' | 'stopped' | 'failed'
@@ -122,6 +122,8 @@ export interface StartScanRequest {
   tokenBudget?: number
   /** For a `pull_request` scan: the request it reads and comments on. */
   changeRequestNumber?: number
+  /** The coding agent that asked for the scan, and the API token it used. */
+  agent?: { name: string; tokenId: string }
 }
 
 /**
@@ -163,10 +165,19 @@ export async function startScan(db: Db, req: StartScanRequest, actorId: string |
   const [row] = await db.insert(scans).values({
     repositoryId: req.repositoryId, checklistId: checklist.id, ref: req.ref.trim() || 'HEAD', trigger: req.trigger, scope, depth: req.depth,
     tokenBudget: req.tokenBudget ?? settings.defaultTokenBudget, models: labels, startedBy: actorId, changeRequestNumber: req.changeRequestNumber ?? null,
-  }).returning()
-  await d.enqueue(row!.id)
-  await announceScan(db, row!, 'scan.progress')
-  return row!.id
+    agentName: req.agent?.name ?? null, agentTokenId: req.agent?.tokenId ?? null,
+  }).onConflictDoNothing().returning()
+  // The only conflict possible is a second unfinished scan by the same token.
+  if (!row) throw new ConflictError('A scan this token started here has not finished yet. Follow or stop that one first.')
+  try {
+    await d.enqueue(row.id)
+  } catch (e) {
+    // A scan no worker will ever see must not look as if it were waiting its turn.
+    await db.update(scans).set({ state: 'failed', error: 'The scan could not be queued.', finishedAt: new Date(), updatedAt: new Date() }).where(eq(scans.id, row.id))
+    throw e
+  }
+  await announceScan(db, row, 'scan.progress')
+  return row.id
 }
 
 /** Why a scan left a rule without an answer when it never got to look at it. Such a rule has not been evaluated. */
@@ -396,6 +407,18 @@ export async function resumeInterruptedScans(db: Db, now: Date = new Date()): Pr
 export async function getScan(db: Db, scanId: string): Promise<ScanRow | null> {
   const [scan] = await db.select().from(scans).where(eq(scans.id, scanId))
   return scan ?? null
+}
+
+/** The scan an API token started in this repository that has not finished, or null. */
+export async function activeAgentScan(db: Db, repositoryId: string, tokenId: string): Promise<string | null> {
+  const [s] = await db.select({ id: scans.id }).from(scans).where(and(eq(scans.repositoryId, repositoryId), eq(scans.agentTokenId, tokenId), inArray(scans.state, ['queued', 'running']))).limit(1)
+  return s?.id ?? null
+}
+
+/** Whether a repository's checklist has a completed scan that a changed-files scan can compare with. */
+export async function hasCompletedScan(db: Db, checklistId: string): Promise<boolean> {
+  const [s] = await db.select({ id: scans.id }).from(scans).where(and(eq(scans.checklistId, checklistId), eq(scans.state, 'completed'), notInArray(scans.trigger, SIDE_TRIGGERS), isNotNull(scans.commitSha))).limit(1)
+  return !!s
 }
 
 /** Scan counts per state, for a quick "is anything running" check. */

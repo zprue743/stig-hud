@@ -13,7 +13,7 @@ Application Security Tracking, Remediation and Audit. A self-hosted web app that
 - **Brings answers back for another look.** A Not a finding answer entered by hand comes up for re-review after 30, 60, 90 or a custom number of days.
 - **Tracks STIG releases.** A nightly check looks for a new DISA release, shows what changed between releases, and carries a checklist forward.
 - **Reports for leadership.** A Reporting page in plain words: what is settled, what needs work, what has not been assessed, how that moved over the year, and what review work is coming. Open findings download as a POA&M workbook. "Copy share link" freezes the report as it reads now behind a link that opens only for signed-in people who can already see those teams, for a year.
-- **Works with coding agents.** An MCP server (`packages/mcp`) lets an agent look up rules, read a checklist and propose a status with citations, using a personal API token that never exceeds its owner's access. A proposal from an agent is checked against the code and reviewed by a person, like a scan's. See `packages/mcp/README.md`.
+- **Works with coding agents.** An MCP server (`packages/mcp`) lets an agent look up rules, read a checklist, propose a status with citations and, if its token allows it, start and follow scans, using a personal API token that never exceeds its owner's access. A proposal from an agent is checked against the code and reviewed by a person, like a scan's. See `packages/mcp/README.md`.
 - **Serves many teams.** Each team sees only its own repositories. Roles are report reader, viewer, reviewer and team lead, plus installation admins.
 
 Models come from OpenAI, Anthropic, Google, Amazon Bedrock, or any OpenAI-compatible endpoint; ASTRA lists only the models your key can actually use. Code comes from GitHub or GitLab, hosted or self-hosted.
@@ -89,7 +89,7 @@ The layout is `packages/core` (STIG parsing, checklist rules, file formats, repo
 - The POA&M column names follow the general shape of an eMASS POA&M and should be compared with the template your organization uses. They are defined in one place, `POAM_COLUMNS` in `packages/core/src/poam.ts`.
 - Fix drafting and the calls that open pull and merge requests are tested with a stand-in model and simulated GitHub and GitLab responses. No fix has been drafted by a real model, and no request has been opened on a real server.
 - Webhook checks follow GitHub's and GitLab's published formats and are tested with deliveries built by hand; no delivery from a real server has been received.
-- The MCP server was run against a local ASTRA with the built command, but has not been used from a real agent session.
+- The MCP server was run against a production build and a repository on github.com, but no coding agent has done a whole review with it on its own yet.
 - The catalog sync workflow has not run on GitHub yet. Its script was run locally, where DISA cannot be reached.
 - ASTRA has not been scanned with ASTRA: that needs a model key.
 - The optional UDS package in `uds/` is written but has never been built or deployed. Its charts render and are checked against each other by tests; `uds/README.md` says item by item what is unchecked.
