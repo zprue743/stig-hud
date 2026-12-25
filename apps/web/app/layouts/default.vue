@@ -54,7 +54,7 @@ async function signOut() {
 
 <template>
   <AppShell :marking="marking" :nav="nav" :foot-nav="footNav">
-    <template #context>
+    <template #context="{ close }">
       <div v-if="repoOptions.length && !reportOnly" class="switch">
         <span class="switch-label">{{ current ? current.teamName : 'Repository' }}</span>
         <AppSelect
@@ -63,7 +63,7 @@ async function signOut() {
           label="Repository"
           placeholder="Choose a repository"
           size="sm"
-          @update:model-value="(id) => navigateTo(`/repos/${id}`)"
+          @update:model-value="(id) => { close(); navigateTo(`/repos/${id}`) }"
         />
       </div>
     </template>

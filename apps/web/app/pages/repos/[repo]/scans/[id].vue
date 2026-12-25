@@ -169,12 +169,12 @@ async function stop() {
     <section class="stat-grid tiles" aria-label="Figures">
       <div class="stat">
         <span>Rules answered</span><b>{{ answered }} <small>of {{ c.planned ?? 0 }}</small></b>
-        <GhostProgress class="meter" label="Rules answered" :value="answered" :max="Math.max(1, c.planned ?? 0)" :style="{ '--p': `${Math.min(100, 100 * answered / Math.max(1, c.planned ?? 0))}%` }" />
+        <GhostProgress class="meter" label="Rules answered" :value="answered" :max="Math.max(1, c.planned ?? 0)" />
         <span>{{ c.assessed ?? 0 }} checked and final</span>
       </div>
       <div v-if="!review" class="stat">
         <span>Tokens</span><b>{{ compact(scan.tokensUsed) }} <small>of {{ compact(scan.tokenBudget) }}</small></b>
-        <GhostProgress class="meter" label="Tokens used" :value="scan.tokensUsed" :max="Math.max(1, scan.tokenBudget)" :style="{ '--p': `${Math.min(100, 100 * scan.tokensUsed / Math.max(1, scan.tokenBudget))}%` }" />
+        <GhostProgress class="meter" label="Tokens used" :value="scan.tokensUsed" :max="Math.max(1, scan.tokenBudget)" />
         <span v-if="rawTokens(c.tokenDetail, scan.tokensUsed)">Counted toward the limit. {{ compact(rawTokens(c.tokenDetail, scan.tokensUsed) ?? 0) }} tokens in all; repeated input the provider cached counts a quarter.</span>
         <span v-if="tokenBreakdown(c.tokenDetail)">{{ tokenBreakdown(c.tokenDetail) }}</span>
       </div>
@@ -248,8 +248,7 @@ async function stop() {
 .tiles .stat { background: var(--astra-panel); display: grid; gap: 6px; align-content: start; }
 .tiles small { font-size: 15px; font-weight: 400; color: var(--astra-muted); }
 .tiles .small { font-size: 20px; }
-.meter { height: 6px; border-radius: 3px; background: var(--astra-line-strong); overflow: hidden; }
-.meter::before { content: ''; display: block; height: 100%; width: var(--p, 0%); background: var(--astra-accent); }
+.meter { height: 6px; }
 .cols { display: grid; grid-template-columns: minmax(260px, 1fr) minmax(0, 2fr); gap: 20px; align-items: start; }
 .cols[data-single] { grid-template-columns: minmax(0, 1fr); }
 .cols .panel + .panel { margin-top: 0; }

@@ -16,7 +16,7 @@
     "dev": "pnpm --filter @astra/mcp build && pnpm --filter @astra/web dev"
   },
   "devDependencies": {
-    "@ghostvue/eslint-plugin": "0.7.0",
+    "@ghostvue/eslint-plugin": "0.8.0",
     "@types/node": "^22.0.0",
     "eslint": "^10.17.0",
     "eslint-plugin-vue": "^10.0.0",

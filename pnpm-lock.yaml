@@ -9,8 +9,8 @@ importers:
   .:
     devDependencies:
       '@ghostvue/eslint-plugin':
-        specifier: 0.7.0
-        version: 0.7.0(eslint@10.17.0(jiti@2.7.0))(vue-eslint-parser@10.5.1(eslint@10.17.0(jiti@2.7.0)))
+        specifier: 0.8.0
+        version: 0.8.0(eslint@10.17.0(jiti@2.7.0))(vue-eslint-parser@10.5.1(eslint@10.17.0(jiti@2.7.0)))
       '@types/node':
         specifier: ^22.0.0
         version: 22.20.8
@@ -57,14 +57,14 @@ importers:
         specifier: ^5.3.2
         version: 5.3.2
       '@ghostvue/nuxt':
-        specifier: 0.7.0
-        version: 0.7.0(3a94e09d3ee0072ee1c47659f5b5b0d6)
+        specifier: 0.8.0
+        version: 0.8.0(e8b3b74dfb3b115810fe3f764586c0a3)
       '@ghostvue/themes':
-        specifier: 0.7.0
-        version: 0.7.0(@ghostvue/vue@0.7.0(vue@3.5.48(typescript@5.9.3)))(vue@3.5.48(typescript@5.9.3))
+        specifier: 0.8.0
+        version: 0.8.0(@ghostvue/vue@0.8.0(vue@3.5.48(typescript@5.9.3)))(vue@3.5.48(typescript@5.9.3))
       '@ghostvue/vue':
-        specifier: 0.7.0
-        version: 0.7.0(vue@3.5.48(typescript@5.9.3))
+        specifier: 0.8.0
+        version: 0.8.0(vue@3.5.48(typescript@5.9.3))
       ai:
         specifier: 7.1.20
         version: 7.1.20(zod@4.6.7)
@@ -1024,30 +1024,30 @@ packages:
   '@fontsource/ibm-plex-mono@5.3.2':
     resolution: {integrity: sha512-FTiS2Eikv25AeMo5qslJhEAV4VWzREQE37VzgXCd3ekccNCGaegEhJdj+rPTvAIxNbshImF1GzOcLFQR9d6T/w==}
 
-  '@ghostvue/eslint-plugin@0.7.0':
-    resolution: {integrity: sha512-gDOkfxLODJaD8xGujV8HnmEc0tPpwcv66I/QrlOaEbXTOYqXkni9W4kUcxqMJDDI84ZEOTk68RtA/aL+7pWLqQ==}
+  '@ghostvue/eslint-plugin@0.8.0':
+    resolution: {integrity: sha512-uUpenFgJpyxPnvwEfFIxbE2I4xUs9f/log3mYR6L7sHTpdH/oMiur0OwduyuGgMnxkNEX6red/FyGM8V9qN8Jg==}
     peerDependencies:
       eslint: ^9.0.0 || ^10.0.0
       vue-eslint-parser: ^10.0.0
 
-  '@ghostvue/nuxt@0.7.0':
-    resolution: {integrity: sha512-KWpyN+2PupX70v/SdEUcUt2hyq7me0ARhs1OkM4rAGr17+ulQlRZT+X69ibuMVKR6g8g5oQN982bNb9J79RizA==}
+  '@ghostvue/nuxt@0.8.0':
+    resolution: {integrity: sha512-YDdmAqSKbDCuOmN6JDJuc0AX8wOzWpMjDUQvDavTAvPHv1QlOWsGvdllNRDI8GIv8GmvTjfhApTh1qi9fM3cFA==}
     peerDependencies:
-      '@ghostvue/themes': ^0.7.0
-      '@ghostvue/vue': ^0.7.0
+      '@ghostvue/themes': ^0.8.0
+      '@ghostvue/vue': ^0.8.0
       nuxt: ^4.6.0
     peerDependenciesMeta:
       '@ghostvue/themes':
         optional: true
 
-  '@ghostvue/themes@0.7.0':
-    resolution: {integrity: sha512-F0cviWPIzA5VMlASc/AQs7FhBBCwGQYpkrqSXrUiXjG7Y9IxlTtYqytkTy1yriNfYOeOIFcxYFR4luvvnxF9uQ==}
+  '@ghostvue/themes@0.8.0':
+    resolution: {integrity: sha512-6mogn4xbTYLKZHYGsyzNzesG9ZkRy05v/BSJ+64i12NqdAKd1O73yyszrYSLrqzE9oZvrDKQAOt2BfoSVqE8qA==}
     peerDependencies:
-      '@ghostvue/vue': ^0.7.0
+      '@ghostvue/vue': ^0.8.0
       vue: ^3.5.0
 
-  '@ghostvue/vue@0.7.0':
-    resolution: {integrity: sha512-SFzJrd7rXEafp6FQPmvTWg4gqNQ7mc244OiEbxHRpo1sDH9IDRtE6ArHv6hQxWqtrFCVz25wzllcsTYkHen94w==}
+  '@ghostvue/vue@0.8.0':
+    resolution: {integrity: sha512-HX/ZNAITRi2AtkEsurIuk4kNFxLv/KBKOvplU/mNFAZLJYElWfm0brnpsscfFBlzRKQViPbMqEliWFGcwWQsLw==}
     peerDependencies:
       unplugin-vue-components: ^32.0.0
       vue: ^3.5.0
@@ -5495,19 +5495,19 @@ snapshots:
 
   '@fontsource/ibm-plex-mono@5.3.2': {}
 
-  '@ghostvue/eslint-plugin@0.7.0(eslint@10.17.0(jiti@2.7.0))(vue-eslint-parser@10.5.1(eslint@10.17.0(jiti@2.7.0)))':
+  '@ghostvue/eslint-plugin@0.8.0(eslint@10.17.0(jiti@2.7.0))(vue-eslint-parser@10.5.1(eslint@10.17.0(jiti@2.7.0)))':
     dependencies:
       eslint: 10.17.0(jiti@2.7.0)
       vue-eslint-parser: 10.5.1(eslint@10.17.0(jiti@2.7.0))
 
-  '@ghostvue/nuxt@0.7.0(3a94e09d3ee0072ee1c47659f5b5b0d6)':
+  '@ghostvue/nuxt@0.8.0(e8b3b74dfb3b115810fe3f764586c0a3)':
     dependencies:
-      '@ghostvue/vue': 0.7.0(vue@3.5.48(typescript@5.9.3))
+      '@ghostvue/vue': 0.8.0(vue@3.5.48(typescript@5.9.3))
       '@nuxt/kit': 4.6.4(@nuxt/schema@4.6.4)(confbox@0.3.2)(dotenv@17.4.2)(giget@3.3.2)(jiti@2.7.0)(magic-string@1.5.3)(mlly@1.8.2)(rolldown@1.5.1)(unplugin@3.8.0(esbuild@0.28.2)(rolldown@1.5.1)(rollup@4.71.1)(vite@8.4.5(@types/node@22.20.8)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1)))
       '@nuxt/schema': 4.6.4
       nuxt: 4.7.1(@babel/plugin-syntax-jsx@7.29.17(@babel/core@7.29.21))(@babel/plugin-syntax-typescript@7.29.17(@babel/core@7.29.21))(@oxc-project/types@0.163.0)(@types/node@22.20.8)(@vue/compiler-sfc@3.5.48)(acorn@8.19.2)(aws4fetch@1.0.20)(bare-buffer@3.7.4)(confbox@0.3.2)(db0@0.3.4(drizzle-orm@0.45.4(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(pg@8.23.1)))(dotenv@17.4.2)(drizzle-orm@0.45.4(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(pg@8.23.1))(esbuild@0.28.2)(eslint@10.17.0(jiti@2.7.0))(giget@3.3.2)(lightningcss@1.33.0)(mlly@1.8.2)(optionator@0.9.4)(rolldown@1.5.1)(rollup-plugin-visualizer@7.3.0(rolldown@1.5.1)(rollup@4.71.1))(rollup@4.71.1)(srvx@1.0.11)(terser@5.51.4)(tsx@4.23.16)(typescript@5.9.3)(vite@8.4.5(@types/node@22.20.8)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))(vue-tsc@3.4.4(typescript@5.9.3))(yaml@2.9.1)
     optionalDependencies:
-      '@ghostvue/themes': 0.7.0(@ghostvue/vue@0.7.0(vue@3.5.48(typescript@5.9.3)))(vue@3.5.48(typescript@5.9.3))
+      '@ghostvue/themes': 0.8.0(@ghostvue/vue@0.8.0(vue@3.5.48(typescript@5.9.3)))(vue@3.5.48(typescript@5.9.3))
     transitivePeerDependencies:
       - confbox
       - dotenv
@@ -5519,12 +5519,12 @@ snapshots:
       - rolldown
       - unplugin
 
-  '@ghostvue/themes@0.7.0(@ghostvue/vue@0.7.0(vue@3.5.48(typescript@5.9.3)))(vue@3.5.48(typescript@5.9.3))':
+  '@ghostvue/themes@0.8.0(@ghostvue/vue@0.8.0(vue@3.5.48(typescript@5.9.3)))(vue@3.5.48(typescript@5.9.3))':
     dependencies:
-      '@ghostvue/vue': 0.7.0(vue@3.5.48(typescript@5.9.3))
+      '@ghostvue/vue': 0.8.0(vue@3.5.48(typescript@5.9.3))
       vue: 3.5.48(typescript@5.9.3)
 
-  '@ghostvue/vue@0.7.0(vue@3.5.48(typescript@5.9.3))':
+  '@ghostvue/vue@0.8.0(vue@3.5.48(typescript@5.9.3))':
     dependencies:
       '@floating-ui/dom': 1.8.1
       '@internationalized/date': 3.12.4

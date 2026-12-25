@@ -4,6 +4,7 @@ import { GhostHoverCard, GhostHoverCardContent, GhostHoverCardTrigger } from '@g
 import { computed, nextTick, ref } from 'vue'
 import { CAT_LABEL, STATUS_LABEL } from '../utils/labels'
 import CatBadge from './CatBadge.vue'
+import RuleCard from './RuleCard.vue'
 import StatusChip from './StatusChip.vue'
 
 export interface StripItem { groupId: string; status: Status; severity: Severity; title?: string; stateLine?: string }
@@ -24,6 +25,7 @@ const rows = computed(() => {
   }).filter((r) => r.cells.length)
 })
 const total = computed(() => props.items.length)
+const cellOf = computed(() => new Map(rows.value.flatMap((r) => r.cells).map((c) => [c.item.groupId, c])))
 
 // One tab stop for the whole strip; arrow keys move within it.
 const active = ref(0)
@@ -69,17 +71,20 @@ function onCellClick(e: MouseEvent, cell: { item: StripItem; href: string }) {
         <a :href="`${base}/checklist?status=${s}`" @click="onClick($event, `${base}/checklist?status=${s}`)"><StatusChip :status="s" /></a>
       </li>
     </ul>
-    <div v-for="row in rows" :key="row.severity" class="row" :data-severity-row="row.severity">
-      <div class="row-head">
-        <CatBadge :severity="row.severity" />
-        <span class="muted">{{ row.open }} open of {{ row.cells.length }}</span>
-      </div>
-      <div class="cells" role="group" :aria-label="`${CAT_LABEL[row.severity]} rules`">
-        <GhostHoverCard v-for="c in row.cells" :key="c.item.groupId" :open-delay="250" :close-delay="120">
+    <!-- One card for every cell; it moves to the cell that is pointed at or focused. -->
+    <GhostHoverCard :open-delay="250" :close-delay="150">
+      <div v-for="row in rows" :key="row.severity" class="row" :data-severity-row="row.severity">
+        <div class="row-head">
+          <CatBadge :severity="row.severity" />
+          <span class="muted">{{ row.open }} open of {{ row.cells.length }}</span>
+        </div>
+        <div class="cells" role="group" :aria-label="`${CAT_LABEL[row.severity]} rules`">
           <GhostHoverCardTrigger
+            v-for="c in row.cells"
+            :key="c.item.groupId"
             as="a"
-            role="link"
             class="cell"
+            :trigger-value="c.item.groupId"
             :href="c.href"
             :data-cell="c.index"
             :data-status="c.item.status"
@@ -91,27 +96,17 @@ function onCellClick(e: MouseEvent, cell: { item: StripItem; href: string }) {
             @pointerdown="touched = $event.pointerType === 'touch'"
             @click="onCellClick($event, c)"
           />
-          <GhostHoverCardContent class="rule-card" data-rule-card placement="bottom-start" :offset="8" :shift="{ padding: 12 }">
-            <p class="card-head">
-              <span class="mono">{{ c.item.groupId }}</span>
-              <CatBadge :severity="c.item.severity" />
-              <StatusChip :status="c.item.status" />
-            </p>
-            <p v-if="c.item.title" class="card-title">{{ c.item.title }}</p>
-            <p v-if="c.item.stateLine" class="muted">{{ c.item.stateLine }}</p>
-            <a :href="c.href" @click="onClick($event, c.href)">Open this rule</a>
-          </GhostHoverCardContent>
-        </GhostHoverCard>
+        </div>
       </div>
-    </div>
+      <GhostHoverCardContent v-slot="{ value }" class="rule-card" data-rule-card placement="bottom-start" :offset="8" :shift="{ padding: 12 }">
+        <template v-if="cellOf.get(value ?? '')">
+          <RuleCard :item="cellOf.get(value ?? '')!.item" />
+          <a :href="cellOf.get(value ?? '')!.href" @click="onClick($event, cellOf.get(value ?? '')!.href)">Open this rule</a>
+        </template>
+      </GhostHoverCardContent>
+    </GhostHoverCard>
     <div v-if="tapped" class="rule-card tapped" data-rule-card role="status">
-      <p class="card-head">
-        <span class="mono">{{ tapped.item.groupId }}</span>
-        <CatBadge :severity="tapped.item.severity" />
-        <StatusChip :status="tapped.item.status" />
-      </p>
-      <p v-if="tapped.item.title" class="card-title">{{ tapped.item.title }}</p>
-      <p v-if="tapped.item.stateLine" class="muted">{{ tapped.item.stateLine }}</p>
+      <RuleCard :item="tapped.item" />
       <p class="card-actions">
         <a class="btn" data-variant="primary" :href="tapped.href" @click="onClick($event, tapped.href)">Open this rule</a>
         <button type="button" class="btn" @click="tapped = null">Close</button>

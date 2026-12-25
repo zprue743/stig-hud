@@ -20,7 +20,8 @@ test('renders one linked cell per rule, named by rule and status', () => {
   const first = cells.find((c) => c.attributes('href') === '/repos/r1/checklist/V-222900')!
   expect(first.attributes('aria-label')).toBe('V-222900, Not reviewed')
   expect(first.attributes('data-status')).toBe('not_reviewed')
-  expect(first.attributes('role')).toBe('link')
+  // An anchor with an address is a link by itself; any role written on it would only change that.
+  expect(first.attributes('role')).toBeUndefined()
 })
 
 test('cells are grouped by category and ordered Open, Not a finding, Not applicable, Not reviewed, then by rule ID', () => {

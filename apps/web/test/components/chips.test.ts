@@ -22,9 +22,10 @@ test('CatBadge names the category', () => {
 })
 test('TextDiff marks added and removed lines', () => {
   const w = mount(TextDiff, { props: { from: 'keep\nold line\n', to: 'keep\nnew line\n' } })
-  expect(w.findAll('[data-change="del"]').map((n) => n.text())).toEqual(['- old line'])
-  expect(w.findAll('[data-change="add"]').map((n) => n.text())).toEqual(['+ new line'])
-  expect(w.findAll('[data-change="same"]')).toHaveLength(1)
+  const lines = (change: string) => w.findAll(`[data-change="${change}"] [data-part="text"]`).map((n) => n.text())
+  expect(lines('removed')).toEqual(['old line'])
+  expect(lines('added')).toEqual(['new line'])
+  expect(lines('unchanged')).toEqual(['keep'])
 })
 test('TextDiff says so when nothing changed', () => {
   expect(mount(TextDiff, { props: { from: 'a', to: 'a' } }).text()).toContain('No change')
