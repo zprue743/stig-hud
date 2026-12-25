@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { monthName } from '@astra/core'
+import { monthName } from '@astra/core/browser'
 import type { ItemState, Severity, Status } from '@astra/core'
 import { CAT_LABEL, SEVERITIES, STATUSES, STATUS_LABEL } from '~/utils/labels'
 import { CONFIDENCE_LABEL, type ProposalBrief } from '~/utils/scans'

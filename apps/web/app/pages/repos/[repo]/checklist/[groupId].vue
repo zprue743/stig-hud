@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { PoamPlan } from '@astra/core'
 import type { Severity, Status } from '@astra/core'
-import { DECISION_ERROR_TEXT, type DecisionError } from '@astra/core'
+import { DECISION_ERROR_TEXT, type DecisionError } from '@astra/core/browser'
 import { CAT_LABEL, SEVERITIES, STATUS_LABEL } from '~/utils/labels'
 import { describeEvent } from '~/utils/events'
 import type { Proposal } from '~/utils/scans'

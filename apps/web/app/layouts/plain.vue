@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { resolveMarking } from '@astra/core'
+import { resolveMarking } from '@astra/core/browser'
 
 useThemeMode()
 const { boot, load } = useSession()

@@ -1,4 +1,4 @@
-import { can, type Access, type Action, type Marking, type Role } from '@astra/core'
+import { can, type Access, type Action, type Marking, type Role } from '@astra/core/browser'
 
 export interface Boot {
   marking: Marking

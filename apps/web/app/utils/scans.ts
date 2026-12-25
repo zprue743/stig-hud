@@ -1,4 +1,4 @@
-import { FACT_QUESTION as CORE_FACT_QUESTION, type Severity, type Status } from '@astra/core'
+import { FACT_QUESTION as CORE_FACT_QUESTION, type Severity, type Status } from '@astra/core/browser'
 
 export type Confidence = 'high' | 'medium' | 'low'
 export const CONFIDENCE_LABEL: Record<Confidence, string> = { high: 'High confidence', medium: 'Medium confidence', low: 'Low confidence' }

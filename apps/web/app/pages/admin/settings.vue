@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { MARKING_PRESETS, resolveMarking, type MarkingInput } from '@astra/core'
+import { MARKING_PRESETS, resolveMarking, type MarkingInput } from '@astra/core/browser'
 
 useHead({ title: 'Installation settings' })
 const api = useApi()
