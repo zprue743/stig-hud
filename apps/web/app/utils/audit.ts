@@ -32,6 +32,7 @@ export const AUDIT_LABEL: Record<string, string> = {
   'person.updated': 'Changed a person',
   'poam.exported': 'Exported a POA&M',
   'profile.updated': 'Edited a system profile',
+  'proposal.sent': 'Sent a proposal through an agent',
   'proposals.bulk_accepted': 'Accepted proposals in bulk',
   'provider.added': 'Added an AI provider',
   'provider.key_changed': 'Changed an AI provider key',
