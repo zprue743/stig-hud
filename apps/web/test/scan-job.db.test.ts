@@ -250,10 +250,13 @@ test('a scan interrupted while running starts again from the beginning when the 
 
   expect(await resumeInterruptedScans(db())).toBe(1)
   expect(queued).toEqual([id])
-  expect(await scanRow(id)).toMatchObject({ state: 'queued', phase: null, tokensUsed: 0 })
+  expect(await scanRow(id)).toMatchObject({ state: 'queued', phase: null, tokensUsed: 900 })
   expect(await db().select().from(scanEvents).where(eq(scanEvents.scanId, id))).toEqual([])
   await runScanJob(db(), id)
   expect((await scanRow(id)).state).toBe('completed')
+  // What the first run had used is not forgotten, and the second gets what is left of the budget.
+  expect((await scanRow(id)).tokensUsed).toBe(900 + result([]).tokens)
+  expect(seenInput!.budget.limit).toBe((await scanRow(id)).tokenBudget - 900)
 })
 
 test('an answer is saved in full the moment a worker records it, and the page is sent only its outline', async () => {

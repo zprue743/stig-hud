@@ -30,6 +30,8 @@ export async function beat(db: Db, scanId: string, controller: AbortController):
 export async function runScanJob(db: Db, scanId: string): Promise<void> {
   const [scan] = await db.update(scans).set({ state: 'running', phase: null, error: null, heartbeatAt: new Date(), updatedAt: new Date() }).where(and(eq(scans.id, scanId), eq(scans.state, 'queued'))).returning()
   if (!scan) return // Finished, stopped, or picked up by another worker.
+  // What the run before a cut had used is still spent: it counts toward this scan's budget and the team's month.
+  const before = scan.tokensUsed
   const d = scanDeps()
   const controller = new AbortController()
   trackRunning(scanId, controller)
@@ -59,7 +61,7 @@ export async function runScanJob(db: Db, scanId: string): Promise<void> {
     else if (e.kind === 'worker') write(e.worker, e.event.kind, { name: e.event.name ?? null, summary: e.event.summary })
     else if (e.kind === 'answer') write('', 'answer', { groupId: e.assessment.groupId, status: e.assessment.status, confidence: e.assessment.confidence, assessment: e.assessment })
     else if (e.kind === 'assessment') write('', 'assessment', { groupId: e.assessment.groupId, status: e.assessment.status, confidence: e.assessment.confidence, dropped: e.dropped })
-    else write('', 'counters', { ...e.counters }, { counters: e.counters, tokensUsed: e.counters.tokens })
+    else write('', 'counters', { ...e.counters }, { counters: e.counters, tokensUsed: before + e.counters.tokens })
   }
 
   let workspace: { dispose(): Promise<void> } | undefined
@@ -82,7 +84,7 @@ export async function runScanJob(db: Db, scanId: string): Promise<void> {
       profile: { facts: Object.fromEntries(FACTS.map((f) => [f, saved.facts[f].value])) as Record<Fact, FactValue>, locked: FACTS.filter((f: Fact) => saved.facts[f].locked), notes: saved.notes },
       scope: await resolveScope(db, scan, snap.changedPaths), depth: scan.depth as 'standard' | 'deep',
       models: { profile: models.profile.model, assess: models.assess.model, verify: models.verify.model },
-      budget: { limit: scan.tokenBudget, used: 0 }, workerCount: settings.workerCount, signal: controller.signal, treatAsCatI: raised.map((r) => r.groupId),
+      budget: { limit: Math.max(scan.tokenBudget - before, 0), used: 0 }, workerCount: settings.workerCount, signal: controller.signal, treatAsCatI: raised.map((r) => r.groupId),
       // Answers are tied to the code they were read from: a restart that lands on another commit asks again.
       answered: scan.commitSha === snap.commit ? kept : [],
       profileCurrent: described.length > 0,
@@ -102,7 +104,7 @@ export async function runScanJob(db: Db, scanId: string): Promise<void> {
     write('', 'finished', { state, ...recorded, undetermined: result.undetermined, reasons: result.reasons, modelFailures: result.modelFailures.map((f) => ({ role: f.role, error: f.error })) })
     await writes
     await db.update(scans).set({
-      state, phase: 'record', tokensUsed: result.tokens, finishedAt: new Date(), updatedAt: new Date(),
+      state, phase: 'record', tokensUsed: before + result.tokens, finishedAt: new Date(), updatedAt: new Date(),
       profileSnapshot: { facts: result.profileFacts, notes: result.profileNotes || saved.notes },
       error: result.modelFailures.length && result.undetermined.length ? `The AI provider failed during the scan: ${result.modelFailures[0]!.error}` : null,
     }).where(eq(scans.id, scanId))

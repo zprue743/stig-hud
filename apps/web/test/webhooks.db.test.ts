@@ -160,16 +160,17 @@ test('a GitHub App delivery finds its connection by the signature', async () => 
   expect(await scansOf(s.repositoryId)).toHaveLength(1)
 })
 
-test('where webhooks do not arrive, the scheduled check treats a new head of the default branch like a push', async () => {
+test('where webhooks do not arrive, or have stopped arriving, the scheduled check treats a new head of the default branch like a push', async () => {
   const s = await setup()
   heads['7'] = SHA
   expect(await checkBranches(db())).toBe(1)
   expect(await scansOf(s.repositoryId)).toMatchObject([{ trigger: 'push', ref: SHA }])
   expect(await checkBranches(db())).toBe(0) // the same head: nothing new
-  // A connection that receives webhooks is not asked.
+  // A connection that has received webhooks is asked too: they may have stopped.
   await db().update(codeHosts).set({ webhookMode: 'webhook' })
+  await db().update(scans).set({ state: 'completed' })
   heads['7'] = HEAD
-  expect(await checkBranches(db())).toBe(0)
+  expect(await checkBranches(db())).toBe(1)
 })
 
 test('the scheduled check carries on past a repository the host refuses', async () => {

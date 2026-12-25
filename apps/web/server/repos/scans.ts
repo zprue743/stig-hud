@@ -383,7 +383,7 @@ export async function resumeInterruptedScans(db: Db, now: Date = new Date()): Pr
       continue
     }
     // Guarded on the count, so two replicas noticing the same scan queue it once.
-    const claimed = await db.update(scans).set({ state: 'queued', phase: null, counters: {}, tokensUsed: 0, error: null, heartbeatAt: null, interruptions: scan.interruptions + 1, updatedAt: new Date() })
+    const claimed = await db.update(scans).set({ state: 'queued', phase: null, counters: {}, error: null, heartbeatAt: null, interruptions: scan.interruptions + 1, updatedAt: new Date() })
       .where(and(eq(scans.id, scan.id), eq(scans.state, 'running'), eq(scans.interruptions, scan.interruptions))).returning({ id: scans.id })
     if (!claimed.length) continue
     // The answers recorded before the cut stay: the next run is given them and does not pay for those rules again.
