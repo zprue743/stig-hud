@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm'
 import {
-  boolean, customType, date, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid,
+  boolean, customType, date, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid, type AnyPgColumn,
 } from 'drizzle-orm/pg-core'
 import { v7 as uuidv7 } from 'uuid'
 
@@ -269,9 +269,17 @@ export const scans = pgTable('scans', {
   packHash: text('pack_hash'),
   profileSnapshot: jsonb('profile_snapshot'),
   error: text('error'),
+  /** The coding agent behind a scan or a review, as it named itself. Null when a person or a trigger started it. */
+  agentName: text('agent_name'),
+  /** The API token the agent used. */
+  agentTokenId: uuid('agent_token_id').references((): AnyPgColumn => apiTokens.id, { onDelete: 'set null' }),
+  /** An agent's own ID for one sitting, so the answers of one review are one entry. */
+  agentReviewId: uuid('agent_review_id'),
   startedBy: uuid('started_by').references(() => users.id, { onDelete: 'set null' }),
   finishedAt: ts('finished_at'),
-}, (t) => [index('scans_repo_idx').on(t.repositoryId, t.createdAt)])
+}, (t) => [index('scans_repo_idx').on(t.repositoryId, t.createdAt), index('scans_agent_review_idx').on(t.agentReviewId),
+  // One unfinished scan for each token and repository: an agent that asks twice at once does not pay twice.
+  uniqueIndex('scans_agent_active_uq').on(t.agentTokenId, t.repositoryId).where(sql`${t.state} in ('queued', 'running')`)])
 
 export const scanEvents = pgTable('scan_events', {
   ...base,
@@ -352,6 +360,8 @@ export const apiTokens = pgTable('api_tokens', {
   tokenHash: text('token_hash').notNull().unique(),
   /** The last four characters, so a person can tell their tokens apart. */
   hint: text('hint').notNull(),
+  /** Whether an agent may start scans with it. Scans spend the AI provider's credits, so this is off unless its owner turns it on. */
+  canStartScans: boolean('can_start_scans').notNull().default(false),
   expiresAt: ts('expires_at').notNull(),
   lastUsedAt: ts('last_used_at'),
   revokedAt: ts('revoked_at'),

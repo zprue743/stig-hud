@@ -1,3 +1,5 @@
+import { fileURLToPath } from 'node:url'
+
 export default defineNuxtConfig({
   compatibilityDate: '2026-12-01',
   devtools: { enabled: false },
@@ -16,7 +18,11 @@ export default defineNuxtConfig({
       ],
     },
   },
-  nitro: { preset: 'node-server' },
+  nitro: {
+    preset: 'node-server',
+    // The MCP server as one file, for people who connect a coding agent to this ASTRA (API tokens page).
+    publicAssets: [{ dir: fileURLToPath(new URL('../../packages/mcp/dist', import.meta.url)), baseURL: '/downloads', maxAge: 0 }],
+  },
   typescript: { strict: true },
   // A link's page is fetched when the pointer or focus reaches it, not as soon as it is on screen:
   // a page with many links would otherwise download scripts nobody asked for (the first-load budget).

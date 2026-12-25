@@ -589,12 +589,21 @@ The scan loads the family skill as the worker's instructions. The same directory
 | `list_benchmarks` | Benchmarks and versions in the library. |
 | `search_rules` | Find rules by text, ID, CCI, severity or family. |
 | `get_rule` | Full rule text plus the pack's check method and family. |
+| `get_review_method` | The rule pack's skill for one family, for an agent that reviews by itself. |
 | `get_checklist_summary` | Counts by status and category for a repository. |
 | `list_items` | Items filtered by status, category or pending proposal. |
 | `get_item` | One item with evidence, proposal and history. |
 | `propose_status` | Create a proposal with citations, exactly like a scan does. It goes through the same citation verification and the same human review. |
+| `start_scan`, `stop_scan` | Start a scan, or stop one the same token started. |
+| `list_scans`, `get_scan` | Scans and agent reviews, with progress and results. |
 
 There is no tool that sets a status directly. An outside agent has the same authority as a scan: it can propose.
+
+Starting scans needs a token whose owner turned that on, because a scan spends the AI provider's credits; it is off by default. A token has at most one unfinished scan in a repository, and the installation's token limits hold.
+
+What one agent session proposes on one commit is recorded as one scan with the trigger `agent`, shown on the Scans page as an agent review. Later scans never compare with it.
+
+The running app serves the built server at `/downloads/astra-mcp.mjs`, and the API tokens page links to it.
 
 ### 12.3 For building ASTRA itself
 

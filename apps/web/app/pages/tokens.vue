@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** A person's own API tokens, for a coding agent that reads the checklist and proposes answers (spec 12.2). */
-interface Token { id: string; name: string; hint: string; createdAt: string; expiresAt: string; lastUsedAt: string | null }
+interface Token { id: string; name: string; hint: string; canStartScans: boolean; createdAt: string; expiresAt: string; lastUsedAt: string | null }
 useHead({ title: 'API tokens' })
 const api = useApi()
 const { when, mounted } = useWhen()
@@ -10,6 +10,7 @@ const { data: tokens, refresh } = await useFetch<Token[]>('/api/tokens', { defau
 const name = ref('')
 const days = ref('90')
 const dayOptions = [{ value: '30', label: '30 days' }, { value: '90', label: '90 days' }, { value: '365', label: 'One year' }]
+const canStartScans = ref(false)
 const busy = ref(false)
 const error = ref('')
 const made = ref<{ name: string; token: string } | null>(null)
@@ -23,8 +24,9 @@ async function create() {
   error.value = ''
   copied.value = false
   try {
-    made.value = await api<{ name: string; token: string }>('/api/tokens', { method: 'POST', body: { name: name.value.trim(), expiresInDays: Number(days.value) } })
+    made.value = await api<{ name: string; token: string }>('/api/tokens', { method: 'POST', body: { name: name.value.trim(), expiresInDays: Number(days.value), canStartScans: canStartScans.value } })
     name.value = ''
+    canStartScans.value = false
     await refresh()
   } catch (e) { error.value = errorText(e) } finally { busy.value = false }
 }
@@ -46,6 +48,7 @@ async function revoke() {
     await refresh()
   } catch (e) { error.value = errorText(e) } finally { revokeBusy.value = false; revokeOpen.value = false }
 }
+const command = computed(() => `claude mcp add --env ASTRA_URL=${origin.value} --env ASTRA_TOKEN=astra_... --transport stdio astra -- node /path/to/astra-mcp.mjs`)
 const config = computed(() => JSON.stringify({ mcpServers: { astra: { command: 'node', args: ['/path/to/astra-mcp.mjs'], env: { ASTRA_URL: origin.value, ASTRA_TOKEN: 'astra_...' } } } }, null, 2))
 </script>
 
@@ -54,7 +57,7 @@ const config = computed(() => JSON.stringify({ mcpServers: { astra: { command: '
     <div class="page-head">
       <div>
         <h1>API tokens</h1>
-        <p class="lede">Lets a coding agent read your checklists and propose answers as you. It cannot accept a proposal or set a status.</p>
+        <p class="lede">Lets a coding agent read your checklists and propose answers as you. It cannot accept a proposal or set a status, and it starts scans only if you allow it.</p>
       </div>
     </div>
 
@@ -77,6 +80,10 @@ const config = computed(() => JSON.stringify({ mcpServers: { astra: { command: '
         </div>
         <AppSelect v-model="days" :options="dayOptions" label="Stops working after" />
         <GhostButton class="btn" data-variant="primary" type="submit" :loading="busy">Make token</GhostButton>
+        <label class="allow">
+          <GhostCheckbox v-model="canStartScans" />
+          <span>May start scans<span class="muted hint">Scans spend the AI provider's credits. Leave this off if the agent only reviews code itself.</span></span>
+        </label>
       </form>
       <p v-if="error" class="error-text" role="alert">{{ error }}</p>
     </section>
@@ -86,11 +93,12 @@ const config = computed(() => JSON.stringify({ mcpServers: { astra: { command: '
       <p v-if="tokens.length === 0" class="muted">You have no tokens.</p>
       <div v-else class="table-scroll">
         <table class="plain">
-          <thead><tr><th>Name</th><th>Token</th><th>Made</th><th>Last used</th><th>Expires</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
+          <thead><tr><th>Name</th><th>Token</th><th>Scans</th><th>Made</th><th>Last used</th><th>Expires</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
           <tbody>
             <tr v-for="t in tokens" :key="t.id">
               <th scope="row">{{ t.name }}</th>
               <td class="mono"><span aria-hidden="true">{{ maskedToken(t.hint) }}</span><span class="visually-hidden">ends in {{ t.hint }}</span></td>
+              <td>{{ t.canStartScans ? 'May start' : 'No' }}</td>
               <td>{{ when(t.createdAt) }}</td>
               <td>{{ t.lastUsedAt ? when(t.lastUsedAt) : 'Never' }}</td>
               <td><template v-if="mounted">{{ expiresIn(t.expiresAt, Date.now()) }}<span class="muted exact">{{ when(t.expiresAt) }}</span></template><template v-else>{{ when(t.expiresAt) }}</template></td>
@@ -103,7 +111,12 @@ const config = computed(() => JSON.stringify({ mcpServers: { astra: { command: '
 
     <section class="panel" aria-labelledby="use-h">
       <h2 id="use-h">Connect a coding agent</h2>
-      <p class="how">Build the MCP server once with <code>pnpm --filter @astra/mcp build</code>, then register it with your agent:</p>
+      <ol class="steps">
+        <li><a href="/downloads/astra-mcp.mjs" download>Download the MCP server</a>. It is one file and needs Node 22 or newer.</li>
+        <li>Register it with your agent, with your token in place of <code>astra_...</code>. In Claude Code:</li>
+      </ol>
+      <pre class="config" tabindex="0" aria-label="Command for Claude Code"><code>{{ command }}</code></pre>
+      <p class="how">Agents that read an <code>mcpServers</code> file:</p>
       <pre class="config" tabindex="0" aria-label="Example agent configuration"><code>{{ config }}</code></pre>
       <p class="how muted">Keep the token out of files you commit. Every citation is checked against the code, and a reviewer decides.</p>
     </section>
@@ -121,6 +134,9 @@ const config = computed(() => JSON.stringify({ mcpServers: { astra: { command: '
 .token { flex: 1 1 320px; }
 .new { align-items: end; }
 .grow { flex: 1 1 240px; }
+.allow { display: flex; gap: 8px; align-items: baseline; flex: 1 1 100%; cursor: pointer; }
+.allow .hint { display: block; font-size: 13px; }
+.steps { margin: 0 0 10px; padding-left: 20px; display: grid; gap: 4px; }
 .how { max-width: 78ch; margin: 0 0 10px; }
 .config { margin: 0 0 10px; padding: 12px; border: 1px solid var(--astra-line); border-radius: var(--astra-radius-control); background: var(--astra-ground); overflow-x: auto; }
 td.right { text-align: right; }

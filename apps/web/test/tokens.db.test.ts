@@ -1,8 +1,11 @@
 import { and, eq } from 'drizzle-orm'
+import { loadPack } from '@astra/ai'
 import { afterEach, expect, test } from 'vitest'
+import path from 'node:path'
 import { accessGrants, apiTokens, checklistItems, codeHosts, proposals, repositories, scans, users } from '../server/db/schema'
 import { setAgentDeps } from '../server/repos/agent-proposals'
 import { createChecklist, listItems } from '../server/repos/checklists'
+import { setScanDeps } from '../server/repos/scans'
 import { anonymous, signInAs, type Client } from './helpers/app'
 import { useTestDb } from './helpers/db'
 import { seedBasics, seedTeam } from './helpers/seed'
@@ -13,7 +16,7 @@ const COMMIT = 'c'.repeat(40)
 const SAML = 'V-222400', COOKIE = 'V-222576'
 const FILE = 'const session = {\n  httpOnly: false,\n}\n'
 
-afterEach(() => setAgentDeps({}))
+afterEach(() => { setAgentDeps({}); setScanDeps({}) })
 
 async function setup() {
   const s = await seedBasics(db())
@@ -199,4 +202,100 @@ test('an agent proposal does not become the commit that changed-files scans comp
   const { lastCompletedCommit } = await import('../server/repos/scans')
   const [scan] = await db().select().from(scans)
   expect(await lastCompletedCommit(db(), { ...scan!, id: '00000000-0000-7000-8000-000000000000' })).toBeNull()
+})
+
+const REVIEW = '0198c0de-0000-7000-8000-00000000000a'
+test('the answers of one review are one entry with its counts, even when they arrive at once', async () => {
+  const s = await setup()
+  const person = await signInAs(db(), { teams: { [s.teamId]: 'reviewer' } })
+  const { token, id } = await tokenFor(person)
+  const send = (assessment: unknown, reviewId = REVIEW) => anonymous.send('POST', '/api/proposals', { repositoryId: s.repositoryId, assessment, agent: 'Claude Code', reviewId }, bearer(token))
+  const [a, b] = await Promise.all([send(cookieOpen), send({ ...cookieOpen, groupId: SAML })])
+  expect([a.status, b.status]).toEqual([200, 200])
+  expect(a.body.scanId).toBe(b.body.scanId)
+  // A changed mind about one rule replaces that rule's answer, not the count.
+  const again = await send({ ...cookieOpen, status: 'not_a_finding' })
+  expect(again.body.scanId).toBe(a.body.scanId)
+
+  const list = await person.get(`/api/scans?repositoryId=${s.repositoryId}`)
+  expect(list.body).toHaveLength(1)
+  expect(list.body[0]).toMatchObject({ trigger: 'agent', agentName: 'Claude Code', agentTokenId: id, tokensUsed: 0, counters: { planned: 2, open: 1, notAFinding: 1 } })
+  expect([...list.body[0].scope.groupIds].sort()).toEqual([SAML, COOKIE])
+  const view = await person.get(`/api/scans/${a.body.scanId}`)
+  expect(view.body.summary).toMatchObject({ proposals: 2, manualReview: 0 })
+  expect((await person.get(`/api/scans/${a.body.scanId}/events`)).body.events.filter((e: { kind: string }) => e.kind === 'answer')).toHaveLength(3)
+
+  expect((await send(cookieOpen, '0198c0de-0000-7000-8000-00000000000b')).body.scanId).not.toBe(a.body.scanId)
+})
+
+test('another person cannot add to a review by sending its ID', async () => {
+  const s = await setup()
+  const one = await signInAs(db(), { teams: { [s.teamId]: 'reviewer' } })
+  const two = await signInAs(db(), { teams: { [s.teamId]: 'reviewer' } })
+  const body = { repositoryId: s.repositoryId, assessment: cookieOpen, reviewId: REVIEW }
+  const first = await one.send('POST', '/api/proposals', body)
+  expect((await two.send('POST', '/api/proposals', body)).body.scanId).not.toBe(first.body.scanId)
+})
+
+test('a token starts scans only when its owner allowed it, one at a time, and stops only its own', async () => {
+  const s = await setup()
+  const queued: string[] = []
+  const pack = await loadPack(path.join(import.meta.dirname, '../../../packs/asd'))
+  const role = { model: {} as never, label: 'Lab, small' }
+  setScanDeps({ enqueue: async (id) => { queued.push(id) }, pack: async () => pack, models: async () => ({ profile: role, assess: role, verify: role }) })
+  const person = await signInAs(db(), { teams: { [s.teamId]: 'reviewer' } })
+  const plain = await tokenFor(person, 'plain')
+  const allowed = await tokenFor(person, 'scanner', { canStartScans: true })
+  expect((await person.get('/api/tokens')).body.map((t: { name: string; canStartScans: boolean }) => [t.name, t.canStartScans]).sort()).toEqual([['plain', false], ['scanner', true]])
+  const scan = (token: string, over: Record<string, unknown> = {}) => anonymous.send('POST', '/api/scans', { repositoryId: s.repositoryId, scope: [COOKIE], agent: 'Claude Code', tokenBudget: 50_000_000, ...over }, bearer(token))
+
+  const refused = await scan(plain.token)
+  expect(refused.status).toBe(403)
+  expect(refused.body.statusMessage).toMatch(/may not start scans/)
+  expect((await scan(allowed.token, { scope: 'changed' })).status).toBe(409)
+  expect(queued).toEqual([])
+
+  const both = await Promise.all([scan(allowed.token), scan(allowed.token)])
+  expect(both.map((r) => r.status).sort()).toEqual([200, 409])
+  expect(queued).toHaveLength(1)
+  const [row] = await db().select().from(scans)
+  expect(row).toMatchObject({ trigger: 'manual', agentName: 'Claude Code', agentTokenId: allowed.id, startedBy: person.userId, scope: { kind: 'rules', groupIds: [COOKIE] } })
+  expect(row!.tokenBudget).toBeLessThan(50_000_000)
+
+  const own = await person.send('POST', '/api/scans', { repositoryId: s.repositoryId, scope: [COOKIE], agent: 'Not an agent' })
+  expect((await db().select().from(scans).where(eq(scans.id, own.body.id)))[0]).toMatchObject({ agentName: null, agentTokenId: null })
+  const stop = (token: string, id: string) => anonymous.send('POST', `/api/scans/${id}/stop`, {}, bearer(token))
+  expect((await stop(allowed.token, own.body.id)).status).toBe(403)
+  expect((await stop(plain.token, row!.id)).status).toBe(403)
+  expect((await stop(allowed.token, row!.id)).status).toBe(200)
+  expect((await scan(allowed.token)).status).toBe(200)
+})
+
+test('a scan that could not be queued is marked failed and does not block the next one', async () => {
+  const s = await setup()
+  const pack = await loadPack(path.join(import.meta.dirname, '../../../packs/asd'))
+  const role = { model: {} as never, label: 'Lab, small' }
+  setScanDeps({ enqueue: async () => { throw new Error('no queue') }, pack: async () => pack, models: async () => ({ profile: role, assess: role, verify: role }) })
+  const person = await signInAs(db(), { teams: { [s.teamId]: 'reviewer' } })
+  const { token } = await tokenFor(person, 'scanner', { canStartScans: true })
+  for (let i = 0; i < 2; i++) expect((await anonymous.send('POST', '/api/scans', { repositoryId: s.repositoryId, scope: [COOKIE] }, bearer(token))).status).toBe(500)
+  expect((await db().select({ state: scans.state }).from(scans)).map((r) => r.state)).toEqual(['failed', 'failed'])
+})
+
+test('a viewer\'s token cannot start a scan even when allowed to', async () => {
+  const s = await setup()
+  const viewer = await signInAs(db(), { teams: { [s.teamId]: 'viewer' } })
+  const { token } = await tokenFor(viewer, 'v', { canStartScans: true })
+  expect((await anonymous.send('POST', '/api/scans', { repositoryId: s.repositoryId, scope: [COOKIE] }, bearer(token))).status).toBe(403)
+})
+
+test('the review method of a family can be read, and an unknown one is refused with the choices', async () => {
+  const s = await setup()
+  const person = await signInAs(db(), { teams: { [s.teamId]: 'viewer' } })
+  const { token } = await tokenFor(person)
+  const r = await anonymous.get('/api/library/skills/asd-session-management', bearer(token))
+  expect(r.body.text).toContain('# Sessions')
+  const missing = await anonymous.get('/api/library/skills/nope', bearer(token))
+  expect(missing.status).toBe(404)
+  expect(missing.body.statusMessage).toContain('asd-session-management')
 })
