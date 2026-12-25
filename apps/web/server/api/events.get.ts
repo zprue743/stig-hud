@@ -1,7 +1,7 @@
 import { getQuery, getRequestHeader, setResponseHeaders } from 'h3'
 import { definePolicy } from '../utils/access'
 import { loadAccess } from '../utils/auth'
-import { eventsAfter, startBus, subscribe, type LiveEvent } from '../utils/bus'
+import { eventId, eventsAfter, startBus, subscribe, type LiveEvent } from '../utils/bus'
 
 const HEARTBEAT_MS = 20_000
 
@@ -12,8 +12,7 @@ const HEARTBEAT_MS = 20_000
  */
 export default definePolicy('signed_in', async (event, ctx) => {
   await startBus()
-  const given = getRequestHeader(event, 'last-event-id') ?? String(getQuery(event).lastEventId ?? '')
-  const lastId = /^\d+$/.test(given) ? Number(given) : null
+  const lastId = getRequestHeader(event, 'last-event-id') || String(getQuery(event).lastEventId ?? '')
   setResponseHeaders(event, {
     'content-type': 'text/event-stream; charset=utf-8',
     'cache-control': 'no-cache, no-transform',
@@ -31,9 +30,9 @@ export default definePolicy('signed_in', async (event, ctx) => {
       const write = (text: string) => { if (open) controller.enqueue(encoder.encode(text)) }
       const send = (e: LiveEvent, id: number) => {
         const { teamId: _teamId, ...body } = e
-        write(`id: ${id}\ndata: ${JSON.stringify(body)}\n\n`)
+        write(`id: ${eventId(id)}\ndata: ${JSON.stringify(body)}\n\n`)
       }
-      const resync = (id: number) => write(`id: ${id}\nevent: resync\ndata: {}\n\n`)
+      const resync = (id: number) => write(`id: ${eventId(id)}\nevent: resync\ndata: {}\n\n`)
       const close = () => {
         if (!open) return
         open = false
@@ -58,7 +57,7 @@ export default definePolicy('signed_in', async (event, ctx) => {
       cleanup = () => { unsubscribe(); clearInterval(beat) }
 
       write('retry: 3000\n: connected\n\n')
-      if (lastId !== null) {
+      if (lastId) {
         const missed = eventsAfter(lastId)
         if (missed === 'resync') resync(0)
         else for (const m of missed) if (mine(m.event)) send(m.event, m.id)

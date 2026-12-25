@@ -6,8 +6,9 @@ import { accessGrants, groupMappings, invitations, teams, users } from '../db/sc
 import { getSettings } from '../repos/settings'
 import { tokenOwner } from '../repos/tokens'
 import { audit } from './audit'
+import { publish } from './bus'
 import { oidcSignIn, type AuthMode } from './config'
-import { ForbiddenError } from './errors'
+import { SignInRefusedError } from './errors'
 import { appSession } from './session'
 
 export interface SessionUser { id: string; login: string; name: string; email: string; isAdmin: boolean }
@@ -78,15 +79,24 @@ export async function allGroupMappings(db: Db): Promise<GroupMapping[]> {
   return out
 }
 
+/** Takes away the admin flag and every role that came from identity-provider groups, and closes what is open with them. */
+async function dropGroupAccess(db: Db, userId: string): Promise<void> {
+  await db.transaction(async (tx) => {
+    await tx.update(users).set({ isAdmin: false }).where(eq(users.id, userId))
+    await tx.delete(accessGrants).where(and(eq(accessGrants.userId, userId), eq(accessGrants.source, 'group')))
+    await publish(tx, { type: 'settings.changed', teamId: null, area: 'roles' })
+  })
+}
+
 /**
  * Decides whether an identity that just proved itself may come in, and records it.
- * Returns the user ID, or throws ForbiddenError with words the sign-in page can show.
+ * Returns the user ID, or throws SignInRefusedError with words the sign-in page can show.
  */
 export async function signIn(db: Db, identity: Identity, mode: AuthMode): Promise<string> {
   const [existing] = await db.select().from(users).where(eq(users.subject, identity.subject))
-  const refuse = async (reason: string, message: string): Promise<never> => {
+  const refuse = async (reason: SignInRefusedError['reason'], message: string): Promise<never> => {
     await audit(db, existing?.id ?? 'system', 'sign_in.refused', identity.login, { reason, mode })
-    throw new ForbiddenError(message)
+    throw new SignInRefusedError(reason, message)
   }
   if (existing && !existing.active) await refuse('deactivated', 'This account has been deactivated. Ask an ASTRA admin.')
 
@@ -99,6 +109,8 @@ export async function signIn(db: Db, identity: Identity, mode: AuthMode): Promis
       ? await db.select({ id: accessGrants.id }).from(accessGrants).where(and(eq(accessGrants.userId, existing.id), eq(accessGrants.source, 'manual')))
       : []
     if (!g.isAdmin && g.grants.length === 0 && manual.length === 0) {
+      // Sessions and tokens this person still holds must not keep what the groups gave.
+      if (existing) await dropGroupAccess(db, existing.id)
       await refuse('no_mapped_group', 'You are signed in to the identity provider, but none of your groups has access to ASTRA. Ask an ASTRA admin.')
     }
     userId = await db.transaction(async (tx) => {

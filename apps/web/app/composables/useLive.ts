@@ -20,7 +20,8 @@ const HIDDEN_CLOSE_MS = 5 * 60_000
 const handlers = new Set<Handler>()
 const connected = ref(false)
 let source: EventSource | null = null
-let everOpened = false
+/** What the page already shows, as a position in the event stream. Empty when that is not known. */
+let seen = ''
 let hiddenTimer: ReturnType<typeof setTimeout> | undefined
 let watching = false
 
@@ -28,13 +29,18 @@ const resyncAll = () => { for (const h of handlers) h.onEvent({ type: 'resync' }
 
 function open() {
   if (source || handlers.size === 0) return
-  const s = new EventSource('/api/events')
+  // The server first sends whatever happened after `seen`: a page is drawn before its stream is open.
+  const from = seen
+  const s = new EventSource(from ? `/api/events?lastEventId=${encodeURIComponent(from)}` : '/api/events')
+  let opened = false
   source = s
   s.onopen = () => {
     connected.value = true
     // After a drop the server replays what it still remembers; reloading as well covers anything older.
-    if (everOpened) resyncAll()
-    everOpened = true
+    if (opened || !from) resyncAll()
+    opened = true
+    // A stream opened later, after this one was closed, has no known position.
+    seen = ''
   }
   s.onmessage = (m) => {
     let e: LiveMessage
@@ -64,10 +70,12 @@ function onVisibility() {
 
 export function useLive(types: LiveType[], onEvent: (e: LiveMessage) => void): { connected: Ref<boolean> } {
   const handler: Handler = { types: new Set(types), onEvent }
+  const { boot } = useSession()
   onMounted(() => {
     handlers.add(handler)
     if (!watching) {
       watching = true
+      seen = boot.value?.live ?? ''
       document.addEventListener('visibilitychange', onVisibility)
     }
     open()

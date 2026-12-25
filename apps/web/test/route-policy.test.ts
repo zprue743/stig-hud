@@ -22,7 +22,7 @@ test('every route declares the action it needs, or is on the public list', () =>
     const src = readFileSync(r.file, 'utf8')
     const name = path.relative(path.join(import.meta.dirname, '..'), r.file)
     if (PUBLIC.has(key)) {
-      if (!/export default definePublic\(/.test(src)) wronglyPublic.push(name)
+      if (!/export default (definePublic|defineSignIn)\(/.test(src)) wronglyPublic.push(name)
     } else if (!/export default definePolicy\(\s*'[\w.]+'/.test(src)) unguarded.push(`${key} (${name})`)
   }
   expect(unguarded).toEqual([])

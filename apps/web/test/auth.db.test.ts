@@ -105,7 +105,9 @@ test('GitHub sign-in: the callback exchanges the code, signs the person in and s
     throw new Error(`unexpected fetch ${u}`)
   }))
   const wrong = await anonymous.get('/auth/github?code=abc&state=nope', { cookie })
-  expect(wrong.status).toBe(400)
+  expect(wrong.headers.get('location')).toBe('/login?error=expired')
+  // Pressing Cancel on GitHub must not start the sign-in again: that would go round in circles.
+  expect((await anonymous.get('/auth/github?error=access_denied&state=nope', { cookie })).headers.get('location')).toBe('/login?error=cancelled')
   const back = await anonymous.get(`/auth/github?code=abc&state=${state}`, { cookie })
   expect(back.status).toBe(302)
   expect(back.headers.get('location')).toBe('/')
