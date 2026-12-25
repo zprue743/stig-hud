@@ -26,6 +26,7 @@ function fakeApi(over: Partial<Record<string, unknown>> = {}) {
     'POST /api/proposals': { outcome: 'proposed', proposalId: 'p-1', scanId: 'scan-1', commit: 'abc', message: 'Proposed. A reviewer decides whether to accept it.' },
     'GET /api/library/skills/asd-session-management': { name: 'asd-session-management', text: '# Sessions' },
     'POST /api/scans': { id: SCAN },
+    'GET /api/scans/options': { ready: true, notReadyReason: null, models: { profile: 'Model A', assess: 'Model A', verify: 'Model B' }, defaultTokenBudget: 200_000, rules: [{ groupId: 'V-222576', evaluated: true }, { groupId: 'V-222577', evaluated: true }, { groupId: 'V-222578', evaluated: false }] },
     [`POST /api/scans/${SCAN}/stop`]: { ok: true },
     'GET /api/scans': [scan, { ...scan, id: 'review', trigger: 'agent', agentName: 'Some agent' }],
     [`GET /api/scans/${SCAN}`]: { ...scan, proposals: [{ groupId: 'V-222576', status: 'open', confidence: 'high', state: 'pending' }], summary: { proposals: 1, undetermined: ['V-222577'], reasons: { 'V-222577': 'budget' } } },
@@ -102,7 +103,8 @@ test('a repository is named by its path, and its active checklist is the one rea
   const { call } = await connect(api)
   const r = await call('get_checklist_summary', { repository: 'acme/payments' })
   expect(r.json).toMatchObject({ repository: 'acme/payments', benchmark: 'V6R5', total: 286, byStatus: { open: 3, not_reviewed: 283 }, byCategory: { 'CAT I': { open: 1, not_reviewed: 30 } }, waitingForAPerson: 1, url: `https://astra.test/repos/${REPO}` })
-  expect(calls.map((c) => c.path)).toEqual(['/api/repositories', '/api/checklists', `/api/checklists/${LIST}/summary`, `/api/checklists/${LIST}/items`])
+  expect(calls.map((c) => c.path)).toEqual(['/api/repositories', '/api/checklists', `/api/checklists/${LIST}/summary`, `/api/checklists/${LIST}/items`, '/api/scans/options'])
+  expect(r.json).toMatchObject({ notEvaluated: 1, scans: { ready: true, models: { assess: 'Model A', verify: 'Model B' }, tokenLimit: 200_000 } })
   expect(calls[1]!.query).toEqual({ repositoryId: REPO })
 })
 
@@ -119,7 +121,15 @@ test('list_items filters by status, category and pending proposal', async () => 
   const { call } = await connect(api)
   const r = await call('list_items', { repository: REPO, status: ['open', 'not_reviewed'], category: ['CAT I', 'CAT II'], pendingProposal: true })
   expect(r.json).toEqual({ total: 1, items: [{ groupId: 'V-222576', stigId: 'APSC-DV-002210', category: 'CAT II', status: 'open', title: 'Cookies' }] })
-  expect(calls.at(-1)).toEqual({ method: 'GET', path: `/api/checklists/${LIST}/items`, query: { status: 'open,not_reviewed', severity: 'high,medium', proposed: '1' } })
+  expect(calls.at(-2)).toEqual({ method: 'GET', path: `/api/checklists/${LIST}/items`, query: { status: 'open,not_reviewed', severity: 'high,medium', proposed: '1' } })
+})
+
+test('list_items tells a rule nobody evaluated from one a scan could not decide', async () => {
+  const row = (groupId: string) => ({ id: groupId, groupId, stigId: 'S', title: 'T', severity: 'medium', status: 'not_reviewed', needsDecision: false, needsRereview: false, proposal: null })
+  const { call } = await connect(fakeApi({ [`GET /api/checklists/${LIST}/items`]: [row('V-222577'), row('V-222578')] }).api)
+  const all = (await call('list_items', { repository: REPO })).json as { items: Record<string, unknown>[] }
+  expect(all.items.map((i) => [i.groupId, i.evaluatedBefore])).toEqual([['V-222577', true], ['V-222578', undefined]])
+  expect((await call('list_items', { repository: REPO, notEvaluated: true })).json).toMatchObject({ total: 1, items: [{ groupId: 'V-222578' }] })
 })
 
 test('get_item finds the item by its rule ID', async () => {
@@ -227,7 +237,7 @@ test('start_scan needs a clear scope, and get_scan reports what came out', async
   expect((await call('start_scan', { repository: REPO, scope: 'full', groupIds: ['V-222576'] })).text).toContain('Nothing was started')
   expect(calls).toEqual([])
   const started = await call('start_scan', { repository: 'acme/payments', scope: 'rules', groupIds: ['V-222576'], tokenLimit: 20_000 })
-  expect(started.json).toMatchObject({ scanId: SCAN, url: `https://astra.test/repos/${REPO}/scans/${SCAN}` })
+  expect(started.json).toMatchObject({ scanId: SCAN, models: { assess: 'Model A' }, url: `https://astra.test/repos/${REPO}/scans/${SCAN}` })
   expect(calls.at(-1)).toMatchObject({ path: '/api/scans', body: { repositoryId: REPO, scope: ['V-222576'], tokenBudget: 20_000, agent: 'test' } })
   expect((await call('get_scan', { scanId: SCAN })).json).toMatchObject({ finished: true, result: { proposals: 1, undecided: 1 }, proposals: [{ groupId: 'V-222576' }], undecided: [{ groupId: 'V-222577', reason: 'budget' }], progress: { planned: 2, assessed: 2 } })
   expect((await call('list_scans', { repository: REPO })).json).toMatchObject([{ kind: 'scan' }, { kind: 'agent_review', agent: 'Some agent' }])

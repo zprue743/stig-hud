@@ -1,6 +1,6 @@
 {
   "name": "@astra/mcp",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "description": "MCP server that lets a coding agent read an ASTRA checklist and propose answers for review",

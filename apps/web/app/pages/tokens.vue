@@ -9,12 +9,12 @@ const { data: tokens, refresh } = await useFetch<Token[]>('/api/tokens', { defau
 
 const name = ref('')
 const days = ref('90')
-const dayOptions = [{ value: '30', label: '30 days' }, { value: '90', label: '90 days' }, { value: '365', label: 'One year' }]
+const dayOptions = [{ value: '1', label: '1 day' }, { value: '30', label: '30 days' }, { value: '90', label: '90 days' }, { value: '365', label: 'One year' }]
 const canStartScans = ref(false)
 const busy = ref(false)
 const error = ref('')
 const made = ref<{ name: string; token: string } | null>(null)
-const copied = ref(false)
+const copied = ref<'token' | 'command' | 'config' | null>(null)
 const origin = ref('https://astra.example.org')
 onMounted(() => { origin.value = window.location.origin })
 
@@ -22,7 +22,7 @@ async function create() {
   if (!name.value.trim()) { error.value = 'Give the token a name, such as the computer or agent that will use it.'; return }
   busy.value = true
   error.value = ''
-  copied.value = false
+  copied.value = null
   try {
     made.value = await api<{ name: string; token: string }>('/api/tokens', { method: 'POST', body: { name: name.value.trim(), expiresInDays: Number(days.value), canStartScans: canStartScans.value } })
     name.value = ''
@@ -30,9 +30,8 @@ async function create() {
     await refresh()
   } catch (e) { error.value = errorText(e) } finally { busy.value = false }
 }
-async function copy() {
-  if (!made.value) return
-  try { await navigator.clipboard.writeText(made.value.token); copied.value = true } catch { copied.value = false }
+async function copy(what: 'token' | 'command' | 'config', text: string) {
+  try { await navigator.clipboard.writeText(text); copied.value = what } catch { copied.value = null }
 }
 
 const revoking = ref<Token | null>(null)
@@ -48,8 +47,10 @@ async function revoke() {
     await refresh()
   } catch (e) { error.value = errorText(e) } finally { revokeBusy.value = false; revokeOpen.value = false }
 }
-const command = computed(() => `claude mcp add --env ASTRA_URL=${origin.value} --env ASTRA_TOKEN=astra_... --transport stdio astra -- node /path/to/astra-mcp.mjs`)
-const config = computed(() => JSON.stringify({ mcpServers: { astra: { command: 'node', args: ['/path/to/astra-mcp.mjs'], env: { ASTRA_URL: origin.value, ASTRA_TOKEN: 'astra_...' } } } }, null, 2))
+// A token just made is filled in, so the command needs only the file's path.
+const shownToken = computed(() => made.value?.token ?? 'astra_...')
+const command = computed(() => `claude mcp add --env ASTRA_URL=${origin.value} --env ASTRA_TOKEN=${shownToken.value} --transport stdio astra -- node /path/to/astra-mcp.mjs`)
+const config = computed(() => JSON.stringify({ mcpServers: { astra: { command: 'node', args: ['/path/to/astra-mcp.mjs'], env: { ASTRA_URL: origin.value, ASTRA_TOKEN: shownToken.value } } } }, null, 2))
 </script>
 
 <template>
@@ -66,7 +67,7 @@ const config = computed(() => JSON.stringify({ mcpServers: { astra: { command: '
       <p>Copy it now. It is not shown again.</p>
       <div class="row tight">
         <input class="input mono token" readonly :value="made.token" aria-label="The new token" @focus="($event.target as HTMLInputElement).select()">
-        <GhostButton class="btn" data-variant="primary" @click="copy">{{ copied ? 'Copied' : 'Copy token' }}</GhostButton>
+        <GhostButton class="btn" data-variant="primary" @click="copy('token', made.token)">{{ copied === 'token' ? 'Copied' : 'Copy token' }}</GhostButton>
         <GhostButton class="btn" @click="made = null">Done</GhostButton>
       </div>
     </div>
@@ -113,11 +114,13 @@ const config = computed(() => JSON.stringify({ mcpServers: { astra: { command: '
       <h2 id="use-h">Connect a coding agent</h2>
       <ol class="steps">
         <li><a href="/downloads/astra-mcp.mjs" download>Download the MCP server</a>. It is one file and needs Node 22 or newer.</li>
-        <li>Register it with your agent, with your token in place of <code>astra_...</code>. In Claude Code:</li>
+        <li>Register it with your agent. Put the full path of the downloaded file in place of <code>/path/to/astra-mcp.mjs</code><template v-if="!made"> and your token in place of <code>astra_...</code></template>. In Claude Code:</li>
       </ol>
       <pre class="config" tabindex="0" aria-label="Command for Claude Code"><code>{{ command }}</code></pre>
+      <GhostButton class="btn copy" data-size="sm" @click="copy('command', command)">{{ copied === 'command' ? 'Copied' : 'Copy command' }}</GhostButton>
       <p class="how">Agents that read an <code>mcpServers</code> file:</p>
       <pre class="config" tabindex="0" aria-label="Example agent configuration"><code>{{ config }}</code></pre>
+      <GhostButton class="btn copy" data-size="sm" @click="copy('config', config)">{{ copied === 'config' ? 'Copied' : 'Copy configuration' }}</GhostButton>
       <p class="how muted">Keep the token out of files you commit. Every citation is checked against the code, and a reviewer decides.</p>
     </section>
 
@@ -138,6 +141,7 @@ const config = computed(() => JSON.stringify({ mcpServers: { astra: { command: '
 .allow .hint { display: block; font-size: 13px; }
 .steps { margin: 0 0 10px; padding-left: 20px; display: grid; gap: 4px; }
 .how { max-width: 78ch; margin: 0 0 10px; }
-.config { margin: 0 0 10px; padding: 12px; border: 1px solid var(--astra-line); border-radius: var(--astra-radius-control); background: var(--astra-ground); overflow-x: auto; }
+.config { margin: 0 0 10px; padding: 12px; border: 1px solid var(--astra-line); border-radius: var(--astra-radius-control); background: var(--astra-ground); white-space: pre-wrap; overflow-wrap: anywhere; }
+.copy { margin: 0 0 16px; }
 td.right { text-align: right; }
 </style>
