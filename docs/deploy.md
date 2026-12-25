@@ -95,7 +95,7 @@ Two optional features need more from the token:
 - **Fix merge requests and the `.stig/` record** write a branch and open a merge request. The token needs the `api` scope and at least the Developer role. ASTRA never pushes to an existing branch and never merges.
 - **Scans on push or on a merge request** need GitLab to tell ASTRA about them. When a team lead turns one on for a repository, ASTRA tries to add a project webhook, which needs the Maintainer role. If the token may not, an admin adds it by hand: **Admin, Code hosts, Webhook** shows the address and the secret token to paste into the project's webhook settings, with push events and merge request events selected. Current GitLab versions also show a signing token for the webhook; paste it into the same place in ASTRA and deliveries are then checked by signature, with a five minute limit on their age, instead of by the plain secret.
 
-GitLab must be able to open HTTPS connections to ASTRA for webhooks to arrive. Where it cannot, nothing needs to change: until a first delivery arrives, ASTRA asks GitLab for the head of the default branch every 15 minutes and treats a new commit like a push. Merge request scans do need the webhook.
+GitLab must be able to open HTTPS connections to ASTRA for webhooks to arrive. Where it cannot, nothing needs to change: ASTRA also asks for the head of the default branch every 15 minutes, on every connection, and treats a commit it has not seen like a push, so one missed delivery is caught too. Merge request scans do need the webhook.
 
 ### Amazon Bedrock without a stored key
 

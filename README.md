@@ -85,7 +85,9 @@ The layout is `packages/core` (STIG parsing, checklist rules, file formats, repo
 
 - The scan pipeline is covered by tests that use a stand-in model. The accuracy evaluation in `eval/` was run against a real model for a 24-rule sample; a full scan of a real repository by a real model has not yet been run.
 - GitHub Enterprise Server and self-managed GitLab are supported by configuration and tested against simulated responses, not against real servers.
-- Amazon Bedrock and the Helm chart are tested with stand-ins and rendered output; neither has been run against a real AWS account or cluster.
+- The Docker image and the Compose setup were built and run as shipped, with the read-only file system and no privileges, and two copies were started at once on one empty database.
+- A Kubernetes 1.33 API server accepted everything the Helm chart installs, and its pod passes the `restricted` pod security level. ASTRA has not yet run on a real cluster.
+- Amazon Bedrock is tested with stand-ins, not against a real AWS account.
 - The POA&M column names follow the general shape of an eMASS POA&M and should be compared with the template your organization uses. They are defined in one place, `POAM_COLUMNS` in `packages/core/src/poam.ts`.
 - Fix drafting and the calls that open pull and merge requests are tested with a stand-in model and simulated GitHub and GitLab responses. No fix has been drafted by a real model, and no request has been opened on a real server.
 - Webhook checks follow GitHub's and GitLab's published formats and are tested with deliveries built by hand; no delivery from a real server has been received.
