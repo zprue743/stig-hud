@@ -70,7 +70,6 @@ const picked = ref<Set<string>>(new Set())
 const previewOpen = ref(false)
 const busy = ref(false)
 const message = ref<{ text: string; tone: 'ok' | 'error' } | null>(null)
-const dragging = ref(false)
 const picker = ref<File[]>([])
 
 async function take(f: File | undefined) {
@@ -93,9 +92,8 @@ async function take(f: File | undefined) {
     busy.value = false
   }
 }
-function onDrop(e: DragEvent) {
-  dragging.value = false
-  void take(e.dataTransfer?.files?.[0])
+function onReject() {
+  message.value = { text: 'Choose one .ckl or .cklb file of up to 25 MB.', tone: 'error' }
 }
 function toggle(groupId: string, on: boolean) {
   const next = new Set(picked.value)
@@ -124,94 +122,95 @@ async function apply() {
 </script>
 
 <template>
-  <div class="page" :data-dragging="dragging || undefined" @dragenter.prevent="dragging = canImport" @dragover.prevent @dragleave.self="dragging = false" @drop.prevent="onDrop">
-    <div class="page-head">
-      <div>
-        <h1>Checklist</h1>
-        <p class="lede"><span class="mono">{{ repo.fullPath }}</span><template v-if="active">, V{{ active.version }}R{{ active.release }}, {{ active.ruleCount }} rules.</template></p>
+  <!-- A checklist file can be dropped anywhere on the page. -->
+  <GhostFileUpload :model-value="picker" accept=".ckl,.cklb,.xml,.json" :max-files="1" :max-file-size="25 * 1024 * 1024" :disabled="busy || !canImport" @update:model-value="(f) => take(f[0])" @reject="onReject">
+    <GhostFileUploadDropzone v-slot="{ dragging }" class="page" :click-to-open="false">
+      <div class="page-head">
+        <div>
+          <h1>Checklist</h1>
+          <p class="lede"><span class="mono">{{ repo.fullPath }}</span><template v-if="active">, V{{ active.version }}R{{ active.release }}, {{ active.ruleCount }} rules.</template></p>
+        </div>
+        <div v-if="active" class="actions">
+          <GhostFileUploadTrigger v-if="canImport" class="btn" data-size="sm">Import a checklist file</GhostFileUploadTrigger>
+          <ExportMenu v-if="canExport" :checklist-id="active.id" />
+        </div>
       </div>
-      <div v-if="active" class="actions">
-        <GhostFileUpload v-if="canImport" :model-value="picker" accept=".ckl,.cklb,.xml,.json" :max-files="1" :max-file-size="25 * 1024 * 1024" :disabled="busy" @update:model-value="(f) => take(f[0])">
-          <GhostFileUploadTrigger class="btn" data-size="sm">Import a checklist file</GhostFileUploadTrigger>
-        </GhostFileUpload>
-        <ExportMenu v-if="canExport" :checklist-id="active.id" />
-      </div>
-    </div>
 
-    <p v-if="dragging" class="notice" role="status">Drop the .ckl or .cklb file to preview what it would change.</p>
-    <p v-if="message" class="notice" :class="{ 'error-text': message.tone === 'error' }" role="status">{{ message.text }}</p>
+      <p v-if="dragging" class="notice" role="status">Drop the .ckl or .cklb file to preview what it would change.</p>
+      <p v-if="message" class="notice" :class="{ 'error-text': message.tone === 'error' }" role="status">{{ message.text }}</p>
 
-    <section class="panel" aria-label="Rules">
-      <div class="row filters">
-        <input v-model="typed" class="input grow" type="search" placeholder="Search by rule ID, STIG ID or title" aria-label="Search rules">
-        <AppSelect v-model="filters.status" :options="statusOptions" label="Status" placeholder="Any status" />
-        <AppSelect v-model="filters.severity" :options="severityOptions" label="Category" placeholder="Any category" />
-        <AppSelect v-model="filters.review" :options="reviewOptions" label="Review state" placeholder="Any review state" />
-        <GhostButton class="btn" :aria-pressed="filters.proposed === '1'" @click="filters.proposed = filters.proposed ? '' : '1'">Has a scan proposal</GhostButton>
-        <GhostButton class="btn" :aria-pressed="filters.regression === 'true'" @click="filters.regression = filters.regression ? '' : 'true'">Regressions</GhostButton>
-        <GhostButton v-if="filters.dueMonth" class="btn" aria-pressed="true" @click="filters.dueMonth = ''">Re-check due in {{ monthName(filters.dueMonth) }}</GhostButton>
-        <GhostButton v-if="filtered" class="btn" @click="clear">Clear</GhostButton>
-      </div>
-      <div v-if="chosen.size" class="row chosen" role="status">
-        <span>{{ chosen.size }} {{ chosen.size === 1 ? 'rule' : 'rules' }} selected</span>
-        <GhostButton class="btn" data-size="sm" data-variant="primary" :loading="scanBusy" @click="scanChosen">Scan selected</GhostButton>
-        <GhostButton class="btn" data-size="sm" @click="chosen = new Set()">Clear the selection</GhostButton>
-      </div>
-      <p class="muted count" aria-live="polite">{{ pending ? 'Loading…' : `${items.length} ${items.length === 1 ? 'rule' : 'rules'}` }}</p>
-      <div class="scroll">
-        <!-- The roles are written out because the rows become a grid on a phone, which would otherwise drop the table semantics. -->
-        <table class="plain rules" role="table">
-          <thead role="rowgroup"><tr role="row"><th role="columnheader">Rule</th><th role="columnheader">Requirement</th><th role="columnheader">Status</th><th role="columnheader">Scan proposes</th><th role="columnheader">Review</th></tr></thead>
-          <tbody role="rowgroup">
-            <tr v-for="i in items" :key="i.id" role="row">
-              <td role="cell" class="c-rule">
-                <div class="rule">
-                  <GhostCheckbox v-if="canScan" :model-value="chosen.has(i.groupId)" :aria-label="`Select ${i.groupId} for a scan`" @update:model-value="(v) => choose(i.groupId, v === true)" />
-                  <NuxtLink :to="`${base}/checklist/${i.groupId}`" class="mono">{{ i.groupId }}</NuxtLink>
-                  <CatBadge :severity="i.severity" />
-                </div>
-              </td>
-              <td role="cell" class="c-title">{{ i.title }}<span class="muted stig mono">{{ i.stigId }}</span></td>
-              <td role="cell" class="c-status"><StatusChip :status="i.status" /></td>
-              <td role="cell" class="c-proposal">
-                <template v-if="i.proposal"><StatusChip :status="i.proposal.status" /><span class="muted due">{{ CONFIDENCE_LABEL[i.proposal.confidence] }}{{ i.proposal.flags.needsCloserLook ? ', needs a closer look' : '' }}</span><span v-if="i.proposal.regression" class="tag" data-tone="warn">Was Not a finding</span></template>
-                <span v-else-if="i.needsDecision" class="tag" data-tone="warn">Needs your decision</span>
-              </td>
-              <td role="cell" class="review c-review">
-                <span v-if="i.reviewState === 'overdue'" class="tag" data-tone="warn">Review overdue</span>
-                <span v-else-if="i.reviewState === 'due_soon'" class="tag">Due soon</span>
-                <span v-else-if="i.needsRereview" class="tag" data-tone="warn">{{ i.rereviewReason === 'rule_changed' ? 'Rule changed' : 'Needs another look' }}</span>
-                <span v-if="i.reviewDueAt && i.status === 'not_a_finding'" class="muted due">{{ day(i.reviewDueAt) }}</span>
-              </td>
-            </tr>
-            <tr v-if="!pending && items.length === 0" role="row"><td role="cell" colspan="5" class="muted c-title">{{ filtered ? 'No rules match these filters.' : 'This checklist has no rules.' }}</td></tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
+      <section class="panel" aria-label="Rules">
+        <div class="row filters">
+          <input v-model="typed" class="input grow" type="search" placeholder="Search by rule ID, STIG ID or title" aria-label="Search rules">
+          <AppSelect v-model="filters.status" :options="statusOptions" label="Status" placeholder="Any status" />
+          <AppSelect v-model="filters.severity" :options="severityOptions" label="Category" placeholder="Any category" />
+          <AppSelect v-model="filters.review" :options="reviewOptions" label="Review state" placeholder="Any review state" />
+          <GhostButton class="btn" :aria-pressed="filters.proposed === '1'" @click="filters.proposed = filters.proposed ? '' : '1'">Has a scan proposal</GhostButton>
+          <GhostButton class="btn" :aria-pressed="filters.regression === 'true'" @click="filters.regression = filters.regression ? '' : 'true'">Regressions</GhostButton>
+          <GhostButton v-if="filters.dueMonth" class="btn" aria-pressed="true" @click="filters.dueMonth = ''">Re-check due in {{ monthName(filters.dueMonth) }}</GhostButton>
+          <GhostButton v-if="filtered" class="btn" @click="clear">Clear</GhostButton>
+        </div>
+        <div v-if="chosen.size" class="row chosen" role="status">
+          <span>{{ chosen.size }} {{ chosen.size === 1 ? 'rule' : 'rules' }} selected</span>
+          <GhostButton class="btn" data-size="sm" data-variant="primary" :loading="scanBusy" @click="scanChosen">Scan selected</GhostButton>
+          <GhostButton class="btn" data-size="sm" @click="chosen = new Set()">Clear the selection</GhostButton>
+        </div>
+        <p class="muted count" aria-live="polite">{{ pending ? 'Loading…' : `${items.length} ${items.length === 1 ? 'rule' : 'rules'}` }}</p>
+        <div class="scroll">
+          <!-- The roles are written out because the rows become a grid on a phone, which would otherwise drop the table semantics. -->
+          <table class="plain rules" role="table">
+            <thead role="rowgroup"><tr role="row"><th role="columnheader">Rule</th><th role="columnheader">Requirement</th><th role="columnheader">Status</th><th role="columnheader">Scan proposes</th><th role="columnheader">Review</th></tr></thead>
+            <tbody role="rowgroup">
+              <tr v-for="i in items" :key="i.id" role="row">
+                <td role="cell" class="c-rule">
+                  <div class="rule">
+                    <GhostCheckbox v-if="canScan" :model-value="chosen.has(i.groupId)" :aria-label="`Select ${i.groupId} for a scan`" @update:model-value="(v) => choose(i.groupId, v === true)" />
+                    <NuxtLink :to="`${base}/checklist/${i.groupId}`" class="mono">{{ i.groupId }}</NuxtLink>
+                    <CatBadge :severity="i.severity" />
+                  </div>
+                </td>
+                <td role="cell" class="c-title">{{ i.title }}<span class="muted stig mono">{{ i.stigId }}</span></td>
+                <td role="cell" class="c-status"><StatusChip :status="i.status" /></td>
+                <td role="cell" class="c-proposal">
+                  <template v-if="i.proposal"><StatusChip :status="i.proposal.status" /><span class="muted due">{{ CONFIDENCE_LABEL[i.proposal.confidence] }}{{ i.proposal.flags.needsCloserLook ? ', needs a closer look' : '' }}</span><span v-if="i.proposal.regression" class="tag" data-tone="warn">Was Not a finding</span></template>
+                  <span v-else-if="i.needsDecision" class="tag" data-tone="warn">Needs your decision</span>
+                </td>
+                <td role="cell" class="review c-review">
+                  <span v-if="i.reviewState === 'overdue'" class="tag" data-tone="warn">Review overdue</span>
+                  <span v-else-if="i.reviewState === 'due_soon'" class="tag">Due soon</span>
+                  <span v-else-if="i.needsRereview" class="tag" data-tone="warn">{{ i.rereviewReason === 'rule_changed' ? 'Rule changed' : 'Needs another look' }}</span>
+                  <span v-if="i.reviewDueAt && i.status === 'not_a_finding'" class="muted due">{{ day(i.reviewDueAt) }}</span>
+                </td>
+              </tr>
+              <tr v-if="!pending && items.length === 0" role="row"><td role="cell" colspan="5" class="muted c-title">{{ filtered ? 'No rules match these filters.' : 'This checklist has no rules.' }}</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
 
-    <ConfirmDialog v-model:open="previewOpen" :title="`Import from ${preview?.fileName ?? 'file'}`" :confirm-label="`Import ${picked.size} ${picked.size === 1 ? 'answer' : 'answers'}`" :busy="busy" @confirm="apply">
-      <template v-if="preview">
-        <p v-if="preview.versionMismatch" class="notice">This file is for V{{ preview.version }}R{{ preview.release }}; the checklist is on V{{ active?.version }}R{{ active?.release }}. Rules are matched by rule ID.</p>
-        <p v-if="preview.unmatched.length" class="muted">{{ preview.unmatched.length }} rules in the file are not in this checklist and will be left out: <span class="mono">{{ preview.unmatched.slice(0, 12).join(', ') }}</span><template v-if="preview.unmatched.length > 12"> and more</template>.</p>
-        <p v-if="preview.changes.length === 0">Nothing in the file differs from the checklist.</p>
-        <ul v-else class="changes">
-          <li v-for="c in preview.changes" :key="c.groupId">
-            <label>
-              <GhostCheckbox :model-value="picked.has(c.groupId)" @update:model-value="(v) => toggle(c.groupId, v === true)" />
-              <span class="mono">{{ c.groupId }}</span>
-              <StatusChip :status="c.from.status" /><span aria-hidden="true">to</span><StatusChip :status="c.to.status" />
-            </label>
-            <span class="muted">{{ c.title }}</span>
-          </li>
-        </ul>
-      </template>
-    </ConfirmDialog>
-  </div>
+      <ConfirmDialog v-model:open="previewOpen" :title="`Import from ${preview?.fileName ?? 'file'}`" :confirm-label="`Import ${picked.size} ${picked.size === 1 ? 'answer' : 'answers'}`" :busy="busy" @confirm="apply">
+        <template v-if="preview">
+          <p v-if="preview.versionMismatch" class="notice">This file is for V{{ preview.version }}R{{ preview.release }}; the checklist is on V{{ active?.version }}R{{ active?.release }}. Rules are matched by rule ID.</p>
+          <p v-if="preview.unmatched.length" class="muted">{{ preview.unmatched.length }} rules in the file are not in this checklist and will be left out: <span class="mono">{{ preview.unmatched.slice(0, 12).join(', ') }}</span><template v-if="preview.unmatched.length > 12"> and more</template>.</p>
+          <p v-if="preview.changes.length === 0">Nothing in the file differs from the checklist.</p>
+          <ul v-else class="changes">
+            <li v-for="c in preview.changes" :key="c.groupId">
+              <label>
+                <GhostCheckbox :model-value="picked.has(c.groupId)" @update:model-value="(v) => toggle(c.groupId, v === true)" />
+                <span class="mono">{{ c.groupId }}</span>
+                <StatusChip :status="c.from.status" /><span aria-hidden="true">to</span><StatusChip :status="c.to.status" />
+              </label>
+              <span class="muted">{{ c.title }}</span>
+            </li>
+          </ul>
+        </template>
+      </ConfirmDialog>
+    </GhostFileUploadDropzone>
+  </GhostFileUpload>
 </template>
 
 <style scoped>
-.page[data-dragging] { outline: 2px dashed var(--astra-accent); outline-offset: 8px; }
+.page[data-state='dragging'] { outline: 2px dashed var(--astra-accent); outline-offset: 8px; }
 .filters { margin-bottom: 8px; }
 .filters .input { flex: 1 1 260px; min-width: 0; }
 .count { margin: 4px 0 8px; font-size: 13px; }

@@ -2,7 +2,7 @@
   "mcpServers": {
     "ghostvue": {
       "command": "npx",
-      "args": ["-y", "-p", "@ghostvue/mcp@0.7.0", "ghostvue-mcp"]
+      "args": ["-y", "-p", "@ghostvue/mcp@0.8.0", "ghostvue-mcp"]
     }
   }
 }

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { GhostProgress, GhostSpinner } from '@ghostvue/vue'
+import { GhostProgress } from '@ghostvue/themes/components'
+import { GhostSpinner } from '@ghostvue/vue'
 import { computed } from 'vue'
 import { useNow } from '../composables/useNow'
 import { elapsed, livePercent, type Live } from '../utils/running'
@@ -18,7 +19,7 @@ const percent = computed(() => livePercent(props.live))
       <span v-if="live.total" class="count">{{ live.done }} of {{ live.total }} {{ live.total === 1 ? 'rule' : 'rules' }}</span>
       <span class="time">{{ now ? elapsed(live.startedAt, now) : '' }}</span>
     </div>
-    <GhostProgress class="live-bar" :label="live.label" :value="percent" :max="100" />
+    <GhostProgress class="live-bar" :label="live.label" :value="percent" :max="100" active />
     <span v-if="live.doing" class="doing" :title="live.doing">{{ live.doing }}</span>
   </div>
 </template>
@@ -31,6 +32,7 @@ const percent = computed(() => livePercent(props.live))
 .count, .time, .doing { color: var(--astra-muted); font-variant-numeric: tabular-nums; }
 .time { margin-left: auto; min-width: 4ch; text-align: right; }
 .doing { font-family: var(--astra-mono); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.live-bar { height: 4px; }
 .live[data-size='row'] .count, .live[data-size='row'] .time { font-size: 12.5px; }
 td > .live { min-width: 280px; }
 .live[data-size='row'] .doing { max-width: 320px; }

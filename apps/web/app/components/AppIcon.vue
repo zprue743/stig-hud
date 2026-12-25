@@ -1,8 +1,7 @@
 <script setup lang="ts">
 /**
- * The small line icons used in the navigation and on icon buttons. GhostVue has no icon component
- * (see ghostvue_feedback.md), so the handful this app needs are drawn here. Always decorative:
- * the control that holds one carries the name.
+ * The small line icons used in the navigation and on icon buttons. GhostIcon draws them; GhostVue
+ * ships no artwork, so the paths live here. Always decorative: the control that holds one carries the name.
  */
 const PATHS = {
   repositories: 'M4 6.5 12 3l8 3.5-8 3.5zM4 12l8 3.5 8-3.5M4 17.5 12 21l8-3.5',
@@ -26,11 +25,9 @@ defineProps<{ name: IconName; size?: number }>()
 </script>
 
 <template>
-  <svg class="app-icon" :width="size ?? 18" :height="size ?? 18" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-    <path :d="PATHS[name]" />
-  </svg>
+  <GhostIcon class="app-icon" :path="PATHS[name]" :width="size ?? 18" :height="size ?? 18" />
 </template>
 
 <style scoped>
-.app-icon { flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.app-icon { flex: none; stroke-width: 1.6; }
 </style>
