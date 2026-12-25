@@ -4,6 +4,7 @@ import path from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { pack } from 'tar-stream'
 import { describe, expect, it } from 'vitest'
+import { compareCommits, touchedPaths } from '../server/codehost/compare'
 import { createGitHubHost, githubApiUrl } from '../server/codehost/github'
 import { fetchSnapshot } from '../server/codehost/snapshot'
 import { CodeHostError, type RepoRef } from '../server/codehost/types'
@@ -77,14 +78,23 @@ describe('GitHub host', () => {
 
   it('maps a comparison to files and commits', async () => {
     const f = fake(() => ({ json: {
-      files: [{ filename: 'a.ts', status: 'modified' }, { filename: 'b.ts', status: 'added' }, { filename: 'c.ts', status: 'removed' }, { filename: 'd.ts', status: 'renamed' }, { filename: 'e.ts', status: 'changed' }],
+      files: [{ filename: 'a.ts', status: 'modified' }, { filename: 'b.ts', status: 'added' }, { filename: 'c.ts', status: 'removed' }, { filename: 'd.ts', status: 'renamed', previous_filename: 'old-d.ts' }, { filename: 'e.ts', status: 'changed' }],
       commits: [{ sha: 's1', commit: { message: 'Fix session timeout', author: { name: 'R. Alvarez', date: '2026-12-01T10:00:00Z' } } }],
     } }))
     const host = createGitHubHost({ baseUrl: 'https://github.com', token: 't' }, f.impl)
     const c = await host.compare(repo, 'old', 'new')
     expect(c.files.map((x) => x.status)).toEqual(['modified', 'added', 'removed', 'renamed', 'modified'])
+    expect(c.incomplete).toBe(false)
+    expect(touchedPaths(c)).toEqual(['a.ts', 'b.ts', 'c.ts', 'old-d.ts', 'd.ts', 'e.ts'])
     expect(c.commits).toEqual([{ sha: 's1', author: 'R. Alvarez', date: '2026-12-01T10:00:00Z', message: 'Fix session timeout', paths: [] }])
     expect(f.calls[0]!.url).toContain('/repos/acme/payments-api/compare/old...new')
+  })
+
+  it('says when a comparison has as many files as GitHub ever lists, so more may have changed', async () => {
+    const f = fake(() => ({ json: { files: Array.from({ length: 300 }, (_, i) => ({ filename: `f${i}.ts`, status: 'modified' })), commits: [] } }))
+    const host = createGitHubHost({ baseUrl: 'https://github.com', token: 't' }, f.impl)
+    expect((await host.compare(repo, 'old', 'new')).incomplete).toBe(true)
+    await expect(compareCommits(host, repo, 'old', 'new')).rejects.toMatchObject({ code: 'too_large' })
   })
 
   it('maps failures to error codes', async () => {

@@ -1,6 +1,7 @@
 import type { Assessment, ParsedRule } from '@astra/core'
 import { tool, type ToolSet } from 'ai'
 import { z } from 'zod'
+import { searchFiles } from './search'
 import { WorkspaceError, type Workspace } from './workspace'
 
 export const MAX_READ_LINES = 400
@@ -75,36 +76,18 @@ export function buildRepoTools(ctx: RepoToolsContext): ToolSet {
       description: `Search readable files with a case-insensitive regular expression. Returns one "<path>:<line number>: <line>" per match, at most ${MAX_MATCHES}.`,
       inputSchema: z.object({ pattern: z.string().min(1).max(500), glob: z.string().optional(), limit: z.number().int().min(1).max(MAX_MATCHES).optional() }),
       execute: async ({ pattern, glob, limit }) => {
-        let re: RegExp
         try {
-          re = new RegExp(pattern, 'i')
+          new RegExp(pattern, 'i')
         } catch (e) {
           return { error: 'invalid_pattern', message: (e as Error).message }
         }
-        const cap = limit ?? MAX_MATCHES
-        const started = Date.now()
-        // Results stay in the conversation and are sent again with every later step, so each is one short line.
-        const matches: string[] = []
-        let truncated = false
-        let timedOut = false
-        search: for (const file of workspace.list(glob)) {
-          if (!file.readable) continue
-          if (Date.now() - started > SEARCH_BUDGET_MS) {
-            timedOut = true
-            break
-          }
-          const lines = workspace.read(file.path).split('\n')
-          for (let i = 0; i < lines.length; i++) {
-            // Very long lines (minified files) are cut before matching so one line cannot use the whole budget.
-            if (!re.test(lines[i]!.slice(0, 5000))) continue
-            if (matches.length >= cap) {
-              truncated = true
-              break search
-            }
-            matches.push(`${file.path}:${i + 1}: ${lines[i]!.trim().slice(0, MAX_LINE_CHARS)}`)
-          }
+        try {
+          // Results stay in the conversation and are sent again with every later step, so each is one short line.
+          const r = await searchFiles(workspace.searchable(glob), pattern, { limit: limit ?? MAX_MATCHES, budgetMs: SEARCH_BUDGET_MS, maxLineChars: MAX_LINE_CHARS })
+          return { matches: r.matches, truncated: r.truncated, ...(r.timedOut ? { timed_out: true, message: 'The search stopped at its time limit. Narrow it with a glob, or use a simpler pattern without nested repeats.' } : {}) }
+        } catch (e) {
+          return fail(e)
         }
-        return { matches, truncated, ...(timedOut ? { timed_out: true, message: 'The search stopped at its time limit. Narrow it with a glob.' } : {}) }
       },
     }),
 

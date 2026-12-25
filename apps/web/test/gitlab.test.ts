@@ -77,7 +77,10 @@ describe('GitLab host', () => {
       commits: [{ id: 's1', author_name: 'R. Alvarez', committed_date: '2026-12-01T10:00:00.000Z', message: 'Tighten session timeout\n' }],
     } }))
     const c = await host(f).compare(repo, 'old', 'new')
-    expect(c.files).toEqual([{ path: 'a.rb', status: 'modified' }, { path: 'b.rb', status: 'added' }, { path: 'c.rb', status: 'removed' }, { path: 'e.rb', status: 'renamed' }])
+    expect(c.files).toEqual([{ path: 'a.rb', status: 'modified' }, { path: 'b.rb', status: 'added' }, { path: 'c.rb', status: 'removed' }, { path: 'e.rb', status: 'renamed', from: 'd.rb' }])
+    expect(c.incomplete).toBe(false)
+    const cut = fake(() => ({ json: { diffs: [d({ new_path: 'a.rb' })], commits: [], compare_timeout: true } }))
+    expect((await host(cut).compare(repo, 'old', 'new')).incomplete).toBe(true)
     expect(c.commits).toEqual([{ sha: 's1', author: 'R. Alvarez', date: '2026-12-01T10:00:00.000Z', message: 'Tighten session timeout\n', paths: [] }])
     expect(f.calls[0]!.url).toBe('https://gitlab.example/api/v4/projects/314/repository/compare?from=old&to=new')
   })

@@ -104,6 +104,7 @@ test('accepting a regression keeps the explanation in the rule history', async (
 
 test('compareCommits turns a host comparison into changed files and commits with their pull request numbers', async () => {
   const comparison: Comparison = {
+    incomplete: false,
     files: [{ path: 'src/server.ts', status: 'modified' }, { path: 'old.ts', status: 'removed' }],
     commits: [
       { sha: 'c1', author: 'R. Alvarez', date: '2026-12-01T10:00:00Z', message: 'Merge pull request #212 from acme/fix', paths: ['src/server.ts'] },

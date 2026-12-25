@@ -220,6 +220,19 @@ test('a changed-files scan is given what changed since the last completed scan',
   expect(seenInput!.scope).toMatchObject({ kind: 'changed', changedPaths: ['src/server.ts'], neverAssessed: [SAML, STANDARDS] })
 })
 
+test('a scan of selected rules does not move the commit a changed-files scan compares with', async () => {
+  const s = await setup()
+  await runScanJob(db(), await start(s))
+  setScanDeps(deps({ snapshot: async () => ({ commit: 'e'.repeat(40), workspace: { dispose: async () => {} } as never, changedPaths: null }) }))
+  const one = await start(s, { scope: [COOKIE] })
+  await runScanJob(db(), one)
+  expect((await scanRow(one)).state).toBe('completed')
+  let asked: string | null | undefined
+  setScanDeps(deps({ snapshot: async (_db, _scan, since) => { asked = since; return { commit: 'd'.repeat(40), workspace: { dispose: async () => {} } as never, changedPaths: [] } } }))
+  await runScanJob(db(), await start(s, { scope: 'changed' }))
+  expect(asked).toBe(COMMIT)
+})
+
 test('a changed-files scan with nothing to compare against scans everything', async () => {
   const s = await setup()
   await runScanJob(db(), await start(s, { scope: 'changed' }))

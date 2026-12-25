@@ -25,6 +25,8 @@ export function appJwt(appId: string, privateKey: string, now = Date.now()): str
 
 interface ApiRepo { id: number; full_name: string; default_branch: string; private: boolean; permissions?: { push?: boolean } }
 const toRemote = (r: ApiRepo): RemoteRepository => ({ externalId: String(r.id), fullPath: r.full_name, defaultBranch: r.default_branch, private: r.private })
+/** GitHub lists at most this many files in a comparison, on its first page, and does not say when it left some out. */
+const COMPARE_FILES_MAX = 300
 const STATUS: Record<string, Comparison['files'][number]['status']> = { added: 'added', removed: 'removed', renamed: 'renamed' }
 const MAX_PAGES = REPOSITORY_LIST_LIMIT / 100
 
@@ -92,9 +94,10 @@ export function createGitHubHost(config: GitHubConfig, fetchImpl: typeof fetch =
 
     async compare(repo, from, to) {
       const r = await get(`/repos/${encodePath(repo.fullPath)}/compare/${encodeURIComponent(from)}...${encodeURIComponent(to)}?per_page=100`, repo)
-      const body = await r.json<{ files?: { filename: string; status: string }[]; commits?: { sha: string; commit: { message: string; author: { name?: string; date?: string } | null } }[] }>()
+      const body = await r.json<{ files?: { filename: string; status: string; previous_filename?: string }[]; commits?: { sha: string; commit: { message: string; author: { name?: string; date?: string } | null } }[] }>()
       return {
-        files: (body.files ?? []).map((f) => ({ path: f.filename, status: STATUS[f.status] ?? 'modified' })),
+        files: (body.files ?? []).map((f) => ({ path: f.filename, status: STATUS[f.status] ?? 'modified', ...(f.previous_filename ? { from: f.previous_filename } : {}) })),
+        incomplete: (body.files ?? []).length >= COMPARE_FILES_MAX,
         // The comparison does not say which files each commit touched; callers that need it ask per commit.
         commits: (body.commits ?? []).map((c) => ({ sha: c.sha, author: c.commit.author?.name ?? '', date: c.commit.author?.date ?? '', message: c.commit.message, paths: [] })),
       }

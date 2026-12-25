@@ -10,6 +10,8 @@ interface ApiProject { id: number; path_with_namespace: string; default_branch?:
 interface ApiDiff { new_path: string; old_path: string; new_file: boolean; deleted_file: boolean; renamed_file: boolean }
 interface ApiCommit { id: string; author_name?: string; committed_date?: string; created_at?: string; message?: string; title?: string }
 
+/** GitLab's default limit on the files of one comparison. Servers from before `compare_timeout` covered it do not say when they stopped there. */
+const COMPARE_FILES_MAX = 1000
 const MAX_PAGES = REPOSITORY_LIST_LIMIT / 100
 /** GitLab.com allows about five archive downloads a minute per user; self-managed instances default to the same. */
 const ARCHIVES_PER_MINUTE = 5
@@ -81,9 +83,10 @@ export function createGitLabHost(config: GitLabConfig): CodeHost {
 
     async compare(repo, from, to): Promise<Comparison> {
       const r = await get(`${project(repo)}/repository/compare?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`)
-      const body = await r.json<{ diffs?: ApiDiff[]; commits?: ApiCommit[] }>()
+      const body = await r.json<{ diffs?: ApiDiff[]; commits?: ApiCommit[]; compare_timeout?: boolean }>()
       return {
-        files: (body.diffs ?? []).map((d) => ({ path: d.new_path, status: d.new_file ? 'added' : d.deleted_file ? 'removed' : d.renamed_file ? 'renamed' : 'modified' })),
+        files: (body.diffs ?? []).map((d) => ({ path: d.new_path, status: d.new_file ? 'added' : d.deleted_file ? 'removed' : d.renamed_file ? 'renamed' : 'modified', ...(d.renamed_file ? { from: d.old_path } : {}) })),
+        incomplete: body.compare_timeout === true || (body.diffs ?? []).length >= COMPARE_FILES_MAX,
         commits: (body.commits ?? []).map((c) => ({ sha: c.id, author: c.author_name ?? '', date: c.committed_date ?? c.created_at ?? '', message: c.message ?? c.title ?? '', paths: [] })),
       }
     },
