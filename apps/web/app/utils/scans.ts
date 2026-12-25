@@ -46,7 +46,7 @@ export interface TokenDetail { profile: number; assess: number; verify: number; 
 export interface ScanRow {
   id: string; repositoryId: string; ref: string; commitSha: string | null; trigger: string; scope: { kind: string; groupIds?: string[] }; depth: string; state: string; phase: string | null
   counters: ScanCounters; tokensUsed: number; tokenBudget: number; models: Record<string, string>; error: string | null
-  startedByName: string | null; createdAt: string; finishedAt: string | null
+  agentName?: string | null; startedByName: string | null; createdAt: string; finishedAt: string | null
 }
 
 export function scopeLabel(scope: ScanRow['scope']): string {
@@ -64,9 +64,15 @@ export type FactValue = 'yes' | 'no' | 'unknown'
 export interface SystemProfile { facts: Record<string, { value: FactValue; locked: boolean }>; notes: string; editedBy: string | null; updatedAt: string | null }
 export const FACT_QUESTION: Record<string, string> = CORE_FACT_QUESTION
 
+/** A review an outside agent did itself, as opposed to a scan ASTRA ran. */
+export const isAgentReview = (s: { trigger: string }) => s.trigger === 'agent'
+
 /** Who or what started a scan, in words. */
-export function startedBy(s: { trigger: string; startedByName?: string | null }): string {
-  if (s.trigger === 'agent') return s.startedByName ? `${s.startedByName}, through an agent` : 'An outside agent'
+export function startedBy(s: { trigger: string; startedByName?: string | null; agentName?: string | null }): string {
+  if (s.trigger === 'agent' || s.agentName) {
+    const agent = s.agentName || 'an agent'
+    return s.startedByName ? `${s.startedByName}, through ${agent}` : `Someone who has left, through ${agent}`
+  }
   if (s.startedByName) return s.startedByName
   return ({ manual: 'Someone who has left', push: 'A push', pull_request: 'A change request', weekly: 'The weekly scan', fix_verification: 'A fix check' } as Record<string, string>)[s.trigger] ?? s.trigger
 }

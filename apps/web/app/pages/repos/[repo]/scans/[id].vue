@@ -82,7 +82,8 @@ useLive(['scan.progress', 'scan.finished'], (e) => {
 
 const active = computed(() => scanActive(scan.value!.state))
 const quiet = computed(() => (scan.value!.state === 'running' ? quietMinutes(lastAt.value, now.value) : null))
-const heading = computed(() => (scan.value!.state === 'running' ? 'The scan is running' : scan.value!.state === 'queued' ? 'The scan is waiting to start' : `Scan: ${(SCAN_STATE_LABEL[scan.value!.state] ?? scan.value!.state).toLowerCase()}`))
+const review = computed(() => isAgentReview(scan.value!))
+const heading = computed(() => (review.value ? `Review by ${scan.value!.agentName || 'an outside agent'}` : scan.value!.state === 'running' ? 'The scan is running' : scan.value!.state === 'queued' ? 'The scan is waiting to start' : `Scan: ${(SCAN_STATE_LABEL[scan.value!.state] ?? scan.value!.state).toLowerCase()}`))
 const phaseAt = computed(() => (scan.value!.phase ? PHASES.indexOf(scan.value!.phase) : -1))
 const phaseState = (i: number) => (!active.value && scan.value!.state === 'completed' ? 'done' : i < phaseAt.value ? 'done' : i === phaseAt.value ? (active.value ? 'current' : 'stopped') : 'pending')
 const steps = computed(() => PHASES.map((p, i) => ({ label: PHASE_LABEL[p]!, state: phaseState(i) as StepState })))
@@ -137,8 +138,9 @@ async function stop() {
       <div>
         <h1 aria-live="polite">{{ heading }}</h1>
         <p class="lede">
-          {{ scopeLabel(scan.scope) }} on <span class="mono">{{ scan.ref }}</span><template v-if="scan.commitSha"> at <span class="mono">{{ scan.commitSha.slice(0, 7) }}</span></template><template v-if="scan.startedByName">, started by {{ scan.startedByName }}</template>, {{ when(scan.createdAt) }}.
-          <template v-if="scan.models.assess">Model: <span class="mono">{{ scan.models.assess }}</span>.</template>
+          {{ scopeLabel(scan.scope) }} on <span class="mono">{{ scan.ref }}</span><template v-if="scan.commitSha"> at <span class="mono">{{ scan.commitSha.slice(0, 7) }}</span></template>, {{ review ? 'sent by' : 'started by' }} {{ startedBy(scan) }}, {{ when(scan.createdAt) }}.
+          <template v-if="review">The agent read the code itself. ASTRA checked every citation.</template>
+          <template v-else-if="scan.models.assess">Model: <span class="mono">{{ scan.models.assess }}</span>.</template>
         </p>
       </div>
       <div v-if="active && canScan" class="actions"><GhostButton class="btn" @click="stopOpen = true">Stop scan</GhostButton></div>
@@ -159,7 +161,7 @@ async function stop() {
     </div>
     <p v-for="(f, n) in scan.summary?.modelFailures ?? []" :key="n" class="notice error-text" role="alert">The {{ f.role }} model failed: {{ f.error }}</p>
 
-    <section class="panel progress" aria-label="Progress">
+    <section v-if="!review" class="panel progress" aria-label="Progress">
       <LiveProgress v-if="live" :live="live" size="panel" />
       <LiveSteps :steps="steps" label="Phases" />
     </section>
@@ -170,18 +172,18 @@ async function stop() {
         <GhostProgress class="meter" label="Rules answered" :value="answered" :max="Math.max(1, c.planned ?? 0)" :style="{ '--p': `${Math.min(100, 100 * answered / Math.max(1, c.planned ?? 0))}%` }" />
         <span>{{ c.assessed ?? 0 }} checked and final</span>
       </div>
-      <div class="stat">
+      <div v-if="!review" class="stat">
         <span>Tokens</span><b>{{ compact(scan.tokensUsed) }} <small>of {{ compact(scan.tokenBudget) }}</small></b>
         <GhostProgress class="meter" label="Tokens used" :value="scan.tokensUsed" :max="Math.max(1, scan.tokenBudget)" :style="{ '--p': `${Math.min(100, 100 * scan.tokensUsed / Math.max(1, scan.tokenBudget))}%` }" />
         <span v-if="rawTokens(c.tokenDetail, scan.tokensUsed)">Counted toward the limit. {{ compact(rawTokens(c.tokenDetail, scan.tokensUsed) ?? 0) }} tokens in all; repeated input the provider cached counts a quarter.</span>
         <span v-if="tokenBreakdown(c.tokenDetail)">{{ tokenBreakdown(c.tokenDetail) }}</span>
       </div>
       <div class="stat"><span>Results</span><b>{{ c.open ?? 0 }} <small>open</small></b><span>{{ c.notAFinding ?? 0 }} not a finding, {{ c.notApplicable ?? 0 }} not applicable, {{ c.undetermined ?? 0 }} undecided</span></div>
-      <div class="stat"><span>{{ duration ? 'Took' : 'Started' }}</span><b class="small">{{ duration ?? clock(scan.createdAt) }}</b><span>{{ scan.depth === 'deep' ? 'Deep, with a second review' : 'Standard depth' }}</span></div>
+      <div v-if="!review" class="stat"><span>{{ duration ? 'Took' : 'Started' }}</span><b class="small">{{ duration ?? clock(scan.createdAt) }}</b><span>{{ scan.depth === 'deep' ? 'Deep, with a second review' : 'Standard depth' }}</span></div>
     </section>
 
-    <div class="cols">
-      <section class="panel" aria-labelledby="workers-h">
+    <div class="cols" :data-single="review || undefined">
+      <section v-if="!review" class="panel" aria-labelledby="workers-h">
         <h2 id="workers-h">Workers</h2>
         <p v-if="workerRows.length === 0" class="muted">{{ active ? 'No worker has started yet.' : 'This scan recorded no worker activity.' }}</p>
         <ul v-else class="workers">
@@ -198,7 +200,7 @@ async function stop() {
           <p v-if="resultRows.length === 0" class="muted">{{ active ? 'Answers appear here as each worker records them. Their citations are checked in step 4 before they become proposals.' : 'No rule got a result from the model in this scan.' }}</p>
           <div v-else class="table-scroll results">
             <table class="plain">
-              <thead><tr><th>Rule</th><th>Scan proposes</th><th>Confidence</th></tr></thead>
+              <thead><tr><th>Rule</th><th>{{ review ? 'Agent proposes' : 'Scan proposes' }}</th><th>Confidence</th></tr></thead>
               <tbody>
                 <tr v-for="r in resultRows" :key="r.groupId">
                   <td><NuxtLink class="mono" :to="`${base}/checklist/${r.groupId}`">{{ r.groupId }}</NuxtLink></td>
@@ -216,7 +218,7 @@ async function stop() {
           </template>
         </section>
 
-        <section class="panel" aria-labelledby="activity-h">
+        <section v-if="!review" class="panel" aria-labelledby="activity-h">
           <h2 id="activity-h">Activity</h2>
           <p v-if="activity.length === 0" class="muted">Nothing yet.</p>
           <div v-else class="log" tabindex="0" role="log" aria-label="Scan activity, newest first">
@@ -249,6 +251,7 @@ async function stop() {
 .meter { height: 6px; border-radius: 3px; background: var(--astra-line-strong); overflow: hidden; }
 .meter::before { content: ''; display: block; height: 100%; width: var(--p, 0%); background: var(--astra-accent); }
 .cols { display: grid; grid-template-columns: minmax(260px, 1fr) minmax(0, 2fr); gap: 20px; align-items: start; }
+.cols[data-single] { grid-template-columns: minmax(0, 1fr); }
 .cols .panel + .panel { margin-top: 0; }
 .main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
 @media (max-width: 1000px) { .cols { grid-template-columns: minmax(0, 1fr); } }

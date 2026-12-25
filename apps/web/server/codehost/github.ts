@@ -82,8 +82,14 @@ export function createGitHubHost(config: GitHubConfig, fetchImpl: typeof fetch =
     },
 
     async resolveRef(repo, ref) {
-      const r = await get(`/repos/${encodePath(repo.fullPath)}/commits/${encodeURIComponent(ref)}`, repo)
-      return (await r.json<{ sha: string }>()).sha
+      try {
+        const r = await get(`/repos/${encodePath(repo.fullPath)}/commits/${encodeURIComponent(ref)}`, repo)
+        return (await r.json<{ sha: string }>()).sha
+      } catch (e) {
+        // GitHub answers 422 for a name it does not know, which is not an outage.
+        if (e instanceof CodeHostError && /answered 422/.test(e.message)) throw new CodeHostError('not_found', `${name} has no branch, tag or commit "${ref}" in ${repo.fullPath}. Push it first, or name another.`)
+        throw e
+      }
     },
 
     async fetchArchive(repo, sha) {
