@@ -83,13 +83,13 @@ The layout is `packages/core` (STIG parsing, checklist rules, file formats, repo
 
 ## What has and has not been proven
 
-- The scan pipeline is covered by tests that use a stand-in model. The accuracy evaluation in `eval/` was run against a real model for a 24-rule sample; a full scan of a real repository by a real model has not yet been run.
+- The scan pipeline is covered by tests that use a stand-in model. Full 246-rule scans of a real repository have also run with a real model, and the 24-rule accuracy sample in `eval/` agreed on 23 rules in its last run. Accuracy across all the rules has not been measured.
 - GitHub Enterprise Server and self-managed GitLab are supported by configuration and tested against simulated responses, not against real servers.
 - The Docker image and the Compose setup were built and run as shipped, with the read-only file system and no privileges, and two copies were started at once on one empty database.
 - A Kubernetes 1.33 API server accepted everything the Helm chart installs, and its pod passes the `restricted` pod security level. ASTRA has not yet run on a real cluster.
 - Amazon Bedrock is tested with stand-ins, not against a real AWS account.
 - The POA&M column names follow the general shape of an eMASS POA&M and should be compared with the template your organization uses. They are defined in one place, `POAM_COLUMNS` in `packages/core/src/poam.ts`.
-- Fix drafting and the calls that open pull and merge requests are tested with a stand-in model and simulated GitHub and GitLab responses. No fix has been drafted by a real model, and no request has been opened on a real server.
+- Fix drafting is covered by tests with a stand-in model and simulated servers. A real model has drafted and re-checked a fix that was opened as a pull request on github.com; no merge request has been opened on a real GitLab.
 - Webhook checks follow GitHub's and GitLab's published formats and are tested with deliveries built by hand; no delivery from a real server has been received.
 - The MCP server was run against a production build and a repository on github.com, but no coding agent has done a whole review with it on its own yet.
 - The catalog sync workflow has not run on GitHub yet. Its script was run locally, where DISA cannot be reached.
