@@ -1,9 +1,10 @@
-import { getRouterParam, readValidatedBody } from 'h3'
+import { readValidatedBody } from 'h3'
 import { z } from 'zod'
 import { recalculateDueDates } from '../../../repos/checklists'
 import { getSettings } from '../../../repos/settings'
 import { updateTeamSettings } from '../../../repos/teams'
 import { definePolicy } from '../../../utils/access'
+import { idParam } from '../../../utils/scope'
 import { audit } from '../../../utils/audit'
 import { publish } from '../../../utils/bus'
 
@@ -16,7 +17,7 @@ const Body = z.object({
 })
 
 export default definePolicy('team.manage', async (event, { db, user, requireTeam }) => {
-  const teamId = getRouterParam(event, 'id') ?? ''
+  const teamId = idParam(event)
   requireTeam(teamId)
   const body = await readValidatedBody(event, Body.parse)
   const settings = await updateTeamSettings(db, teamId, body)

@@ -197,6 +197,24 @@ async function addEvidence(file?: File) {
     evBusy.value = false
   }
 }
+const removing = ref<Evidence | null>(null)
+const removeOpen = computed({ get: () => removing.value !== null, set: (v) => { if (!v) removing.value = null } })
+const removeError = ref('')
+const nameOf = (e: Evidence) => (e.kind === 'file' ? e.fileName : e.kind === 'link' ? e.url : e.note?.slice(0, 80)) ?? 'this evidence'
+async function removeEvidence() {
+  if (!removing.value) return
+  evBusy.value = true
+  removeError.value = ''
+  try {
+    await api(`/api/evidence/${removing.value.id}`, { method: 'DELETE' })
+    removing.value = null
+    await refresh()
+  } catch (e) {
+    removeError.value = errorText(e)
+  } finally {
+    evBusy.value = false
+  }
+}
 const stigTab = ref('discussion')
 const when = (d: string) => new Date(d).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 const history = computed(() => [...(item.value?.events ?? [])].reverse())
@@ -337,9 +355,17 @@ const history = computed(() => [...(item.value?.events ?? [])].reverse())
               <a v-else-if="e.kind === 'file'" :href="`/api/evidence/${e.id}/file`" download>{{ e.fileName }}</a>
               <span v-else-if="e.kind === 'code'" class="mono">{{ e.path }}:{{ e.startLine }}-{{ e.endLine }}</span>
               <span v-if="e.note" class="note">{{ e.note }}</span>
-              <span class="muted when">{{ when(e.createdAt) }}</span>
+              <span class="muted when">
+                {{ when(e.createdAt) }}
+                <GhostButton v-if="canDecide && e.kind !== 'code'" class="btn remove" data-size="sm" :aria-label="`Remove ${nameOf(e)}`" @click="removeError = ''; removing = e">Remove</GhostButton>
+              </span>
             </li>
           </ul>
+          <ConfirmDialog v-model:open="removeOpen" title="Remove this evidence?" confirm-label="Remove evidence" :busy="evBusy" @confirm="removeEvidence">
+            <p v-if="removing" class="named">{{ nameOf(removing) }}</p>
+            <p>{{ removing?.kind === 'file' ? 'The file is deleted from ASTRA and cannot be brought back.' : 'It cannot be brought back.' }} The history keeps a line saying it was removed.</p>
+            <p v-if="removeError" class="error-text" role="alert">{{ removeError }}</p>
+          </ConfirmDialog>
           <form v-if="canDecide" class="stack add" @submit.prevent="addEvidence()">
             <GhostSegmentedControl v-model="ev.kind" aria-label="Kind of evidence" class="choices">
               <GhostSegmentedControlItem value="link" class="btn" data-size="sm">Link</GhostSegmentedControlItem>
@@ -391,6 +417,8 @@ const history = computed(() => [...(item.value?.events ?? [])].reverse())
 .evidence, .history { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
 .evidence li, .history li { display: grid; gap: 2px; overflow-wrap: anywhere; }
 .when { font-size: 13px; }
+.evidence .when { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; justify-content: space-between; }
+.named { overflow-wrap: anywhere; font-weight: 500; }
 .add { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--astra-line); }
 @media (max-width: 1180px) { .cols { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .side { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 20px; } .side .panel + .panel { margin-top: 0; } }
 @media (max-width: 760px) { .cols { grid-template-columns: minmax(0, 1fr); } }

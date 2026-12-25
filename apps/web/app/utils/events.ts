@@ -18,6 +18,8 @@ export function describeEvent(e: HistoryEvent): string {
       return by(`imported ${status(p.to)} from ${String(p.fileName ?? 'a file')}`)
     case 'evidence_added':
       return by(`attached ${String(p.label ?? 'evidence')}`)
+    case 'evidence_removed':
+      return by(`removed ${String(p.label ?? 'evidence')} from the evidence`)
     case 'flagged_rereview':
       return p.reason === 'review_due' ? 'Came up for its timed re-review' : 'Flagged for another look'
     case 'upgraded':

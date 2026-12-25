@@ -1,7 +1,7 @@
 import { and, eq } from 'drizzle-orm'
 import { exportCkl, exportCklb, parseChecklistFile, parseXccdf, type ChecklistDoc, type ItemState } from '@astra/core'
 import { expect, test } from 'vitest'
-import { auditLog, checklistItems, itemEvents } from '../server/db/schema'
+import { auditLog, checklistItems, evidence, itemEvents } from '../server/db/schema'
 import { signInAs, type Client } from './helpers/app'
 import { useTestDb } from './helpers/db'
 import { miniXccdf, nextReleaseXccdf, seedBasics, seedNextRelease, seedRepo, seedTeam } from './helpers/seed'
@@ -253,6 +253,35 @@ test('evidence can be a link, a note or a file up to 10 MB, and a file downloads
   expect(file.headers.get('x-content-type-options')).toBe('nosniff')
   // With evidence attached, Not a finding needs no comment.
   expect((await decide(s.reviewer, itemId, { status: 'not_a_finding' })).status).toBe(200)
+})
+
+test('evidence a person attached can be removed, content and all, and the history says so', async () => {
+  const s = await setup()
+  const itemId = s.id('V-222576')
+  const add = async (name: string) => (await s.reviewer.upload(`/api/items/${itemId}/evidence`, form({ file: new File(['private'], name) }))).body.id as string
+  const first = await add('Prüfung.pdf')
+  expect((await s.reviewer.get(`/api/evidence/${first}/file`)).headers.get('content-disposition')).toContain("filename*=UTF-8''Pr%C3%BCfung.pdf")
+  const viewer = await signInAs(db(), { teams: { [s.teamId]: 'viewer' } })
+  expect((await viewer.send('DELETE', `/api/evidence/${first}`)).status).toBe(403)
+  await decide(s.reviewer, itemId, { status: 'not_a_finding' })
+  // The answer rests on this file alone, so it cannot simply disappear.
+  expect((await s.reviewer.send('DELETE', `/api/evidence/${first}`)).status).toBe(409)
+  await s.reviewer.send('POST', `/api/items/${itemId}/evidence`, { kind: 'note', note: 'Checked by hand.' })
+  expect((await s.reviewer.send('DELETE', `/api/evidence/${first}`)).status).toBe(200)
+  expect((await s.reviewer.get(`/api/evidence/${first}/file`)).status).toBe(404)
+  expect(await db().select().from(evidence).where(eq(evidence.kind, 'file'))).toEqual([])
+  const detail = (await s.reviewer.get(`/api/items/${itemId}`)).body
+  expect(detail.events.at(-1)).toMatchObject({ kind: 'evidence_removed', payload: { kind: 'file', label: 'Prüfung.pdf' } })
+  const [cited] = await db().insert(evidence).values({ checklistItemId: itemId, kind: 'code', path: 'a.ts' }).returning()
+  expect((await s.reviewer.send('DELETE', `/api/evidence/${cited!.id}`)).status).toBe(409)
+})
+
+test('an address with a malformed ID is not found, never a fault', async () => {
+  const admin = await signInAs(db(), { admin: true })
+  for (const url of ['/api/teams/nope', '/api/repositories/nope', '/api/teams/nope/poam']) expect((await admin.get(url)).status, url).toBe(404)
+  for (const [method, url, body] of [['DELETE', '/api/repositories/nope'], ['PATCH', '/api/admin/people/nope', { active: true }], ['DELETE', '/api/admin/grants/nope'], ['DELETE', '/api/admin/mappings/nope'], ['PATCH', '/api/admin/teams/nope', { archived: true }]] as const) {
+    expect((await admin.send(method, url, body)).status, url).toBe(404)
+  }
 })
 
 test('the summary counts by category and status, counts reviews due and offers a newer release', async () => {

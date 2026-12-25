@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { checklistPoam } from '../../../repos/poam'
 import { effectiveMarking, getSettings } from '../../../repos/settings'
 import { definePolicy } from '../../../utils/access'
+import { attachment } from '../../../utils/attachment'
 import { audit } from '../../../utils/audit'
 import { checklistScope, idParam } from '../../../utils/scope'
 import type { MarkingInput } from '@astra/core'
@@ -17,6 +18,6 @@ export default definePolicy('poam.export', async (event, ctx) => {
   const { marking } = effectiveMarking((await getSettings(ctx.db)).marking as MarkingInput)
   const file = await checklistPoam(ctx.db, id, format, marking)
   await audit(ctx.db, ctx.user.id, 'poam.exported', file.fileName, { format, checklistId: id, rows: file.rows }, teamId)
-  setResponseHeaders(event, { 'content-type': file.contentType, 'content-disposition': `attachment; filename="${file.fileName}"`, 'cache-control': 'no-store' })
+  setResponseHeaders(event, { 'content-type': file.contentType, 'content-disposition': attachment(file.fileName), 'cache-control': 'no-store' })
   return typeof file.body === 'string' ? file.body : Buffer.from(file.body)
 })

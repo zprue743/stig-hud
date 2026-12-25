@@ -2,6 +2,7 @@ import { eq } from 'drizzle-orm'
 import { setResponseHeaders } from 'h3'
 import { evidence } from '../../../db/schema'
 import { definePolicy } from '../../../utils/access'
+import { attachment } from '../../../utils/attachment'
 import { NotFoundError } from '../../../utils/errors'
 import { evidenceScope, idParam } from '../../../utils/scope'
 
@@ -13,7 +14,7 @@ export default definePolicy('team.read', async (event, ctx) => {
   if (!row?.fileBytes || !row.fileName) throw new NotFoundError('That evidence has no file.')
   setResponseHeaders(event, {
     'content-type': 'application/octet-stream',
-    'content-disposition': `attachment; filename="${row.fileName.replace(/["\\\r\n]/g, '_')}"`,
+    'content-disposition': attachment(row.fileName),
     'x-content-type-options': 'nosniff',
     'cache-control': 'no-store',
   })

@@ -23,14 +23,14 @@ const detail = (d: unknown) => (d && typeof d === 'object' && Object.keys(d).len
       <AppSelect v-model="actor" :options="[{ value: 'any', label: 'Anyone' }, ...people.map((p) => ({ value: p.id, label: p.login }))]" label="Person" />
       <span class="muted">{{ data?.total ?? 0 }} entries</span>
     </div>
-    <div class="table-scroll">
+    <div class="table-scroll" tabindex="0" role="region" aria-labelledby="audit-h">
       <table class="plain">
         <thead><tr><th>When</th><th>Who</th><th>What</th><th>Subject</th><th>Team</th><th>Detail</th></tr></thead>
         <tbody>
           <tr v-for="r in data?.rows ?? []" :key="r.id">
             <td class="nowrap">{{ dateTime(r.at) }}</td>
             <td>{{ r.actorLogin ?? r.actor }}</td>
-            <td class="mono">{{ r.action }}</td>
+            <td :title="r.action">{{ auditLabel(r.action) }}</td>
             <td>{{ r.subject }}</td>
             <td>{{ teamName(r.teamId) }}</td>
             <td class="muted">{{ detail(r.detail) }}</td>
