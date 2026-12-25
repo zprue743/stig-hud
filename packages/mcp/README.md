@@ -14,8 +14,8 @@ Everything one agent session proposes on one commit is one entry on the reposito
 | `search_rules` | Finds rules by words, ID (V-, SV-, APSC-DV-), CCI, category or skill family. |
 | `get_rule` | One rule in full, with how the rule pack checks it. |
 | `get_review_method` | How to review a family of rules, and how to write finding details. |
-| `get_checklist_summary` | Counts by status and category for a repository. |
-| `list_items` | Checklist items, filtered by status, category or a waiting proposal. |
+| `get_checklist_summary` | Counts by status and category for a repository, and the AI models a scan of it would use. |
+| `list_items` | Checklist items, filtered by status, category, a waiting proposal, or not evaluated yet. |
 | `get_item` | One item with its evidence, pending proposal and history. |
 | `propose_status` | Proposes Open, Not a finding or Not applicable for one rule, with citations. |
 | `start_scan` | Starts an ASTRA scan of named rules, of what changed, or of everything. Needs a token that may start scans. |
@@ -41,7 +41,7 @@ A repository is named by its full path as ASTRA shows it (`group/project`) or by
    pnpm --filter @astra/mcp build
    # packages/mcp/dist/astra-mcp.mjs
    ```
-3. Register it with your agent. It reads two environment variables: `ASTRA_URL` (where ASTRA is) and `ASTRA_TOKEN`.
+3. Register it with your agent, giving the full path of the file you downloaded. It reads two environment variables: `ASTRA_URL` (where ASTRA is) and `ASTRA_TOKEN`. The API tokens page has the command ready to copy.
 
 Claude Code:
 

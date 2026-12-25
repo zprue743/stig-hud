@@ -3,7 +3,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import { AstraApiError, type Query } from './client'
 
-export const VERSION = '0.2.0'
+export const VERSION = '0.3.0'
 
 /** The part of the client the tools use, so a test can stand in for ASTRA. */
 export interface Api {
@@ -92,6 +92,10 @@ const brief = (r: ItemRow) => ({
   ...(r.needsDecision ? { needsDecision: true } : {}), ...(r.needsRereview ? { needsRereview: true } : {}),
 })
 
+/** What ASTRA knows before a scan starts: the models it would use, its limit, and which rules someone or something has already looked at. */
+interface ScanOptions { ready: boolean; notReadyReason: string | null; models: Record<string, string> | null; defaultTokenBudget: number; rules: { groupId: string; evaluated: boolean }[] }
+const scanOptions = (api: Api, repo: Repo) => api.get<ScanOptions>('/api/scans/options', { repositoryId: repo.id })
+
 interface Scan {
   id: string; repositoryId: string; trigger: string; state: string; phase: string | null; scope: { kind: string; groupIds?: string[] }; depth: string; ref: string; commitSha: string | null
   counters: Record<string, unknown>; tokensUsed: number; tokenBudget: number; error: string | null; agentName: string | null; startedByName: string | null; createdAt: string; finishedAt: string | null
@@ -158,31 +162,38 @@ export function createServer(api: Api): McpServer {
     family: z.string().regex(/^[a-z0-9-]{1,80}$/).describe('The family get_rule or search_rules gives, such as asd-session-management.'),
   }, async (a) => METHOD_NOTE + (await api.get<{ text: string }>(`/api/library/skills/${a.family}`)).text)
 
-  tool('get_checklist_summary', 'Returns how a repository\'s active checklist stands: counts by status and category, how many rules wait for a person, and re-reviews due. Use list_items for the rules themselves.', { repository: Repository }, async (a) => {
+  tool('get_checklist_summary', 'Returns how a repository\'s active checklist stands: counts by status and category, how many rules wait for a person, re-reviews due, and which AI models an ASTRA scan would use. Use list_items for the rules themselves.', { repository: Repository }, async (a) => {
     const { repo, checklist } = await activeChecklist(api, a.repository)
-    const [s, waiting] = await Promise.all([
+    const [s, waiting, scan] = await Promise.all([
       api.get<{ total: number; counts: Record<string, Record<string, number>>; reviews: unknown; upgrade: { version: number; release: number } | null }>(`/api/checklists/${checklist.id}/summary`),
       api.get<unknown[]>(`/api/checklists/${checklist.id}/items`, { proposed: '1' }),
+      scanOptions(api, repo),
     ])
     const byStatus: Record<string, number> = {}
     for (const counts of Object.values(s.counts)) for (const [status, n] of Object.entries(counts)) byStatus[status] = (byStatus[status] ?? 0) + n
     return {
       repository: repo.fullPath, benchmark: `V${checklist.version}R${checklist.release}`, total: s.total, byStatus,
       byCategory: Object.fromEntries(Object.entries(s.counts).map(([severity, counts]) => [catOf(severity), counts])),
-      waitingForAPerson: waiting.length, reviews: s.reviews, ...(s.upgrade ? { newerRelease: `V${s.upgrade.version}R${s.upgrade.release}` } : {}), url: api.link(`/repos/${repo.id}`),
+      waitingForAPerson: waiting.length, notEvaluated: scan.rules.filter((r) => !r.evaluated).length, reviews: s.reviews,
+      scans: scan.ready ? { ready: true, models: scan.models, tokenLimit: scan.defaultTokenBudget } : { ready: false, reason: scan.notReadyReason },
+      ...(s.upgrade ? { newerRelease: `V${s.upgrade.version}R${s.upgrade.release}` } : {}), url: api.link(`/repos/${repo.id}`),
     }
   })
 
-  tool('list_items', 'Lists the items of a repository\'s active checklist, optionally only some statuses or categories, or only those with a proposal waiting for a reviewer. Returns short rows in pages; use get_item for one in full.', {
+  tool('list_items', 'Lists the items of a repository\'s active checklist, optionally only some statuses or categories, only those with a proposal waiting for a reviewer, or only those nobody has evaluated. A not_reviewed row marked evaluatedBefore was already looked at: a scan could not decide it, or a reviewer turned a proposal down. Returns short rows in pages; use get_item for one in full.', {
     repository: Repository,
     status: z.array(z.enum(['not_reviewed', 'open', 'not_a_finding', 'not_applicable'])).optional(),
     category: z.array(Category).optional(),
     pendingProposal: z.boolean().optional().describe('Only items a scan or an agent has left for a person to decide.'),
+    notEvaluated: z.boolean().optional().describe('Only rules with no status, no proposal and no scan result yet.'),
     limit: Limit, offset: Offset,
   }, async (a) => {
-    const { checklist } = await activeChecklist(api, a.repository)
+    const { repo, checklist } = await activeChecklist(api, a.repository)
     const rows = await api.get<ItemRow[]>(`/api/checklists/${checklist.id}/items`, { status: a.status?.join(','), severity: a.category?.map((c) => CATEGORY[c]).join(','), proposed: a.pendingProposal ? '1' : undefined })
-    return page('items', rows.map(brief), a)
+    const { rules } = await scanOptions(api, repo)
+    const evaluated = new Set(rules.filter((r) => r.evaluated).map((r) => r.groupId))
+    const wanted = a.notEvaluated ? rows.filter((r) => !evaluated.has(r.groupId)) : rows
+    return page('items', wanted.map((r) => ({ ...brief(r), ...(r.status === 'not_reviewed' && !r.proposal && !r.needsDecision && evaluated.has(r.groupId) ? { evaluatedBefore: true } : {}) })), a)
   })
 
   tool('get_item', 'Returns one checklist item with its status, finding details, evidence, any pending proposal and its history.', { repository: Repository, groupId: GroupId }, async (a) => {
@@ -215,7 +226,7 @@ export function createServer(api: Api): McpServer {
     return { ...made, url: api.link(`/repos/${repo.id}/checklist/${a.groupId}`), ...(made.scanId ? { reviewUrl: api.link(`/repos/${repo.id}/scans/${made.scanId}`) } : {}) }
   })
 
-  tool('start_scan', 'Starts an ASTRA scan: ASTRA\'s own AI model reads the repository and proposes a status for each rule. This spends the AI provider\'s credits, so start one only when the person asked for a scan, and with the smallest scope that answers them. To review rules yourself, use propose_status instead. Works only with an API token whose owner allowed it to start scans. Returns at once; follow the scan with get_scan.', {
+  tool('start_scan', 'Starts an ASTRA scan: ASTRA\'s own AI model reads the repository and proposes a status for each rule. This spends the AI provider\'s credits, so start one only when the person asked for a scan, and with the smallest scope that answers them. The models are the ones chosen in ASTRA and cannot be picked here; get_checklist_summary names them, so tell the person before a large scan. To review rules yourself, use propose_status instead. Works only with an API token whose owner allowed it to start scans. Returns at once; follow the scan with get_scan.', {
     repository: Repository,
     scope: z.enum(['rules', 'changed', 'full']).describe('rules: only those in groupIds. changed: what the files changed since the last completed scan affect, plus every rule never assessed, which on a new checklist is nearly all of them. full: every rule that code can answer, which is the most expensive.'),
     groupIds: z.array(GroupId).min(1).max(400).optional().describe('The rules to scan, for the scope "rules".'),
@@ -226,8 +237,9 @@ export function createServer(api: Api): McpServer {
     if (a.scope === 'rules' && !a.groupIds) throw new Error('Give groupIds with the scope "rules". Nothing was started.')
     if (a.scope !== 'rules' && a.groupIds) throw new Error(`groupIds goes only with the scope "rules", not "${a.scope}". Nothing was started.`)
     const repo = await repository(api, a.repository)
+    const { models } = await scanOptions(api, repo)
     const { id } = await api.post<{ id: string }>('/api/scans', { repositoryId: repo.id, scope: a.groupIds ?? a.scope, ref: a.ref, depth: a.depth, tokenBudget: a.tokenLimit, agent: agentName() })
-    return { scanId: id, state: 'queued', message: 'Started. A scan of a few rules takes minutes; a full one can take much longer. Check with get_scan about once a minute at most.', url: api.link(`/repos/${repo.id}/scans/${id}`) }
+    return { scanId: id, state: 'queued', models, message: 'Started. A scan of a few rules takes minutes; a full one can take much longer. Check with get_scan about once a minute at most.', url: api.link(`/repos/${repo.id}/scans/${id}`) }
   })
 
   tool('list_scans', 'Lists a repository\'s newest scans and agent reviews, with their state and result counts.', {
