@@ -4,6 +4,10 @@ import type { DecisionError } from '@astra/core'
 export class ForbiddenError extends Error {
   constructor(message = 'You do not have access to do that.') { super(message); this.name = 'ForbiddenError' }
 }
+/** Someone proved who they are but may not come in. `reason` is a code the sign-in page has words for. */
+export class SignInRefusedError extends ForbiddenError {
+  constructor(public readonly reason: 'deactivated' | 'no_mapped_group' | 'no_grant', message: string) { super(message); this.name = 'SignInRefusedError' }
+}
 export class NotFoundError extends Error {
   constructor(message = 'Not found.') { super(message); this.name = 'NotFoundError' }
 }

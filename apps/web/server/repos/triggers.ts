@@ -141,13 +141,14 @@ export async function handleHostEvent(db: Db, codeHostId: string, event: HostEve
 }
 
 /**
- * For connections whose webhooks do not arrive (a host with no route to ASTRA): asks each repository
- * that scans on push for the head of its default branch and treats a new one like a push.
+ * Asks each repository that scans on push for the head of its default branch and treats a new one like
+ * a push. It covers a host with no route to ASTRA, and also a webhook that worked once and has since been
+ * removed or blocked, which nothing would report. A head a webhook already announced is not acted on again.
  * Returns how many scans were queued.
  */
 export async function checkBranches(db: Db): Promise<number> {
   const rows = await db.select({ repo: repositories }).from(repositories).innerJoin(codeHosts, eq(codeHosts.id, repositories.codeHostId))
-    .where(and(eq(codeHosts.webhookMode, 'scheduled_check'), eq(repositories.scanOnPush, true), isNotNull(repositories.codeHostId)))
+    .where(eq(repositories.scanOnPush, true))
   let queued = 0
   for (const { repo } of rows) {
     try {
@@ -160,10 +161,10 @@ export async function checkBranches(db: Db): Promise<number> {
   return queued
 }
 
-/** On the same connections: asks whether the requests opened for fixes have merged or closed. Returns how many had. */
+/** Asks whether the requests opened for fixes have merged or closed, for the same reasons. Returns how many had. */
 export async function checkFixRequests(db: Db): Promise<number> {
-  const rows = await db.select({ id: fixes.id }).from(fixes).innerJoin(repositories, eq(repositories.id, fixes.repositoryId)).innerJoin(codeHosts, eq(codeHosts.id, repositories.codeHostId))
-    .where(and(eq(codeHosts.webhookMode, 'scheduled_check'), eq(fixes.state, 'pr_open'), isNotNull(fixes.prNumber)))
+  const rows = await db.select({ id: fixes.id }).from(fixes).innerJoin(repositories, eq(repositories.id, fixes.repositoryId))
+    .where(and(eq(fixes.state, 'pr_open'), isNotNull(fixes.prNumber), isNotNull(repositories.codeHostId)))
   let settled = 0
   for (const f of rows) {
     try {

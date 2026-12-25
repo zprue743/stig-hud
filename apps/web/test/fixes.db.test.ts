@@ -146,6 +146,32 @@ test('the tokens a fix uses count toward the team\'s monthly limit', async () =>
   await expect(redraftFix(db(), id, '')).rejects.toThrow(/monthly token limit/)
 })
 
+test('a draft that fails part way still counts what it used, and drafting again adds to it', async () => {
+  const s = await setup()
+  const id = await startFix(db(), { repositoryId: s.repositoryId, groupIds: [COOKIE] }, s.userId)
+  setFixDeps(deps({ draft: async (o) => { o.budget.used = 700; throw new Error('The provider failed.') } }))
+  await runFixJob(db(), id)
+  expect(await fixRow(id)).toMatchObject({ state: 'failed', tokensUsed: 700 })
+  await redraftFix(db(), id, '')
+  setFixDeps(deps())
+  await runFixJob(db(), id)
+  expect(await fixRow(id)).toMatchObject({ state: 'verified', tokensUsed: 2000 })
+})
+
+test('each re-check of a kept draft gets a full budget', async () => {
+  const s = await setup()
+  const id = await startFix(db(), { repositoryId: s.repositoryId, groupIds: [COOKIE] }, s.userId)
+  await runFixJob(db(), id)
+  const limits: number[] = []
+  setFixDeps(deps({ snapshot: async (_db, _repo, commit) => ({ commit: commit ?? COMMIT, workspace: recordingWorkspace().workspace }), review: async (o) => { limits.push(o.budget.limit); return {} } }))
+  for (let i = 0; i < 2; i++) {
+    await recheckFix(db(), id)
+    await runFixJob(db(), id)
+  }
+  expect(limits[0]).toBeGreaterThan(0)
+  expect(limits[1]).toBe(limits[0])
+})
+
 test('a fix cut off by a restart is marked failed, and one still being worked on is left alone', async () => {
   const s = await setup()
   const cut = await startFix(db(), { repositoryId: s.repositoryId, groupIds: [COOKIE] }, s.userId)
@@ -512,14 +538,13 @@ test('a request whose opening was cut off goes back to being a draft', async () 
   expect(await fixRow(id)).toMatchObject({ state: 'verified', progress: null })
 })
 
-test('where webhooks do not arrive, the scheduled check notices that an opened request has merged', async () => {
+test('where webhooks do not arrive, or have stopped arriving, the scheduled check notices that an opened request has merged', async () => {
   const s = await setup()
   const id = await startFix(db(), { repositoryId: s.repositoryId, groupIds: [COOKIE] }, s.userId)
   await runFixJob(db(), id)
   await openFixRequest(db(), id, {})
+  // Also on a connection that has received webhooks: they may have stopped.
   await db().update(codeHosts).set({ webhookMode: 'webhook' })
-  expect(await checkFixRequests(db())).toBe(0)
-  await db().update(codeHosts).set({ webhookMode: 'scheduled_check' })
   expect(await checkFixRequests(db())).toBe(1)
   expect((await fixRow(id)).state).toBe('merged')
   expect(await checkFixRequests(db())).toBe(0)

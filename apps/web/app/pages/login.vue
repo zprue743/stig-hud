@@ -6,7 +6,7 @@ const { boot } = useSession()
 const route = useRoute()
 const login = ref('')
 const busy = ref(false)
-const error = ref(typeof route.query.error === 'string' ? route.query.error : '')
+const error = ref(signInErrorText(route.query.error))
 
 const provider = computed(() => (boot.value?.authMode === 'oidc' ? { href: '/auth/oidc', label: 'Sign in with your organization account' } : { href: '/auth/github', label: 'Sign in with GitHub' }))
 

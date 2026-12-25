@@ -69,9 +69,11 @@ const choices = computed(() => [
           <p class="muted">{{ c.help }}</p>
         </li>
       </ul>
-      <p v-if="data.scanOnPush || data.scanOnPr" class="muted">
-        {{ data.updates === 'webhook' ? 'The code host tells ASTRA about new commits by webhook.' : 'No webhook delivery has arrived yet. Until one does, ASTRA asks the code host for new commits every 15 minutes.' }}
-      </p>
+      <p v-if="data.updates === 'webhook' && (data.scanOnPush || data.scanOnPr)" class="muted">The code host tells ASTRA about new commits by webhook.</p>
+      <template v-else>
+        <p v-if="data.scanOnPush" class="muted">No webhook delivery has arrived yet. ASTRA asks the code host for new commits every 15 minutes.</p>
+        <p v-if="data.scanOnPr" class="notice">No webhook delivery has arrived yet, and scans of a {{ data.requestName }} need one. An admin finds the address under Admin, Code hosts.</p>
+      </template>
       <p v-if="error" class="error-text" role="alert">{{ error }}</p>
       <p v-if="note" class="notice" role="status">{{ note }}</p>
       <p v-if="synced" class="notice" role="status">Opened <a :href="synced.url" target="_blank" rel="noopener noreferrer">{{ requestLabel(data.requestName, synced.number) }}<span class="visually-hidden"> (opens in a new tab)</span></a> with the record.</p>

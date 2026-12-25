@@ -90,6 +90,18 @@ describe('repository tools', () => {
     expect(r.truncated).toBe(true)
   })
 
+  it('ends a pattern that would run for ever, without holding up anything else', async () => {
+    const big = await Workspace.fromDirectory(SAMPLE_APP, { exclude: [], maxFileBytes: 400_000 })
+    big.write('aaa.txt', 'the needle is here')
+    big.write('trap.txt', `${'a'.repeat(60)}!`)
+    let ticks = 0
+    const clock = setInterval(() => ticks++, 50)
+    const r = await toolsFor(big).search_code!({ pattern: 'needle|^(a+)+$', glob: '*.txt' })
+    clearInterval(clock)
+    expect(r).toMatchObject({ timed_out: true, matches: ['aaa.txt:1: the needle is here'] })
+    expect(ticks).toBeGreaterThan(20)
+  })
+
   it('returns rule text and the profile', async () => {
     expect(await run.get_rule!({ group_id: 'V-222607' })).toMatchObject({ stig_id: 'APSC-DV-002540', check: 'Review the code.', fix: 'Use parameterized queries.' })
     expect(await run.get_rule!({ group_id: 'V-1' })).toMatchObject({ error: 'unknown_rule' })

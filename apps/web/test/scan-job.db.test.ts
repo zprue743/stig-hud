@@ -220,6 +220,19 @@ test('a changed-files scan is given what changed since the last completed scan',
   expect(seenInput!.scope).toMatchObject({ kind: 'changed', changedPaths: ['src/server.ts'], neverAssessed: [SAML, STANDARDS] })
 })
 
+test('a scan of selected rules does not move the commit a changed-files scan compares with', async () => {
+  const s = await setup()
+  await runScanJob(db(), await start(s))
+  setScanDeps(deps({ snapshot: async () => ({ commit: 'e'.repeat(40), workspace: { dispose: async () => {} } as never, changedPaths: null }) }))
+  const one = await start(s, { scope: [COOKIE] })
+  await runScanJob(db(), one)
+  expect((await scanRow(one)).state).toBe('completed')
+  let asked: string | null | undefined
+  setScanDeps(deps({ snapshot: async (_db, _scan, since) => { asked = since; return { commit: 'd'.repeat(40), workspace: { dispose: async () => {} } as never, changedPaths: [] } } }))
+  await runScanJob(db(), await start(s, { scope: 'changed' }))
+  expect(asked).toBe(COMMIT)
+})
+
 test('a changed-files scan with nothing to compare against scans everything', async () => {
   const s = await setup()
   await runScanJob(db(), await start(s, { scope: 'changed' }))
@@ -237,10 +250,13 @@ test('a scan interrupted while running starts again from the beginning when the 
 
   expect(await resumeInterruptedScans(db())).toBe(1)
   expect(queued).toEqual([id])
-  expect(await scanRow(id)).toMatchObject({ state: 'queued', phase: null, tokensUsed: 0 })
+  expect(await scanRow(id)).toMatchObject({ state: 'queued', phase: null, tokensUsed: 900 })
   expect(await db().select().from(scanEvents).where(eq(scanEvents.scanId, id))).toEqual([])
   await runScanJob(db(), id)
   expect((await scanRow(id)).state).toBe('completed')
+  // What the first run had used is not forgotten, and the second gets what is left of the budget.
+  expect((await scanRow(id)).tokensUsed).toBe(900 + result([]).tokens)
+  expect(seenInput!.budget.limit).toBe((await scanRow(id)).tokenBudget - 900)
 })
 
 test('an answer is saved in full the moment a worker records it, and the page is sent only its outline', async () => {

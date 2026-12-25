@@ -63,6 +63,22 @@ test('two people editing the same rule: the second is told and nothing is overwr
   await expect(b.getByLabel('Finding details')).toHaveValue('First writer.')
 })
 
+test('a change made while the page is still opening its event stream is shown', async ({ page }) => {
+  const session = await signIn(page)
+  const { repositoryId, checklistId } = await seedChecklist(session, 'Live team', 'acme/gap')
+  let release = () => {}
+  const held = new Promise<void>((r) => { release = r })
+  await page.route('**/api/events*', async (route) => { await held; await route.continue() })
+  await page.goto(`/repos/${repositoryId}/checklist?q=V-222400`)
+  const row = page.getByRole('row').filter({ hasText: 'V-222400' })
+  await expect(row).toContainText('Not reviewed')
+  const [item] = await (await session.request.get(`/api/checklists/${checklistId}/items?q=V-222400`)).json() as { id: string }[]
+  const saved = await session.request.put(`/api/items/${item!.id}/decision`, { data: { status: 'open', findingDetails: 'Seen in between.', comments: '', severityOverride: null, overrideJustification: '', expectedVersion: 1 }, headers: { 'x-csrf-token': session.csrf } })
+  expect(saved.ok(), await saved.text()).toBe(true)
+  release()
+  await expect(row).toContainText('Open', { timeout: 5000 })
+})
+
 test('work on a fix shows as moving on its list, its page, the overview and the menu, and stops by itself when it ends', async ({ page }) => {
   const session = await signIn(page)
   const { repositoryId } = await seedChecklist(session, 'Running team', 'acme/running')

@@ -7,7 +7,7 @@ import { and, asc, desc, eq, gt, gte, inArray, isNotNull, ne, notInArray, sql } 
 import type { Db } from '../db/client'
 import { checklistItems, checklists, evidence, fixes, itemEvents, proposals, repositories, rules as rulesTable, scanEvents, scans, teams, users } from '../db/schema'
 import { codeHostFor } from '../codehost'
-import { compareCommits } from '../codehost/compare'
+import { compareCommits, touchedPaths } from '../codehost/compare'
 import { fetchSnapshot } from '../codehost/snapshot'
 import { getBoss } from '../jobs/boss'
 import { publish } from '../utils/bus'
@@ -72,7 +72,9 @@ async function defaultSnapshot(db: Db, scan: ScanRow, since: string | null): Pro
   let changedPaths: string[] | null = null
   if (since) {
     try {
-      changedPaths = since === commit ? [] : (await host.compare(ref, since, commit)).files.map((f) => f.path)
+      const c = since === commit ? null : await host.compare(ref, since, commit)
+      // A change too large for the host to list in full cannot say what to leave out, so everything is scanned.
+      changedPaths = !c ? [] : c.incomplete ? null : touchedPaths(c)
     } catch {
       changedPaths = null // The earlier commit may be gone (a force push). Scan everything.
     }
@@ -215,10 +217,13 @@ export async function resolveScope(db: Db, scan: ScanRow, changedPaths: string[]
   return { kind: 'changed', changedPaths, priorEvidencePaths, neverAssessed: items.filter((i) => i.status === 'not_reviewed' && !proposed.has(i.id)).map((i) => i.groupId) }
 }
 
-/** The commit of the newest completed scan of the same checklist, to compare a changed-files scan with. */
+/** A completed scan that a later changed-files scan can start from. One of selected rules cannot: what changed before it was never looked at for the others. */
+const isBaseline = () => and(eq(scans.state, 'completed'), notInArray(scans.trigger, SIDE_TRIGGERS), sql`${scans.scope}->>'kind' in ('full', 'changed')`)
+
+/** The commit of the newest completed scan of the same checklist that covered everything, to compare a changed-files scan with. */
 export async function lastCompletedCommit(db: Db, scan: ScanRow): Promise<string | null> {
   const [last] = await db.select({ commitSha: scans.commitSha }).from(scans)
-    .where(and(eq(scans.checklistId, scan.checklistId), eq(scans.state, 'completed'), notInArray(scans.trigger, SIDE_TRIGGERS), ne(scans.id, scan.id), isNotNull(scans.commitSha))).orderBy(desc(scans.finishedAt)).limit(1)
+    .where(and(eq(scans.checklistId, scan.checklistId), isBaseline(), ne(scans.id, scan.id), isNotNull(scans.commitSha))).orderBy(desc(scans.finishedAt)).limit(1)
   return last?.commitSha ?? null
 }
 
@@ -389,7 +394,7 @@ export async function resumeInterruptedScans(db: Db, now: Date = new Date()): Pr
       continue
     }
     // Guarded on the count, so two replicas noticing the same scan queue it once.
-    const claimed = await db.update(scans).set({ state: 'queued', phase: null, counters: {}, tokensUsed: 0, error: null, heartbeatAt: null, interruptions: scan.interruptions + 1, updatedAt: new Date() })
+    const claimed = await db.update(scans).set({ state: 'queued', phase: null, counters: {}, error: null, heartbeatAt: null, interruptions: scan.interruptions + 1, updatedAt: new Date() })
       .where(and(eq(scans.id, scan.id), eq(scans.state, 'running'), eq(scans.interruptions, scan.interruptions))).returning({ id: scans.id })
     if (!claimed.length) continue
     // The answers recorded before the cut stay: the next run is given them and does not pay for those rules again.
@@ -493,7 +498,7 @@ export async function scanOptions(db: Db, repositoryId: string) {
       })
     }
   }
-  const [last] = checklist ? await db.select({ id: scans.id, finishedAt: scans.finishedAt, commitSha: scans.commitSha }).from(scans).where(and(eq(scans.checklistId, checklist.id), eq(scans.state, 'completed'), notInArray(scans.trigger, SIDE_TRIGGERS))).orderBy(desc(scans.finishedAt)).limit(1) : []
+  const [last] = checklist ? await db.select({ id: scans.id, finishedAt: scans.finishedAt, commitSha: scans.commitSha }).from(scans).where(and(eq(scans.checklistId, checklist.id), isBaseline())).orderBy(desc(scans.finishedAt)).limit(1) : []
   return {
     checklistId: checklist?.id ?? null, defaultBranch: repo.defaultBranch, defaultTokenBudget: settings.defaultTokenBudget, workerCount: settings.workerCount,
     models, ready: notReadyReason === null, notReadyReason, total: rules.length, scannable: rules.filter((r) => r.scannable).length, rules, lastCompleted: last ?? null,

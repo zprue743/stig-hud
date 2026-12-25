@@ -6,6 +6,7 @@ import { pipeline } from 'node:stream/promises'
 import { createGunzip } from 'node:zlib'
 import picomatch from 'picomatch'
 import { extract } from 'tar-stream'
+import type { SearchFile } from './search'
 
 export interface FileEntry { path: string; size: number; readable: boolean }
 export interface WorkspaceOptions {
@@ -165,6 +166,14 @@ export class Workspace {
     const content = this.base(p)
     if (content === null) throw new WorkspaceError('not_found', `${p} does not exist.`)
     return content
+  }
+
+  /** The readable files a search goes through, with overlay edits applied. */
+  searchable(glob?: string): SearchFile[] {
+    return this.list(glob).filter((f) => f.readable).map((f) => {
+      const text = this.overlay.get(f.path)
+      return typeof text === 'string' ? { path: f.path, text } : { path: f.path, at: path.join(this.root, f.path) }
+    })
   }
 
   /** Records new content for a file. Nothing is written to disk. */

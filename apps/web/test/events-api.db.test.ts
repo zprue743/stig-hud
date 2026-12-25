@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm'
 import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest'
 import { accessGrants } from '../server/db/schema'
-import { publish, resetRing, startBus, stopBus, type LiveEvent } from '../server/utils/bus'
+import { eventId, publish, resetRing, startBus, stopBus, type LiveEvent } from '../server/utils/bus'
 import { anonymous, signInAs } from './helpers/app'
 import { TEST_DATABASE_URL, useTestDb } from './helpers/db'
 import { seedBasics, seedTeam } from './helpers/seed'
@@ -29,7 +29,7 @@ function reading(res: Response) {
     }
   })()
   const messages = () => state.raw.split('\n\n').filter((b) => b.includes('data:')).map((b) => ({
-    id: Number(/^id: (\d+)$/m.exec(b)?.[1] ?? NaN),
+    id: Number(/^id: [0-9a-f]+-(\d+)$/m.exec(b)?.[1] ?? NaN),
     event: /^event: (.+)$/m.exec(b)?.[1] ?? 'message',
     data: JSON.parse(/^data: (.+)$/m.exec(b)![1]!) as Record<string, unknown>,
   }))
@@ -96,7 +96,7 @@ test('reconnecting with Last-Event-ID replays what was missed, for the caller\'s
   await publish(db(), itemEvent(other, 'V-other'))
   await publish(db(), itemEvent(s.teamId, 'V-3'))
   await first.until(() => first.messages().length === 3)
-  const again = reading(await viewer.open('/api/events', { 'last-event-id': String(seen) }))
+  const again = reading(await viewer.open('/api/events', { 'last-event-id': eventId(seen) }))
   await again.until(() => again.messages().length === 2)
   expect(again.messages().map((m) => m.data.groupId)).toEqual(['V-2', 'V-3'])
 })
@@ -105,10 +105,10 @@ test('an id older than the ring, or from before a restart, gets a resync event',
   const s = await seedBasics(db())
   const viewer = await signInAs(db(), { teams: { [s.teamId]: 'viewer' } })
   resetRing(1000)
-  const ahead = reading(await viewer.open('/api/events', { 'last-event-id': '5' }))
+  const ahead = reading(await viewer.open('/api/events', { 'last-event-id': eventId(5) }))
   await ahead.until(() => ahead.messages().length === 1)
   expect(ahead.messages()[0]).toMatchObject({ event: 'resync' })
-  const lost = reading(await viewer.open('/api/events?lastEventId=999999'))
+  const lost = reading(await viewer.open(`/api/events?lastEventId=${eventId(999999)}`))
   await lost.until(() => lost.messages().length === 1)
   expect(lost.messages()[0]!.event).toBe('resync')
 })
@@ -123,4 +123,23 @@ test('the stream sends a heartbeat comment within 25 seconds', async () => {
   vi.advanceTimersByTime(25_000)
   await r.until(() => r.state.raw.includes(': ping'))
   expect(r.state.raw).toContain(': ping')
+})
+
+test('a page starts from where the stream stood when it was drawn, so a change made in between is not missed', async () => {
+  const s = await seedBasics(db())
+  const viewer = await signInAs(db(), { teams: { [s.teamId]: 'viewer' } })
+  const { live } = await viewer.get<{ live: string }>('/api/bootstrap').then((r) => r.body)
+  await publish(db(), itemEvent(s.teamId, 'V-between'))
+  await new Promise((r) => setTimeout(r, 50))
+  const r = reading(await viewer.open(`/api/events?lastEventId=${live}`))
+  await r.until(() => r.messages().length === 1)
+  expect(r.messages().map((m) => m.data.groupId)).toEqual(['V-between'])
+})
+
+test('a position from another process, such as another replica or the one before a restart, makes the page reload', async () => {
+  const s = await seedBasics(db())
+  const viewer = await signInAs(db(), { teams: { [s.teamId]: 'viewer' } })
+  const r = reading(await viewer.open('/api/events', { 'last-event-id': `${'0'.repeat(12)}-1` }))
+  await r.until(() => r.messages().length === 1)
+  expect(r.messages()[0]!.event).toBe('resync')
 })

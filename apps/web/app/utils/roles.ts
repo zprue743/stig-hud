@@ -1,4 +1,4 @@
-import { ROLE_LABEL, ROLES, type Role } from '@astra/core'
+import { ROLE_LABEL, ROLES, type Role } from '@astra/core/browser'
 
 export const roleOptions = ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] }))
 export const roleLabel = (r: string) => (r === 'admin' ? 'Admin' : (ROLE_LABEL[r as Role] ?? r))

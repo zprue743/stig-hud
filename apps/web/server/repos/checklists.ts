@@ -340,6 +340,36 @@ export async function addEvidence(db: Db, itemId: string, e: NewEvidence, actorI
   })
 }
 
+/**
+ * Removes evidence a person attached: a link, a note or a file. Code a scan cited stays, because it is the
+ * record of what an accepted answer rested on. A file is also removed from the archived checklists it was
+ * carried from, so that what should not be stored is gone. The history keeps a line without the content.
+ */
+export async function removeEvidence(db: Db, evidenceId: string, actorId: string): Promise<{ kind: string; label: string }> {
+  return db.transaction(async (tx) => {
+    const [row] = await tx.select({
+      kind: evidence.kind, fileName: evidence.fileName, hash: sql<string | null>`md5(${evidence.fileBytes})`, item: checklistItems, repositoryId: checklists.repositoryId,
+    }).from(evidence).innerJoin(checklistItems, eq(checklistItems.id, evidence.checklistItemId)).innerJoin(checklists, eq(checklists.id, checklistItems.checklistId)).where(eq(evidence.id, evidenceId))
+    if (!row) throw new NotFoundError('That evidence was not found.')
+    await assertActive(tx, row.item.checklistId)
+    if (row.kind === 'code') throw new ConflictError('Code a scan cited is part of the record and cannot be removed.')
+    // Two people removing the last two pieces at once must not leave the answer with nothing behind it.
+    await tx.select({ id: checklistItems.id }).from(checklistItems).where(eq(checklistItems.id, row.item.id)).for('update')
+    const [{ n } = { n: 0 }] = await tx.select({ n: count() }).from(evidence).where(eq(evidence.checklistItemId, row.item.id))
+    if (n <= 1 && row.item.status === 'not_a_finding' && !row.item.comments.trim()) throw new ConflictError('This is the only thing behind the Not a finding answer. Add a comment or other evidence first.')
+    await tx.delete(evidence).where(eq(evidence.id, evidenceId))
+    if (row.kind === 'file' && row.hash) {
+      const kin = tx.select({ id: checklistItems.id }).from(checklistItems).innerJoin(checklists, eq(checklists.id, checklistItems.checklistId))
+        .where(and(eq(checklists.repositoryId, row.repositoryId), eq(checklistItems.groupId, row.item.groupId)))
+      await tx.delete(evidence).where(and(eq(evidence.kind, 'file'), inArray(evidence.checklistItemId, kin), sql`md5(${evidence.fileBytes}) = ${row.hash}`))
+    }
+    const label = row.kind === 'file' ? row.fileName ?? 'a file' : row.kind === 'link' ? 'a link' : 'a note'
+    await tx.insert(itemEvents).values({ checklistItemId: row.item.id, actor: actorId, kind: 'evidence_removed', payload: { evidenceId, kind: row.kind, label } })
+    await announceItem(tx, row.item.checklistId, row.item.groupId, row.item.version)
+    return { kind: row.kind, label }
+  })
+}
+
 /** Flags manual Not a finding answers that are past their review date. Never changes a status. Safe to run again. */
 export async function flagDueReviews(db: Db, now: Date): Promise<number> {
   return db.transaction(async (tx) => {

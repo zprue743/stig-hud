@@ -11,8 +11,8 @@ import { getSettings } from '../repos/settings'
 import { NotFoundError } from '../utils/errors'
 
 /** One heartbeat of a fix being worked on. Aborts the work when the fix is no longer wanted (discarded, possibly by another replica). */
-export async function beatFix(db: Db, fixId: string, controller: AbortController): Promise<void> {
-  const alive = await db.update(fixes).set({ heartbeatAt: new Date() }).where(and(eq(fixes.id, fixId), inArray(fixes.state, WORKING))).returning({ id: fixes.id })
+export async function beatFix(db: Db, fixId: string, controller: AbortController, tokensUsed?: number): Promise<void> {
+  const alive = await db.update(fixes).set({ heartbeatAt: new Date(), ...(tokensUsed === undefined ? {} : { tokensUsed }) }).where(and(eq(fixes.id, fixId), inArray(fixes.state, WORKING))).returning({ id: fixes.id })
   if (!alive.length) controller.abort()
 }
 
@@ -80,14 +80,19 @@ export async function runFixJob(db: Db, fixId: string): Promise<void> {
   const kept = fix.state === 'verifying' ? fix.changes as FixChange[] : null
   const d = fixDeps()
   const controller = new AbortController()
-  const heartbeat = setInterval(() => { void beatFix(db, fixId, controller).catch(() => {}) }, HEARTBEAT_EVERY_MS)
+  // What earlier runs of this fix used stays counted. Each run gets a budget of its own.
+  const before = fix.tokensUsed
+  let spent = 0
+  /** The model work going on now, so what it has used is counted even when it never finishes. */
+  let current: { limit: number; used: number } | null = null
+  const total = () => before + spent + (current?.used ?? 0)
+  const heartbeat = setInterval(() => { void beatFix(db, fixId, controller, total()).catch(() => {}) }, HEARTBEAT_EVERY_MS)
   heartbeat.unref()
   // Every write of the job is guarded, so a fix discarded meanwhile stays discarded.
   const save = (values: Partial<typeof fixes.$inferInsert>) => db.update(fixes).set(values).where(and(eq(fixes.id, fixId), inArray(fixes.state, WORKING)))
   const report = reporter(db, fixId, { step: 'fetch', startedAt: (fix.progress as FixProgress | null)?.startedAt ?? new Date().toISOString() })
   await report.step('fetch')
   let workspace: { dispose(): Promise<void> } | undefined
-  let tokens = kept ? fix.tokensUsed : 0
   let drafted = !!kept
   try {
     const [repo] = await db.select().from(repositories).where(eq(repositories.id, fix.repositoryId))
@@ -120,7 +125,7 @@ export async function runFixJob(db: Db, fixId: string): Promise<void> {
       changes = kept
     } else {
       await save({ baseSha: snap.commit })
-      const budget = { limit: settings.defaultTokenBudget, used: 0 }
+      const budget = current = { limit: settings.defaultTokenBudget, used: 0 }
       const skill = pack.skills.get('stig-fix')
       if (!skill) throw new Error('This benchmark has no instructions for drafting fixes.')
       await report.step('draft')
@@ -128,9 +133,10 @@ export async function runFixJob(db: Db, fixId: string): Promise<void> {
         workspace: snap.workspace, rules: rules.filter((r) => fix.groupIds.includes(r.groupId)), findings, guidance: fix.guidance || undefined, skill, model: model.model, budget, profile: saved.notes || undefined, signal: controller.signal,
         onEvent: (e) => { const doing = describeStep(e); if (doing) report.note({ doing }) },
       })
-      tokens = draft.tokens
+      spent += draft.tokens
+      current = null
       changes = draft.changes
-      await save({ state: 'verifying', title: draft.title, summary: draft.summary, changes: draft.changes, tokensUsed: tokens })
+      await save({ state: 'verifying', title: draft.title, summary: draft.summary, changes: draft.changes, tokensUsed: total() })
       drafted = true
     }
     await report.step('check', { doing: 'Asking whether the reported problem is gone' })
@@ -145,23 +151,26 @@ export async function runFixJob(db: Db, fixId: string): Promise<void> {
     const verify: FixVerify = { fixed: [], worse: [], unconfirmed: fix.groupIds.filter((g) => !assessable.has(g)), checked: groupIds, details: {} }
     const models = await d.verifyModels(db)
     // First the question the fix was drafted for: is the reported problem gone? The rule as a whole can ask for more than code holds.
-    const review = { limit: Math.max(settings.defaultTokenBudget - tokens, 0), used: 0 }
+    const review = current = { limit: Math.max(settings.defaultTokenBudget - spent, 0), used: 0 }
     verify.findings = await d.review({ model: models.verify.model, budget: review, rules: rules.filter((r) => fix.groupIds.includes(r.groupId)), findings, patch: patchOf(changes, 20), signal: controller.signal })
-    tokens += review.used
+    spent += review.used
+    current = null
     if (groupIds.length) {
       await save({ verify: { fixed: [], worse: [], unconfirmed: [], checked: groupIds } })
       await report.step('check', { planned: groupIds.length, answered: 0 })
+      const budget = current = { limit: Math.max(settings.defaultTokenBudget - spent, 0), used: 0 }
       const result = await d.runScan({
         workspace: snap.workspace, rules, pack,
         profile: { facts: Object.fromEntries(FACTS.map((f) => [f, saved.facts[f].value])) as Record<Fact, FactValue>, locked: [...FACTS], notes: saved.notes },
         scope: { kind: 'rules', groupIds }, depth: 'standard',
         models: { profile: models.profile.model, assess: models.assess.model, verify: models.verify.model },
-        budget: { limit: Math.max(settings.defaultTokenBudget - tokens, 0), used: 0 }, workerCount: settings.workerCount, signal: controller.signal, treatAsCatI: [],
+        budget, workerCount: settings.workerCount, signal: controller.signal, treatAsCatI: [],
       }, (e) => {
         if (e.kind === 'counters') report.note({ answered: Math.min(groupIds.length, e.counters.answered ?? e.counters.assessed) })
         else if (e.kind === 'worker') { const doing = describeStep(e.event); if (doing) report.note({ doing }) }
       })
-      tokens += result.tokens
+      spent += result.tokens
+      current = null
       const said = new Map(result.assessments.map((a) => [a.groupId, a]))
       for (const g of result.undetermined) if (!said.has(g)) said.set(g, undecided(g, result.reasons[g] ?? ''))
       const answer = (g: string) => said.get(g)?.status
@@ -174,14 +183,14 @@ export async function runFixJob(db: Db, fixId: string): Promise<void> {
       }
     }
     await report.stop()
-    await save({ progress: null, state: controller.signal.aborted ? 'failed' : confirmedBy(verify) ? 'verified' : 'verify_failed', verify, tokensUsed: tokens, error: controller.signal.aborted ? 'Drafting was stopped.' : null })
+    await save({ progress: null, state: controller.signal.aborted ? 'failed' : confirmedBy(verify) ? 'verified' : 'verify_failed', verify, tokensUsed: total(), error: controller.signal.aborted ? 'Drafting was stopped.' : null })
   } catch (err) {
     const message = err instanceof FixEmptyError ? err.message : scrub(err instanceof Error ? err.message : String(err))
     if (!(err instanceof FixEmptyError)) console.error('[fix]', fixId, 'failed:', message)
     await report.stop()
     // A draft that exists is kept when only its re-check went wrong.
-    if (drafted) await save({ progress: null, state: 'verify_failed', verify: { fixed: [], worse: [], unconfirmed: fix.groupIds }, error: `The re-check did not finish: ${message}`, tokensUsed: tokens })
-    else await save({ progress: null, state: 'failed', error: message, tokensUsed: tokens })
+    if (drafted) await save({ progress: null, state: 'verify_failed', verify: { fixed: [], worse: [], unconfirmed: fix.groupIds }, error: `The re-check did not finish: ${message}`, tokensUsed: total() })
+    else await save({ progress: null, state: 'failed', error: message, tokensUsed: total() })
   } finally {
     clearInterval(heartbeat)
     await workspace?.dispose().catch(() => {})

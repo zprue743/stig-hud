@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { monthName } from '@astra/core'
+import { monthName } from '@astra/core/browser'
 import { AGE_LABEL, CAUSE_PLAIN, TREND_WORDS, isWeekly, longDay, longMonth, percent, periodStart, pointLabels, type PeriodChoice, type ReportResponse } from '~/utils/reports'
 
 /**

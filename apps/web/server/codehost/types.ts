@@ -8,7 +8,9 @@ export type CodeHostKind = 'github' | 'gitlab'
 export interface RepoRef { codeHostId: string; externalId: string; fullPath: string; installationId?: number }
 export interface RemoteRepository { externalId: string; fullPath: string; defaultBranch: string; private: boolean }
 export interface Comparison {
-  files: { path: string; status: 'added' | 'modified' | 'removed' | 'renamed' }[]
+  files: { path: string; status: 'added' | 'modified' | 'removed' | 'renamed'; /** The name before a rename. */ from?: string }[]
+  /** The host left files out of the list because the change is too large. Nothing may be concluded from a file not being in it. */
+  incomplete: boolean
   commits: { sha: string; author: string; date: string; message: string; paths: string[] }[]
 }
 export interface HostCapabilities { version: string | null; read: boolean; write: boolean; webhooks: boolean; missing: string[]; /** When the credential stops working, where the host says. */ tokenExpiresAt?: string | null }

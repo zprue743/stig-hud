@@ -1,4 +1,4 @@
-import { can, type Access, type Action, type Marking, type Role } from '@astra/core'
+import { can, type Access, type Action, type Marking, type Role } from '@astra/core/browser'
 
 export interface Boot {
   marking: Marking
@@ -8,6 +8,8 @@ export interface Boot {
   user: { id: string; login: string; name: string; email: string; isAdmin: boolean } | null
   csrf: string | null
   teams: { id: string; name: string; role: Role }[]
+  /** Where the live event stream stood when this was read. The first connection starts from here. */
+  live: string | null
 }
 
 /** Who is signed in and what they can reach. Loaded once per page load on the server and kept in page state. */

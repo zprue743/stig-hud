@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto'
 import { sql } from 'drizzle-orm'
 import pg from 'pg'
 import type { Db } from '../db/client'
@@ -26,6 +27,10 @@ export type BusListener = (event: LiveEvent | { type: 'resync' }, id: number) =>
 
 const CHANNEL = 'astra_live'
 const RING_SIZE = 500
+const RETRY_FIRST_MS = 1000
+const RETRY_MOST_MS = 15_000
+/** Each process numbers its own events, so an ID says which process it came from. */
+const EPOCH = randomBytes(6).toString('hex')
 type Executor = Pick<Db, 'execute'>
 
 /** Announces a change. Call inside the writing transaction (pass the transaction) or right after it. */
@@ -60,22 +65,40 @@ async function connect(url: string): Promise<void> {
   const lost = () => {
     if (stopped || client !== c) return
     client = undefined
-    // Events may have been missed while disconnected, so everyone reloads once the connection is back.
-    retry = setTimeout(() => {
-      void connect(url).then(() => { resetRing(nextId + 1); for (const l of listeners) l({ type: 'resync' }, nextId - 1) }).catch(() => lost())
-    }, 2000)
+    console.warn('[live] the connection for live updates was lost, connecting again')
+    reconnect(url, RETRY_FIRST_MS)
   }
   c.on('error', lost)
   c.on('end', lost)
-  await c.connect()
-  await c.query(`listen ${CHANNEL}`)
+  try {
+    await c.connect()
+    await c.query(`listen ${CHANNEL}`)
+  } catch (e) {
+    await c.end().catch(() => {})
+    throw e
+  }
+  if (stopped) return void await c.end().catch(() => {})
   client = c
 }
 
-/** Opens this process's LISTEN connection. Safe to call again. */
+/** Tries until the connection is back, waiting longer each time, up to a limit. */
+function reconnect(url: string, wait: number): void {
+  if (stopped) return
+  retry = setTimeout(() => {
+    connect(url).then(() => {
+      if (stopped) return
+      console.info('[live] the connection for live updates is back')
+      // Events may have been missed while disconnected, so everyone reloads.
+      resetRing(nextId + 1)
+      for (const l of listeners) l({ type: 'resync' }, nextId - 1)
+    }, () => reconnect(url, Math.min(wait * 2, RETRY_MOST_MS)))
+  }, wait)
+}
+
+/** Opens this process's LISTEN connection. Safe to call again, also after a first attempt that failed. */
 export function startBus(url: string = process.env.DATABASE_URL ?? ''): Promise<void> {
   stopped = false
-  starting ??= connect(url)
+  starting ??= connect(url).catch((e: unknown) => { starting = undefined; throw e })
   return starting
 }
 
@@ -100,10 +123,18 @@ export function resetRing(next: number): void {
   nextId = next
 }
 
-/** The remembered events after `lastId`, or `resync` when that point is no longer (or was never) in memory. */
-export function eventsAfter(lastId: number): { id: number; event: LiveEvent }[] | 'resync' {
-  if (lastId === nextId - 1) return []
+/** The ID of an event as a browser sees it. */
+export const eventId = (n: number): string => `${EPOCH}-${n}`
+/** Where the event stream stands now: what a page drawn at this moment has already seen. Null while not listening. */
+export const livePosition = (): string | null => (client ? eventId(nextId - 1) : null)
+
+/** The remembered events after `lastId`, or `resync` when that point is no longer (or was never) in this process's memory. */
+export function eventsAfter(lastId: string): { id: number; event: LiveEvent }[] | 'resync' {
+  const [epoch, n] = lastId.split('-')
+  const last = /^\d+$/.test(n ?? '') ? Number(n) : -1
+  if (epoch !== EPOCH || last < 0) return 'resync'
+  if (last === nextId - 1) return []
   const oldest = ring[0]?.id
-  if (oldest === undefined || lastId < oldest - 1 || lastId >= nextId) return 'resync'
-  return ring.filter((r) => r.id > lastId)
+  if (oldest === undefined || last < oldest - 1 || last >= nextId) return 'resync'
+  return ring.filter((r) => r.id > last)
 }

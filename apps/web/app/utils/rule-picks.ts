@@ -1,4 +1,4 @@
-import { SEVERITIES, type Severity } from '@astra/core'
+import { SEVERITIES, type Severity } from '@astra/core/browser'
 import { CAT_LABEL } from './labels'
 
 /** One severity category in a rule picker: its rules, and how much of it is selected. */

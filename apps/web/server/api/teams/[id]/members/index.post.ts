@@ -1,7 +1,8 @@
-import { getRouterParam, readValidatedBody } from 'h3'
+import { readValidatedBody } from 'h3'
 import { z } from 'zod'
 import { addMember } from '../../../../repos/grants'
 import { definePolicy } from '../../../../utils/access'
+import { idParam } from '../../../../utils/scope'
 import { audit } from '../../../../utils/audit'
 import { authMode } from '../../../../utils/config'
 import { ConflictError } from '../../../../utils/errors'
@@ -10,7 +11,7 @@ import { publish } from '../../../../utils/bus'
 const Body = z.object({ login: z.string().trim().min(1).max(100), role: z.enum(['report_reader', 'viewer', 'reviewer', 'lead']) })
 
 export default definePolicy('team.manage', async (event, { db, user, requireTeam }) => {
-  const teamId = getRouterParam(event, 'id') ?? ''
+  const teamId = idParam(event)
   requireTeam(teamId)
   const body = await readValidatedBody(event, Body.parse)
   const r = await addMember(db, { teamId, login: body.login, role: body.role, by: user.id })

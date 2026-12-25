@@ -112,27 +112,47 @@ test('the admin group makes an admin, and leaving it removes that', async () => 
 })
 
 test.each([
-  ['a person in no mapped group', { groups: ['/Nobody'] }, 403],
-  ['a token for another audience', { groups: ['/ASTRA/Admins'], aud: 'someone-else' }, 403],
-  ['a token from another issuer', { groups: ['/ASTRA/Admins'], iss: 'https://evil.example.test' }, 403],
-  ['an expired token', { groups: ['/ASTRA/Admins'], exp: '-1m' }, 403],
-  ['a token signed with another key', { groups: ['/ASTRA/Admins'], key: undefined as unknown as CryptoKey, sub: 'forged' }, 403],
-  ['a token with the wrong nonce', { groups: ['/ASTRA/Admins'], nonce: 'replayed' }, 403],
-] as const)('%s is refused and gets no session', async (name, opts, status) => {
+  ['a person in no mapped group', { groups: ['/Nobody'] }, 'no_mapped_group'],
+  ['a token for another audience', { groups: ['/ASTRA/Admins'], aud: 'someone-else' }, 'unverified'],
+  ['a token from another issuer', { groups: ['/ASTRA/Admins'], iss: 'https://evil.example.test' }, 'unverified'],
+  ['an expired token', { groups: ['/ASTRA/Admins'], exp: '-1m' }, 'unverified'],
+  ['a token signed with another key', { groups: ['/ASTRA/Admins'], key: undefined as unknown as CryptoKey, sub: 'forged' }, 'unverified'],
+  ['a token with the wrong nonce', { groups: ['/ASTRA/Admins'], nonce: 'replayed' }, 'unverified'],
+] as const)('%s is refused and gets no session', async (name, opts, reason) => {
   const o: TokenOpts = { ...opts }
   if (name.includes('another key')) o.key = otherKey
   const { back, session } = await signInWith(o)
-  expect(back.status).toBe(status)
+  expect(back.headers.get('location')).toBe(`/login?error=${reason}`)
   // A cookie may come back (the pending sign-in was cleared), but it signs nobody in.
   const boot = await anonymous.get('/api/bootstrap', session ? { cookie: session } : undefined)
   expect(boot.body.user).toBeNull()
+})
+
+test('losing every mapped group ends the access an open session still has', async () => {
+  const t = await seedTeam(db(), 'T')
+  await db().insert(groupMappings).values({ groupPath: '/Devs', teamId: t, role: 'viewer' })
+  const { session } = await signInWith({ groups: ['/Devs', '/ASTRA/Admins'] })
+  expect((await anonymous.get('/api/bootstrap', { cookie: session! })).body.user).toMatchObject({ isAdmin: true })
+  await signInWith({ groups: ['/Elsewhere'] })
+  const boot = (await anonymous.get('/api/bootstrap', { cookie: session! })).body
+  expect(boot.user.isAdmin).toBe(false)
+  expect(boot.teams).toEqual([])
+})
+
+test('an identity provider that refuses or does not answer sends the person back with a reason', async () => {
+  const asked = vi.fn(async () => { throw new TypeError('fetch failed') })
+  vi.stubGlobal('fetch', asked)
+  expect((await anonymous.get('/auth/oidc?error=access_denied')).headers.get('location')).toBe('/login?error=cancelled')
+  expect((await anonymous.get('/auth/oidc?error=invalid_scope')).headers.get('location')).toBe('/login?error=rejected')
+  expect(asked).not.toHaveBeenCalled()
+  expect((await anonymous.get('/auth/oidc')).headers.get('location')).toBe('/login?error=unreachable')
 })
 
 test('a callback with the wrong state is refused', async () => {
   vi.stubGlobal('fetch', vi.fn(async () => Response.json({ issuer: ISSUER, authorization_endpoint: `${ISSUER}/auth`, token_endpoint: `${ISSUER}/token`, jwks_uri: `${ISSUER}/certs` })))
   const start = await anonymous.get('/auth/oidc')
   const cookie = start.headers.getSetCookie().map((c) => c.split(';')[0]).at(-1)!
-  expect((await anonymous.get('/auth/oidc?code=abc&state=wrong', { cookie })).status).toBe(400)
+  expect((await anonymous.get('/auth/oidc?code=abc&state=wrong', { cookie })).headers.get('location')).toBe('/login?error=expired')
 })
 
 test('each mode answers 404 on the other mode\'s sign-in route', async () => {

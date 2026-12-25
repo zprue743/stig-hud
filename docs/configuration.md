@@ -39,7 +39,7 @@ Everything else (teams, people, code hosts, AI providers, the marking banner, re
 ## Signing in and the first admin
 
 - **GitHub** (`github`, the default): create a GitHub App or OAuth app with the callback URL `<base URL>/auth/github` and set its client ID and secret. The first person to sign in becomes the admin. After that, only people an admin or team lead has invited can sign in.
-- **OpenID Connect** (`oidc`): access comes from identity-provider groups. Members of `ASTRA_OIDC_ADMIN_GROUP` are admins; other groups are mapped to teams and roles under **Admin, Group mappings** or in the access file. Someone with no mapped group is refused.
+- **OpenID Connect** (`oidc`): access comes from identity-provider groups. Members of `ASTRA_OIDC_ADMIN_GROUP` are admins; other groups are mapped to teams and roles under **Admin, Group mappings** or in the access file. Someone with no mapped group is refused. Groups are read at each sign-in, so a change at the identity provider takes effect the next time the person signs in; to end access at once, deactivate them under **Admin, People**.
 - **Development** (`dev`): type a name to sign in. The first name becomes the admin.
 
 ## The access file
