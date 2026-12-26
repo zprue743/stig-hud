@@ -198,7 +198,7 @@ Postgres, through Drizzle. Every table has `id` (UUID v7), `created_at` and `upd
 | `fixes` | `repository_id`, `group_ids` (text array), `title`, `summary`, `base_sha`, `branch`, `changes` (JSON: path, before, after), `state` (`drafting`, `drafted`, `verified`, `verify_failed`, `pr_open`, `merged`, `discarded`), `verify_scan_id`, `pr_number` |
 | `status_snapshots` | `checklist_id`, `day`, `counts` (JSON: status by severity), `evidence_counts` (JSON: code, document, none), `overdue_reviews`, `open_ages` (JSON: age bands, with CAT I counts), `scope_note` |
 | `report_snapshots` | `token`, `team_id`, `repository_id` (null for all of the team's), `period`, `data` (JSON, frozen), `created_by` |
-| `catalog_checks` | `source`, `at`, `result` (`no_change`, `new_version`, `error`), `detail` |
+| `catalog_checks` | `source`, `at`, `result` (`no_change`, `new_version`, `error`), `detail`. One row per new release; `no_change` and `error` keep only the latest row per source |
 | `audit_log` | `actor`, `team_id` (null for installation-wide), `action`, `subject`, `at`, `detail`: sign-ins, grant and mapping changes, repository moves, setting changes, key changes, exports |
 
 ### 5.4 Rules for status changes
@@ -319,7 +319,7 @@ DISA releases STIG updates roughly quarterly. Three sources implement one interf
 2. **`bundled`**: XCCDF files committed under `packs/asd/catalog/` in the ASTRA repository. A weekly GitHub Action runs the same probe and opens a pull request when it finds a release. A self-hosted instance with no route to DISA gets new releases by updating the app.
 3. **`upload`**: the user uploads a STIG zip or XCCDF file in the library screen. Always available, and the only route for air-gapped installs.
 
-The app runs the check nightly at 02:00 server time and on demand. A new version is imported, diffed against the version in use, and announced on the overview. Nothing changes in any checklist until the user upgrades it.
+The app runs the check nightly at 02:00 server time and on demand. A new version is imported, diffed against the version in use, and announced on the overview. Nothing changes in any checklist until the user upgrades it. The library's check history lists only checks that brought in a release. A check that finds nothing moves the "last checked" time forward, and a source whose latest check failed is named with the reason and when it last answered.
 
 **Checked.** The download host cannot be reached from the planning sandbox, but the owner confirmed on 2026-12-23 that the V6R5 address built from this pattern downloads the zip. Whether the next release keeps the pattern can only be seen when it is published, so plan task 5 keeps the check. If DISA has changed it, only the `candidates()` function changes; the other two sources are unaffected.
 
@@ -776,7 +776,7 @@ Nobody should have to refresh a page to see something that changed. The browser 
 | `proposal.changed` | A scan records, supersedes or resolves a proposal | Review queues and counts |
 | `scan.progress`, `scan.finished` | A scan moves phase, records a result, ends or fails | The scans list, the live scan view, overview |
 | `fix.changed` | A fix draft or its pull request changes state, or its work moves on (at most once a second) | Fixes list, the fix page and the rule page |
-| `catalog.changed` | A new STIG release is found or imported | The update notice and the library |
+| `catalog.changed` | A new STIG release is found or imported, or a check for one finishes | The update notice and the library |
 | `settings.changed` | The marking banner, providers or roles change | The banner and affected screens |
 
 **Work under way.** Everything ASTRA is running (a scan, drafting a fix, its re-check, opening its pull request) has one look, `LiveProgress`: a turning ring, what is happening, how many rules of how many once that is known, a moving bar and a running clock. It shows on the list, on the detail page and on the rule the work is about; the overview lists all of it under Running now, and the side menu counts it. `GET /api/running` returns it for the caller's teams. A bar shows a percentage only when the amount of work is known. With reduced motion the bars fade slowly instead of sweeping.

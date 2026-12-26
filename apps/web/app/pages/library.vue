@@ -23,15 +23,16 @@ const columns = [
 const SOURCE_LABEL: Record<string, string> = { disa: 'DISA', bundled: 'Bundled with ASTRA', upload: 'Uploaded' }
 
 const versions = computed(() => data.value?.versions ?? [])
-const lastCheck = computed(() => data.value?.checks[0])
 const disaOn = computed(() => data.value?.sources.includes('disa') ?? false)
 const uploadOn = computed(() => data.value?.sources.includes('upload') ?? false)
+const lastChecked = computed(() => (data.value?.lastChecked ?? []).filter((c) => data.value?.sources.some((s) => s === c.source)))
+const failedChecks = computed(() => lastChecked.value.filter((c) => c.result === 'error'))
 const checkSummary = computed(() => {
-  const c = lastCheck.value
-  const next = disaOn.value ? 'The next check for a new DISA release is tonight at 02:00 UTC.' : 'This installation does not contact DISA. New releases arrive by upload or by upgrading ASTRA.'
-  if (!c) return next
-  const what = c.result === 'error' ? `The last check ${timeAgo(c.at)} could not reach its source` : `Releases were last checked ${timeAgo(c.at)}`
-  return `${what}. ${next}`
+  const next = disaOn.value ? 'The next check is tonight at 02:00 UTC.' : 'This installation does not contact DISA. New releases arrive by upload or by upgrading ASTRA.'
+  const c = lastChecked.value.find((l) => l.source === (disaOn.value ? 'disa' : 'bundled'))
+  if (!c) return disaOn.value ? `DISA has not been checked for new releases yet. ${next}` : next
+  if (c.result === 'error') return next
+  return `${disaOn.value ? 'DISA was last checked' : 'Last checked'} for new releases ${timeAgo(c.at)}. ${next}`
 })
 
 const busy = ref(false)
@@ -42,12 +43,12 @@ async function checkNow() {
   message.value = null
   try {
     const r = await api<{ result: string; versionIds: string[] }>('/api/library/check', { method: 'POST' })
+    await refresh()
     message.value = r.result === 'new_version'
       ? { tone: 'ok', text: `Found and imported ${r.versionIds.length} new release${r.versionIds.length === 1 ? '' : 's'}.` }
       : r.result === 'error'
-        ? { tone: 'error', text: 'The check could not reach any source. Details are in the check history below.' }
-        : { tone: 'ok', text: 'No new release.' }
-    await refresh()
+        ? { tone: 'error', text: 'The check could not reach any source. The reason is shown below.' }
+        : { tone: 'ok', text: failedChecks.value.length ? 'No new release found, but not every source answered.' : 'No new release.' }
   } catch (e) {
     message.value = { tone: 'error', text: errorText(e) }
   } finally {
@@ -137,6 +138,11 @@ const current = computed(() => diff.value?.changed.find((c) => c.groupId === sel
 
     <p v-if="message" class="notice" :class="{ 'error-text': message.tone === 'error' }" role="status">{{ message.text }}</p>
 
+    <div v-for="c in failedChecks" :key="c.source" class="notice">
+      <p class="error-text">{{ SOURCE_LABEL[c.source] ?? c.source }} could not be checked {{ timeAgo(c.at) }}. {{ c.answeredAt ? `The last check that worked was ${timeAgo(c.answeredAt)}.` : 'No check has worked yet.' }}</p>
+      <p v-if="c.detail" class="muted">{{ c.detail }}</p>
+    </div>
+
     <section class="panel" aria-labelledby="benchmarks-h">
       <h2 id="benchmarks-h">Benchmarks</h2>
       <p v-if="versions.length === 0" class="muted">No STIG yet. Upload a STIG zip from DISA.</p>
@@ -203,13 +209,12 @@ const current = computed(() => diff.value?.changed.find((c) => c.groupId === sel
       <h2 id="checks-h">Check history</h2>
       <div class="table-scroll">
         <table class="plain">
-          <thead><tr><th>When</th><th>Source</th><th>Result</th><th>Detail</th></tr></thead>
+          <thead><tr><th>When</th><th>Source</th><th>New release</th></tr></thead>
           <tbody>
             <tr v-for="c in data.checks" :key="c.id">
               <td>{{ timeAgo(c.at) }}</td>
               <td>{{ SOURCE_LABEL[c.source] ?? c.source }}</td>
-              <td :class="{ 'error-text': c.result === 'error' }">{{ c.result === 'new_version' ? 'New release imported' : c.result === 'error' ? 'Could not check' : 'No change' }}</td>
-              <td class="muted">{{ c.detail }}</td>
+              <td>{{ c.detail }}</td>
             </tr>
           </tbody>
         </table>

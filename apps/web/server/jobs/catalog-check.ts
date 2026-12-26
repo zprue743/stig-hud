@@ -1,9 +1,11 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { extractXccdfFromZip, parseXccdf } from '@astra/core'
+import { and, eq } from 'drizzle-orm'
 import type { Db } from '../db/client'
 import { catalogChecks } from '../db/schema'
 import { importBenchmark, latestVersion, type CatalogSource } from '../repos/catalog'
+import { publish } from '../utils/bus'
 
 type Release = { version: number; release: number }
 
@@ -61,6 +63,20 @@ export function createBundledSource(dir: string): StigSource {
 }
 
 /**
+ * Every new release keeps its own row, which makes up the check history. A check that found nothing, or that
+ * failed, replaces the source's previous row with the same result, so nightly checks only move the time forward.
+ */
+async function recordCheck(db: Db, slug: string, check: { source: CatalogSource; result: 'no_change' | 'new_version' | 'error'; detail: string }) {
+  await db.transaction(async (tx) => {
+    if (check.result !== 'new_version') {
+      await tx.delete(catalogChecks).where(and(eq(catalogChecks.source, check.source), eq(catalogChecks.result, check.result)))
+    }
+    await tx.insert(catalogChecks).values(check)
+    await publish(tx, { type: 'catalog.changed', teamId: null, slug })
+  })
+}
+
+/**
  * Asks each source for releases newer than the newest stored one and imports them. Never throws:
  * a source that fails is recorded in `catalog_checks` and the next source still runs.
  */
@@ -77,18 +93,20 @@ export async function runCatalogCheck(
       const files = await source.fetchNewer(current)
       const created: string[] = []
       for (const { xccdf } of files) {
-        const r = await importBenchmark(db, { slug, parsed: parseXccdf(xccdf), xccdf, source: source.name })
-        if (r.created) created.push(r.versionId)
+        const parsed = parseXccdf(xccdf)
+        const r = await importBenchmark(db, { slug, parsed, xccdf, source: source.name })
+        if (!r.created) continue
+        versionIds.push(r.versionId)
+        created.push(`V${parsed.version}R${parsed.release}`)
       }
-      versionIds.push(...created)
-      await db.insert(catalogChecks).values({
+      await recordCheck(db, slug, {
         source: source.name,
         result: created.length ? 'new_version' : 'no_change',
-        detail: created.length ? `Imported ${created.length} release(s).` : '',
+        detail: created.length ? `Imported ${created.join(', ')}.` : '',
       })
     } catch (e) {
       errors++
-      await db.insert(catalogChecks).values({ source: source.name, result: 'error', detail: (e as Error).message.slice(0, 2000) })
+      await recordCheck(db, slug, { source: source.name, result: 'error', detail: (e as Error).message.slice(0, 2000) })
     }
   }
   const result = versionIds.length ? 'new_version' : errors === sources.length && sources.length > 0 ? 'error' : 'no_change'

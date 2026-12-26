@@ -7,6 +7,7 @@ import { expect, test } from 'vitest'
 import { catalogChecks } from '../server/db/schema'
 import { createBundledSource, createDisaSource, disaCandidates, runCatalogCheck, type StigSource } from '../server/jobs/catalog-check'
 import { latestVersion, listVersions } from '../server/repos/catalog'
+import { lastChecks, releaseChecks } from '../server/repos/catalog-checks'
 import { useTestDb } from './helpers/db'
 
 const db = useTestDb()
@@ -94,4 +95,30 @@ test('bundled source imports every XCCDF in the directory newer than current', a
   const r = await runCatalogCheck(db(), 'asd', [src])
   expect(r.versionIds).toHaveLength(3)
   expect((await listVersions(db(), 'asd')).map((v) => v.release)).toEqual([6, 5, 4])
+})
+
+test('checks that find nothing move the last-checked time and do not add history', async () => {
+  await runCatalogCheck(db(), 'asd', [fake('bundled', [mini])])
+  const quiet = [fake('disa', []), fake('bundled', [mini])]
+  await runCatalogCheck(db(), 'asd', quiet)
+  const before = await lastChecks(db())
+  await runCatalogCheck(db(), 'asd', quiet)
+  const after = await lastChecks(db())
+  expect(await db().select().from(catalogChecks)).toHaveLength(3)
+  expect((await releaseChecks(db())).map((c) => [c.source, c.detail])).toEqual([['bundled', 'Imported V6R5.']])
+  expect(after.map((c) => [c.source, c.result])).toEqual([['bundled', 'no_change'], ['disa', 'no_change']])
+  for (const [i, c] of after.entries()) expect(c.at.getTime()).toBeGreaterThan(before[i]!.at.getTime())
+})
+
+test('repeated failures keep one row and remember when the source last answered', async () => {
+  const boom: StigSource = { name: 'disa', fetchNewer: async () => { throw new Error('offline') } }
+  await runCatalogCheck(db(), 'asd', [boom])
+  expect(await lastChecks(db())).toMatchObject([{ source: 'disa', result: 'error', detail: 'offline', answeredAt: null }])
+  await runCatalogCheck(db(), 'asd', [fake('disa', [])])
+  const [ok] = await lastChecks(db())
+  await runCatalogCheck(db(), 'asd', [boom])
+  await runCatalogCheck(db(), 'asd', [boom])
+  expect(await db().select().from(catalogChecks)).toHaveLength(2)
+  expect(await lastChecks(db())).toMatchObject([{ source: 'disa', result: 'error', answeredAt: ok!.at }])
+  expect(await releaseChecks(db())).toEqual([])
 })
