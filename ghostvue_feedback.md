@@ -10,6 +10,13 @@ Last cleared: 2026-12-23.
 
 ## New, not sent yet
 
+### A quieter motionIntensity makes spinners and progress loops run faster
+
+- **Version:** 0.8.0. **Doing:** a theme from `defineTheme` with `motionIntensity: 0.6`, using the spinner and progress recipes.
+- **In the way:** `--ghost-action-spinner-duration` is `700ms * motionIntensity`, so a theme that asks for less motion gets a spinner that turns once every 420ms and an indeterminate bar that crosses at the same speed. The `active` band crosses in 840ms on the standard easing, which reads as a quick flick, not a steady sweep. The reduced-motion pulse is also 420ms, which is quicker than the full-motion default. The bundled themes are already corrected through `--_ghost-progress-intensity-baseline`, but `defineTheme` leaves that at 1 and has no option for it.
+- **Did instead:** `apps/web/app/theme/astra.css` sets the token on `.ghost-spinner` and `.ghost-progress`, and the duration and easing of the two progress loops.
+- **Would help:** leaving looping animations out of the intensity scale (or slowing them as intensity drops) for custom themes too, a linear easing for the `active` band, and a slow pulse under reduced motion.
+
 ### A select menu that is cut to fit touches the window edge
 
 - **Version:** 0.8.0. **Doing:** a long model list on a phone (`apps/web/app/pages/admin/providers.vue`).
