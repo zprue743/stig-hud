@@ -211,7 +211,11 @@ button, input, select, textarea { font-family: inherit; }
 
 /* Progress bars use GhostVue's recipe in ASTRA's own colors. */
 .ghost-progress { background-color: var(--astra-line-strong); }
-.ghost-progress > [data-part='indicator'] { background-color: var(--astra-accent); }
+.ghost-progress > [data-part='indicator'] { background-color: var(--astra-accent); transition: inline-size 0.5s ease; }
+/* Loops keep one calm, even pace. GhostVue multiplies loop times by motionIntensity, so our quieter setting made them run faster (see ghostvue_feedback.md). */
+.ghost-spinner, .ghost-progress { --ghost-action-spinner-duration: 0.8s; }
+.ghost-progress[data-active]:not([data-state]) > [data-part='indicator']::after { animation-duration: 1.8s; animation-timing-function: linear; }
+.ghost-progress[data-state='indeterminate'] > [data-part='indicator'] { animation-duration: 1.6s; animation-timing-function: ease-in-out; }
 
 /* The unstyled GhostButton shows nothing while loading, so its ring is drawn here (see ghostvue_feedback.md). */
 .btn[data-state='loading']::before { content: ''; flex: none; width: 13px; height: 13px; border: 2px solid color-mix(in srgb, currentColor 30%, transparent); border-top-color: currentColor; border-radius: 50%; animation: astra-spin 0.8s linear infinite; }
@@ -221,5 +225,8 @@ button, input, select, textarea { font-family: inherit; }
 @keyframes astra-pulse { from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--astra-accent) 55%, transparent); } 70%, to { box-shadow: 0 0 0 7px transparent; } }
 @media (prefers-reduced-motion: reduce) {
   .btn[data-state='loading']::before { animation-duration: 6s; }
+  .ghost-spinner, .ghost-progress { --ghost-action-spinner-duration: 3s; }
+  .ghost-progress > [data-part='indicator'] { transition: none; }
+  .ghost-progress[data-active]:not([data-state]) > [data-part='indicator']::after, .ghost-progress[data-state='indeterminate'] > [data-part='indicator'] { animation-duration: 3s; animation-timing-function: ease-in-out; }
   .fix-state[data-state='pr_open'] .mark { animation: none; }
 }

@@ -95,6 +95,15 @@ test('work on a fix shows as moving on its list, its page, the overview and the 
     await set('verifying', check(4))
     await page.goto(`/repos/${repositoryId}`)
     await expect(page.getByRole('region', { name: 'Running now' })).toContainText('4 of 9 rules')
+    // Seconds per loop. A GhostVue update once made these about twice as fast.
+    const pace = () => page.getByRole('region', { name: 'Running now' }).locator('.live').first().evaluate((live) => {
+      const read = (selector: string, pseudo: string) => { const s = getComputedStyle(live.querySelector(selector)!, pseudo); return `${s.animationName} ${s.animationDuration} ${s.animationTimingFunction}` }
+      return [read('.ghost-spinner', '::before'), read('.ghost-progress > [data-part="indicator"]', '::after')]
+    })
+    expect(await pace()).toEqual(['ghost-spinner-spin 0.8s linear', 'ghost-progress-active 1.8s linear'])
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    expect((await pace()).map((p) => p.split(' ').slice(0, 2).join(' '))).toEqual(['ghost-spinner-pulse 3s', 'ghost-progress-active-pulse 3s'])
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
     await page.goto(`/repos/${repositoryId}/fixes/${fixId}`)
     await expect(page.getByRole('list', { name: 'Steps' }).locator('[aria-current="step"]')).toContainText('Re-checking the change')
     await page.goto(`/repos/${repositoryId}/checklist/V-222607`)
