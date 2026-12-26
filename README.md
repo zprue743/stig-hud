@@ -95,3 +95,14 @@ The layout is `packages/core` (STIG parsing, checklist rules, file formats, repo
 - The catalog sync workflow has not run on GitHub yet. Its script was run locally, where DISA cannot be reached.
 - ASTRA has not been scanned with ASTRA: that needs a model key.
 - The optional UDS package in `uds/` is written but has never been built or deployed. Its charts render and are checked against each other by tests; `uds/README.md` says item by item what is unchecked.
+
+## License
+
+ASTRA is source-available, not open source. It is offered under the [PolyForm Internal Use License 1.0.0](LICENSE.md). In short, and without replacing the license text:
+
+- **You may** run ASTRA for the internal business operations of you and your company, and change your own copy for that purpose.
+- **You may not** give, publish or sell ASTRA or a changed version of it to anyone else, or offer it to others as a product or service.
+
+Any other use needs separate written permission from the owner of this repository, who is the licensor.
+
+Material from others keeps its own terms: the npm dependencies, the fonts, and the DISA STIG content in `packs/asd/catalog/`.
